@@ -25,12 +25,15 @@ Generated from route definitions in script/api/verify_routes_and_docs.rb.
 | GET | /api/v1/patchwork/email_settings | patchwork/email_settings#index |
 | POST | /api/v1/patchwork/email_settings/notification | patchwork/email_settings#email_notification |
 | DELETE | /api/v1/patchwork/account_deletion/:id | patchwork/account_deletion#destroy |
+| POST | /api/v1/patchwork/accounts/:id/suspend | patchwork/account_suspensions#suspend |
+| POST | /api/v1/patchwork/accounts/:id/unsuspend | patchwork/account_suspensions#unsuspend |
 | GET | /api/v1/patchwork/conversations/check_conversation | patchwork/conversations#check_conversation |
 | POST | /api/v1/patchwork/conversations/read_all | patchwork/conversations#read_all |
 | POST | /api/v1/delete_account | accounts#delete_account |
 | GET | /api/v1/accounts/leicester_notification | accounts/patchwork_settings#leicester_news_notification |
 | POST | /api/v1/accounts/leicester_notification | accounts/patchwork_settings#update_leicester_news_notification |
 | POST | /api/v1/accounts/subscribe_leicester | accounts/ghost_subscriptions#manage_subscription |
+| DELETE | /api/v1/accounts/remove_badge | accounts/badges#remove_badge |
 | GET | /api/v1/accounts/article_notifications | accounts/patchwork_settings#article_notifications |
 | POST | /api/v1/accounts/article_notifications | accounts/patchwork_settings#update_article_notifications |
 | GET | /api/v1/timelines/@:username/feed | timelines/feeds#show |

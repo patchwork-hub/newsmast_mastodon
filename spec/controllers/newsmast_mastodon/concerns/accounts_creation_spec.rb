@@ -6,6 +6,11 @@ RSpec.describe NewsmastMastodon::Concerns::AccountsCreation do
   subject(:controller) do
     Class.new do
       include NewsmastMastodon::Concerns::AccountsCreation
+      attr_accessor :doorkeeper_token, :request, :response_body, :status
+
+      def headers
+        @headers ||= {}
+      end
     end.new
   end
 
@@ -24,6 +29,67 @@ RSpec.describe NewsmastMastodon::Concerns::AccountsCreation do
     it "uses the signup fallback for blank or missing reasons" do
       expect(controller.send(:signup_reason, "   ")).to eq("Signing up via example.test App")
       expect(controller.send(:signup_reason, nil)).to eq("Signing up via example.test App")
+    end
+  end
+
+  describe "#add_pending_status_field" do
+    let(:params) { { reason: "Joining" } }
+
+    it "adds the Pending status profile field when enabled" do
+      allow(ENV).to receive(:fetch).with("ACCOUNT_SIGNUP_PENDING_STATUS_FIELD_ENABLED", "false").and_return("true")
+
+      expect(controller.send(:add_pending_status_field, params)).to eq(
+        reason: "Joining",
+        fields_attributes: [ { name: "Status", value: "Pending" } ]
+      )
+    end
+
+    it "leaves signup parameters unchanged when disabled" do
+      allow(ENV).to receive(:fetch).with("ACCOUNT_SIGNUP_PENDING_STATUS_FIELD_ENABLED", "false").and_return("false")
+
+      expect(controller.send(:add_pending_status_field, params)).to equal(params)
+      expect(params).to eq(reason: "Joining")
+    end
+  end
+
+  describe "#create" do
+    it "passes the Pending status field to account signup when enabled" do
+      membership_check = double(call: double(valid?: true))
+      sign_up_service = double
+      token = double
+      token_response = double(headers: {}, body: {}, status: 200)
+      application = double
+      params = { username: "new_user", email: "new@example.test", password: "password" }
+
+      allow(ENV).to receive(:fetch).with("ACCOUNT_SIGNUP_PENDING_STATUS_FIELD_ENABLED", "false").and_return("true")
+      allow(NewsmastMastodon::CivicrmMembershipCheckService).to receive(:new).with("new@example.test").and_return(membership_check)
+      allow(controller).to receive(:account_params).and_return(params)
+      allow(controller).to receive(:doorkeeper_token).and_return(double(application: application))
+      allow(controller).to receive(:request).and_return(double(remote_ip: "127.0.0.1"))
+      allow(controller).to receive(:headers).and_return({})
+      allow(controller).to receive(:response_body=)
+      allow(controller).to receive(:status=)
+      allow(controller).to receive(:is_non_channel?).and_return(true)
+      allow(controller).to receive(:generate_opt_token)
+      allow(controller).to receive(:enqueue_role_assignment)
+      stub_const("AppSignUpService", Class.new)
+      doorkeeper = Module.new
+      doorkeeper.const_set(:OAuth, Module.new)
+      doorkeeper.const_get(:OAuth).const_set(:TokenResponse, Class.new do
+        def initialize(_token); end
+      end)
+      stub_const("Doorkeeper", doorkeeper)
+      allow(AppSignUpService).to receive(:new).and_return(sign_up_service)
+      allow(sign_up_service).to receive(:call).and_return(token)
+      allow(Doorkeeper::OAuth::TokenResponse).to receive(:new).with(token).and_return(token_response)
+
+      controller.create
+
+      expect(sign_up_service).to have_received(:call).with(
+        application,
+        "127.0.0.1",
+        hash_including(fields_attributes: [ { name: "Status", value: "Pending" } ])
+      )
     end
   end
 

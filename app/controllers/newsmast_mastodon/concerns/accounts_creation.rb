@@ -12,6 +12,7 @@ module NewsmastMastodon::Concerns::AccountsCreation
 
     params_with_reason = account_params
     params_with_reason[:reason] = signup_reason(params_with_reason[:reason])
+    params_with_reason = add_pending_status_field(params_with_reason)
     token    = AppSignUpService.new.call(doorkeeper_token.application, request.remote_ip, params_with_reason)
     response = Doorkeeper::OAuth::TokenResponse.new(token)
 
@@ -31,6 +32,13 @@ module NewsmastMastodon::Concerns::AccountsCreation
 
   def signup_reason(reason)
     reason.presence || "Signing up via #{ ENV.fetch('LOCAL_DOMAIN', nil) } App"
+  end
+
+  def add_pending_status_field(params)
+    enabled = ActiveModel::Type::Boolean.new.cast(ENV.fetch("ACCOUNT_SIGNUP_PENDING_STATUS_FIELD_ENABLED", "false"))
+    return params unless enabled
+
+    params.merge(fields_attributes: [ NewsmastMastodon::RemovePendingBadgeService.badge_attributes ])
   end
 
   def enqueue_role_assignment(token)

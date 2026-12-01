@@ -14,7 +14,7 @@ RSpec.describe "Consolidated engine routes", type: :routing do
     expect(named).to include("api_v1_user_locales_path", "starter_packs_channels_api_v1_channels_path", "starter_packs_detail_api_v1_channel_path")
     expect(named).to include("alttext_api_v1_patchwork_alttext_settings_path", "notification_api_v1_patchwork_email_settings_path")
     expect(account_deletion_helper).not_to be_nil
-    expect(named).to include("api_v1_accounts_leicester_notification_path", "api_v1_accounts_subscribe_leicester_path")
+    expect(named).to include("api_v1_accounts_leicester_notification_path", "api_v1_accounts_subscribe_leicester_path", "api_v1_accounts_remove_badge_path")
 
     expect(helpers.api_v1_custom_passwords_path).to eq("/api/v1/custom_passwords")
     expect(helpers.verify_otp_api_v1_custom_passwords_path).to eq("/api/v1/custom_passwords/verify_otp")
@@ -31,8 +31,11 @@ RSpec.describe "Consolidated engine routes", type: :routing do
     expect(helpers.alttext_api_v1_patchwork_alttext_settings_path).to eq("/api/v1/patchwork/alttext_settings/alttext")
     expect(helpers.notification_api_v1_patchwork_email_settings_path).to eq("/api/v1/patchwork/email_settings/notification")
     expect(helpers.public_send(account_deletion_helper, 1)).to eq("/api/v1/patchwork/account_deletion/1")
+    expect(helpers.suspend_api_v1_patchwork_account_path(1)).to eq("/api/v1/patchwork/accounts/1/suspend")
+    expect(helpers.unsuspend_api_v1_patchwork_account_path(1)).to eq("/api/v1/patchwork/accounts/1/unsuspend")
     expect(helpers.api_v1_accounts_leicester_notification_path).to eq("/api/v1/accounts/leicester_notification")
     expect(helpers.api_v1_accounts_subscribe_leicester_path).to eq("/api/v1/accounts/subscribe_leicester")
+    expect(helpers.api_v1_accounts_remove_badge_path).to eq("/api/v1/accounts/remove_badge")
   end
 
   it "routes conversations: /api/v1/patchwork/conversations/*" do

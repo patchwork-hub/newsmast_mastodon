@@ -22,6 +22,12 @@ This page lists runtime environment variables supported by newsmast_mastodon.
 | CIVICRM_AUTH_TOKEN | Yes (if enabled) | CiviCRM API authentication token. Include Bearer prefix or it will be added automatically. |
 | CSID_MEMBERSHIP_ALLOWLIST_EMAILS | No | Comma-separated email addresses that bypass the CiviCRM membership check. |
 
+## Account signup
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| ACCOUNT_SIGNUP_PENDING_STATUS_FIELD_ENABLED | No | Add the account profile metadata field `Status: Pending` for newly created accounts (`true`/`false`; default: false). |
+
 ## Firebase notifications
 
 | Variable | Required | Description |
