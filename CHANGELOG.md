@@ -17,6 +17,7 @@ Ported the hardening from TheNewsmastFoundation/newsmast-mastodon (4.6.5.1 and l
 
 ### Fixed
 
+- Mastodon's `AddUniqueIndexOnAccountsUri` post-deployment migration no longer fails in a loop on databases with duplicate `accounts.uri` values and extra tables that reference `accounts` (e.g. `mammoth_notification_tokens`). The failure alternated between a foreign key violation and "relation already exists". A new gem post-deployment migration (`20260720104057_prepare_accounts_uri_deduplication`) runs just before it. It drops a leftover INVALID `index_accounts_on_uri`, moves rows in blocking (`NO ACTION`/`RESTRICT`) foreign keys that the stock migration doesn't handle to the account it keeps, and makes the `mammoth_notification_tokens` foreign key `ON DELETE CASCADE` when that table exists. It changes nothing on instances without duplicates or those tables.
 - Creating a database from the host's `db/schema.rb` (`db:setup`, `db:prepare`, `db:schema:load`, `db:reset`, `mastodon:setup`) now runs the gem's migrations. Existing databases affected by this can run `bin/rails newsmast_mastodon:repair_migrations`.
 - `bin/rails newsmast_mastodon:install` no longer fails on a fresh host: the installation guard now recognises the task when `bin/rails` hands it to Rake.
 - `LongPost::DraftedStatusSerializer` now removes `application_id` from `params` (the jsonb column returns string keys, so it was always included).
@@ -57,6 +58,7 @@ First gem release for Mastodon 4.7.6.
 
 - Re-run `bin/rails newsmast_mastodon:install` after upgrading.
 - Run `bin/rails db:migrate` and rebuild frontend assets.
+- The gem now ships post-deployment migrations in `db/post_migrate`. Like Mastodon's own, they are skipped while `SKIP_POST_DEPLOYMENT_MIGRATIONS` is set.
 - Ruby 4.0.10 and Node 24.19 are the target Mastodon 4.7.6 runtimes.
 
 ## [4.6.10.0] - Unreleased

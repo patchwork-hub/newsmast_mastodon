@@ -63,11 +63,27 @@ module NewsmastMastodon
     end
 
     # --- Append migrations ---
+    config.paths.add "db/post_migrate"
+
     initializer :append_migrations do |app|
       unless app.root.to_s == root.to_s
         config.paths["db/migrate"].expanded.each do |expanded_path|
           app.config.paths["db/migrate"] << expanded_path
         end
+        NewsmastMastodon::Engine.append_post_migrations(app)
+      end
+    end
+
+    # Post-deployment migrations follow Mastodon's convention
+    # (Mastodon::Database.add_post_migrate_path_to_rails): they're skipped when
+    # SKIP_POST_DEPLOYMENT_MIGRATIONS is set, unless forced.
+    def self.append_post_migrations(app, force: false)
+      return if ENV["SKIP_POST_DEPLOYMENT_MIGRATIONS"] && !force
+
+      paths["db/post_migrate"].existent.each do |path|
+        next if app.config.paths["db/migrate"].include?(path)
+
+        app.config.paths["db/migrate"] << path
       end
     end
 

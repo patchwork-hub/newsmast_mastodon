@@ -188,8 +188,10 @@ RSpec.configure do |config|
     # DB may not exist yet; pending specs can still load.
   end
 
+  # Examples tagged `no_database_cleaner: true` manage their own data, e.g.
+  # migrations that need statements which can't run inside a transaction.
   config.around do |example|
-    if database_available?
+    if !example.metadata[:no_database_cleaner] && database_available?
       DatabaseCleaner.cleaning { example.run }
     else
       example.run

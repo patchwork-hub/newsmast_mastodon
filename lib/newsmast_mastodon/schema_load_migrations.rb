@@ -72,7 +72,8 @@ module NewsmastMastodon
       def migration_paths
         return [] unless mastodon_host?
 
-        engine_paths = NewsmastMastodon::Engine.paths["db/migrate"].existent
+        engine_paths = NewsmastMastodon::Engine.paths["db/migrate"].existent +
+                       NewsmastMastodon::Engine.paths["db/post_migrate"].existent
         app_paths = Rails.application.config.paths["db/migrate"].expanded
 
         engine_paths & app_paths
