@@ -8,6 +8,7 @@ require "newsmast_mastodon/custom_relay_config"
 require "newsmast_mastodon/installation_guard"
 require "newsmast_mastodon/schema_load_migrations"
 require "newsmast_mastodon/account_uri_deduplication"
+require "newsmast_mastodon/materialized_view_ownership"
 
 module NewsmastMastodon
   class Error < StandardError; end
