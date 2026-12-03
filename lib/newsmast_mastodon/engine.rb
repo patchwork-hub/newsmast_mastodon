@@ -79,6 +79,11 @@ module NewsmastMastodon
         I18n.backend.class.include(I18n::Backend::Fallbacks)
       end
       I18n.fallbacks.map(EXTRA_LOCALES)
+
+      # With eager_load (production), translations were already loaded before
+      # these locales existed, and I18n drops data for unavailable locales.
+      I18n.reload!
+      I18n.eager_load! if Rails.application.config.eager_load
     end
 
     # --- Append migrations ---
