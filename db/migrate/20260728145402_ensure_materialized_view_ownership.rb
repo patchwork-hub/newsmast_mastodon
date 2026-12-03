@@ -8,6 +8,9 @@
 # databases where the views belong to another role than the one running the
 # migrations they fail in a loop with
 # "PG::InsufficientPrivilege: must be owner of index index_account_summaries_on_account_id".
+# This happens after a `pg_restore --no-owner` run as `postgres` whose
+# ownership fix-up only covered tables. The `instances` materialized view is
+# checked too.
 #
 # When the migration role is a superuser or a member of the owner role, this
 # makes it the owner of the views (their indexes follow, grants are kept).

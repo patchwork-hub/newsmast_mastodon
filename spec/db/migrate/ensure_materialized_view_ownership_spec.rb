@@ -71,9 +71,11 @@ RSpec.describe EnsureMaterializedViewOwnership, :no_database_cleaner do
         CREATE MATERIALIZED VIEW account_summaries AS SELECT id AS account_id FROM accounts;
         CREATE UNIQUE INDEX index_account_summaries_on_account_id ON account_summaries (account_id);
         CREATE MATERIALIZED VIEW global_follow_recommendations AS SELECT id AS account_id FROM accounts;
+        CREATE MATERIALIZED VIEW instances AS SELECT id AS domain FROM accounts;
         GRANT SELECT ON account_summaries TO PUBLIC;
         ALTER MATERIALIZED VIEW account_summaries OWNER TO #{owner_role};
         ALTER MATERIALIZED VIEW global_follow_recommendations OWNER TO #{owner_role};
+        ALTER MATERIALIZED VIEW instances OWNER TO #{owner_role};
       SQL
       ActiveRecord::Migration.verbose = false
 
@@ -100,6 +102,7 @@ RSpec.describe EnsureMaterializedViewOwnership, :no_database_cleaner do
 
       expect(owner_of("account_summaries")).to eq(migrator_role)
       expect(owner_of("global_follow_recommendations")).to eq(migrator_role)
+      expect(owner_of("instances")).to eq(migrator_role)
       expect(connection.select_value("SELECT has_table_privilege('public', 'account_summaries', 'SELECT')")).to be(true)
 
       connection.execute("REVOKE #{owner_role} FROM #{migrator_role}")
@@ -111,11 +114,12 @@ RSpec.describe EnsureMaterializedViewOwnership, :no_database_cleaner do
     it "fails with the statements a superuser has to run and changes nothing" do
       expect { migrate_as_migrator! }.to raise_error(
         NewsmastMastodon::MaterializedViewOwnership::OwnershipError,
-        /ALTER MATERIALIZED VIEW #{spec_schema}\.account_summaries OWNER TO #{migrator_role};\n.*ALTER MATERIALIZED VIEW #{spec_schema}\.global_follow_recommendations OWNER TO #{migrator_role};/m
+        /ALTER MATERIALIZED VIEW #{spec_schema}\.account_summaries OWNER TO #{migrator_role};\n.*ALTER MATERIALIZED VIEW #{spec_schema}\.global_follow_recommendations OWNER TO #{migrator_role};\n.*ALTER MATERIALIZED VIEW #{spec_schema}\.instances OWNER TO #{migrator_role};/m
       )
 
       expect(owner_of("account_summaries")).to eq(owner_role)
       expect(owner_of("global_follow_recommendations")).to eq(owner_role)
+      expect(owner_of("instances")).to eq(owner_role)
     end
 
     it "only lists the views it can't take over" do
@@ -139,6 +143,7 @@ RSpec.describe EnsureMaterializedViewOwnership, :no_database_cleaner do
       connection.execute(<<~SQL)
         DROP MATERIALIZED VIEW account_summaries;
         DROP MATERIALIZED VIEW global_follow_recommendations;
+        DROP MATERIALIZED VIEW instances;
         CREATE TABLE account_summaries (account_id bigint);
         ALTER TABLE account_summaries OWNER TO #{owner_role};
       SQL
@@ -151,6 +156,7 @@ RSpec.describe EnsureMaterializedViewOwnership, :no_database_cleaner do
   it "does nothing when the migration role already owns the views" do
     connection.execute("ALTER MATERIALIZED VIEW account_summaries OWNER TO #{migrator_role}")
     connection.execute("ALTER MATERIALIZED VIEW global_follow_recommendations OWNER TO #{migrator_role}")
+    connection.execute("ALTER MATERIALIZED VIEW instances OWNER TO #{migrator_role}")
 
     expect { migrate_as_migrator! }.not_to raise_error
   end

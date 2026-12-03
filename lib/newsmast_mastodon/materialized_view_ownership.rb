@@ -6,12 +6,14 @@ module NewsmastMastodon
   # ConvertMaterializedViewsToTables (20260804081821). Both rename and drop
   # indexes of the account_summaries and global_follow_recommendations
   # materialized views, which PostgreSQL only allows the views' owner to do.
+  # `instances` is included so that a database restored with the wrong owner
+  # is fixed in one go instead of failing again on a later upgrade.
   # Meant to be included in an ActiveRecord::Migration.
   module MaterializedViewOwnership
     class OwnershipError < StandardError; end
 
     STOCK_MIGRATION_VERSIONS = %w[20260728145403 20260804081821].freeze
-    VIEWS = %w[account_summaries global_follow_recommendations].freeze
+    VIEWS = %w[account_summaries global_follow_recommendations instances].freeze
 
     private
 

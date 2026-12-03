@@ -23,17 +23,22 @@ with `PG::InsufficientPrivilege`. This means the `account_summaries` and
 PostgreSQL role than the one running the migrations. Only the owner can rename
 or drop their indexes.
 
+The usual cause is a database restored as `postgres` with
+`pg_restore --no-owner` (without `--role=<app_role>`), followed by an
+ownership fix-up that only covered tables, sequences and views. Materialized
+views and their indexes stay owned by `postgres`. Grants such as `GRANT ALL`
+don't help, because only the owner can rename or drop them.
+
 The gem's `EnsureMaterializedViewOwnership` migration runs first. It makes the
 migration role the owner when it can, which requires the migration role to be a
 superuser or a member of the owner role. Otherwise it stops with an
-`OwnershipError` that lists the statements to run. To check the owners, run this
-as the migration role:
+`OwnershipError` that lists the statements to run. To list every object the
+migration role doesn't own, run this as that role:
 
 ```sql
-SELECT current_user, c.relname, pg_get_userbyid(c.relowner) AS owner,
-       pg_has_role(current_user, c.relowner, 'MEMBER') AS can_act_as_owner
-FROM pg_class c
-WHERE c.relname IN ('account_summaries', 'global_follow_recommendations');
+SELECT c.relname, c.relkind, pg_get_userbyid(c.relowner) AS owner
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public' AND c.relowner <> (SELECT oid FROM pg_roles WHERE rolname = current_user);
 ```
 
 Have a database superuser (or the current owner) run, once:
@@ -41,9 +46,16 @@ Have a database superuser (or the current owner) run, once:
 ```sql
 ALTER MATERIALIZED VIEW public.account_summaries OWNER TO <migration_role>;
 ALTER MATERIALIZED VIEW public.global_follow_recommendations OWNER TO <migration_role>;
+ALTER MATERIALIZED VIEW public.instances OWNER TO <migration_role>;
 ```
 
 Then deploy again. No environment variables are needed.
+
+To avoid this on future restores, restore as the app role, or pass it explicitly:
+
+```bash
+sudo -u postgres pg_restore --no-owner --role=<migration_role> -d <database> <dump>
+```
 
 ## Commit fails with GPG signing error
 
