@@ -11,7 +11,7 @@ module NewsmastMastodon::Api::V1
     # POST /api/v1/user_locale/create
     # Saves the user's locale preference to database using 'lang' parameter
     def create
-      locale = locale_params[:lang]&.to_sym
+      locale = locale_param&.to_sym
       unless I18n.available_locales.include?(locale)
         render_errors("api.errors.invalid_request", :bad_request, {
           available_locales: I18n.available_locales
@@ -33,8 +33,10 @@ module NewsmastMastodon::Api::V1
 
     private
 
-    def locale_params
-      params.permit(:lang)
+    # Read the scalar directly: permit(:lang) logs JSON-wrapped `user_locale` and `format` as unpermitted
+    def locale_param
+      value = params[:lang]
+      value.is_a?(String) ? value : nil
     end
   end
 end

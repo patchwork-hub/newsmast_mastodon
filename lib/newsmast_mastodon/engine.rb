@@ -62,6 +62,25 @@ module NewsmastMastodon
       end
     end
 
+    # --- Extra UI locales not shipped by upstream Mastodon ---
+    # The host's config/initializers/i18n.rb assigns available_locales, so these
+    # are appended after I18n is initialized. Strings Mastodon doesn't translate
+    # fall back to English.
+    EXTRA_LOCALES = { sw: :en }.freeze
+
+    config.after_initialize do
+      NewsmastMastodon::Engine.register_extra_locales!
+    end
+
+    def self.register_extra_locales!
+      I18n.available_locales = I18n.available_locales | EXTRA_LOCALES.keys
+
+      unless I18n.backend.class.included_modules.include?(I18n::Backend::Fallbacks)
+        I18n.backend.class.include(I18n::Backend::Fallbacks)
+      end
+      I18n.fallbacks.map(EXTRA_LOCALES)
+    end
+
     # --- Append migrations ---
     config.paths.add "db/post_migrate"
 
