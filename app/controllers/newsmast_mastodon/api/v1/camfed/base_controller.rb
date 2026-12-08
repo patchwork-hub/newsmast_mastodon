@@ -23,14 +23,6 @@ module NewsmastMastodon
             @provisioner ||= NewsmastMastodon::Camfed::AccountProvisioner.new
           end
 
-          def camfed_role(user)
-            return "pending" if NewsmastMastodon::RemovePendingBadgeService.badge_present?(user.account)
-
-            member_role = NewsmastMastodon::Camfed::Config.member_role_name
-            role_name = user.role&.name
-            role_name.downcase if role_name && member_role.casecmp?(role_name)
-          end
-
           def render_provisioner_error(error)
             case error
             when NewsmastMastodon::Camfed::AccountProvisioner::UsernameTaken

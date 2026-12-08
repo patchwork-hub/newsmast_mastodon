@@ -1887,7 +1887,7 @@
             "role"
           ]
         },
-        "description": "Controller: camfed/members#role. 'pending' adds the Status: Pending profile field; 'member' removes it and assigns CAMFED_MEMBER_ROLE if configured. Sign timestamp + '.' + the exact raw body with COMMUNITY_HMAC_SECRET.",
+        "description": "Controller: camfed/members#role. Removes only the Status: Pending profile field and returns the remaining fields. Does not change Mastodon roles. Send an empty body or the legacy {\"role\":\"member\"} body shown. Sign timestamp + '.' + the exact raw body with COMMUNITY_HMAC_SECRET.",
         "body": {
           "mode": "raw",
           "raw": "{\"role\":\"member\"}",

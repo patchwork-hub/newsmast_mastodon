@@ -120,35 +120,53 @@ RSpec.describe "Camfed API", type: :request do
     expect(response.parsed_body).to include("available" => false, "reason" => "taken")
   end
 
-  it "reports member after badge removal even if a legacy Pending role remains" do
-    require_host!
-    stub_const("ENV", ENV.to_hash.except("CAMFED_MEMBER_ROLE").merge("COMMUNITY_HMAC_SECRET" => secret))
-    account = double(id: 123, fields: [])
-    role = double(name: "Pending")
-    user = double(account: account, role: role)
-    provisioner = instance_double(NewsmastMastodon::Camfed::AccountProvisioner, set_role!: user)
-    allow_any_instance_of(NewsmastMastodon::Api::V1::Camfed::MembersController).to receive(:provisioner).and_return(provisioner)
-    raw_body = '{"role":"member"}'
+  describe "POST /api/v1/camfed/members/:sub/role" do
+    let(:sub) { SecureRandom.uuid }
+    let(:path) { "/api/v1/camfed/members/#{sub}/role" }
+    let(:existing_role) { Fabricate(:user_role) }
+    let(:user) { Fabricate(:user, role: existing_role) }
+    let(:remaining_fields) { [ { "name" => "Website", "value" => "https://example.com" }, { "name" => "Status", "value" => "Active" } ] }
 
-    post "/api/v1/camfed/members/subject-123/role", params: raw_body, headers: signed_headers(raw_body, timestamp)
+    before do
+      require_host!
+      stub_const("ENV", ENV.to_hash.merge(
+        "COMMUNITY_HMAC_SECRET" => secret, "CAMFED_MEMBER_ROLE" => Fabricate(:user_role).name, "COGNITO_IDENTITY_PROVIDER" => "openid_connect"
+      ))
+      Identity.create!(provider: "openid_connect", uid: sub, user: user)
+      user.account.update!(fields_attributes: remaining_fields.map(&:symbolize_keys) + [ { name: "Status", value: "Pending" } ])
+    end
 
-    expect(response).to have_http_status(:ok)
-    expect(response.parsed_body).to include("account_id" => "123", "role" => "member")
-  end
+    it "removes only the pending badge, even when a legacy member role is configured" do
+      raw_body = '{"role":"member"}'
 
-  it "reports pending from the badge without a Mastodon user role" do
-    require_host!
-    stub_const("ENV", ENV.to_hash.merge("COMMUNITY_HMAC_SECRET" => secret))
-    account = double(id: 123, fields: [ double(name: "Status", value: "Pending") ])
-    user = double(account: account, role: nil)
-    provisioner = instance_double(NewsmastMastodon::Camfed::AccountProvisioner, set_role!: user)
-    allow_any_instance_of(NewsmastMastodon::Api::V1::Camfed::MembersController).to receive(:provisioner).and_return(provisioner)
-    raw_body = '{"role":"pending"}'
+      post path, params: raw_body, headers: signed_headers(raw_body, timestamp)
 
-    post "/api/v1/camfed/members/subject-123/role", params: raw_body, headers: signed_headers(raw_body, timestamp)
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["message"]).to eq('The "Status: Pending" badge has been removed')
+      expect(response.parsed_body.dig("data", "fields").map { |field| field.slice("name", "value") }).to eq(remaining_fields)
+      expect(user.account.reload.fields.map { |field| field.to_h.stringify_keys.slice("name", "value") }).to eq(remaining_fields)
+      expect(user.reload.role_id).to eq(existing_role.id)
+    end
 
-    expect(response).to have_http_status(:ok)
-    expect(response.parsed_body).to include("account_id" => "123", "role" => "pending")
+    it "accepts an empty body and reports when the badge has already been removed" do
+      post path, headers: signed_headers("", timestamp)
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["message"]).to eq('The "Status: Pending" badge has been removed')
+
+      post path, headers: signed_headers("", timestamp)
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["message"]).to eq('This user does not have the "Status: Pending" badge')
+    end
+
+    it "rejects requests to set a role rather than removing the badge" do
+      raw_body = '{"role":"pending"}'
+
+      post path, params: raw_body, headers: signed_headers(raw_body, timestamp)
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.parsed_body).to include("error" => "invalid_request")
+      expect(user.account.reload.fields).to include(have_attributes(name: "Status", value: "Pending"))
+    end
   end
 
   it "suspends a member through the signed endpoint" do
