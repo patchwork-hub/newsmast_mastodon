@@ -72,23 +72,6 @@ module NewsmastMastodon
         raise
       end
 
-      def set_role!(sub, role_name)
-        user = find_user!(sub)
-        account = user.account
-        account.with_lock do
-          case role_name.to_s
-          when "pending"
-            add_pending_badge!(account)
-          when "member"
-            assign_member_role!(user)
-            RemovePendingBadgeService.new.call(account)
-          else
-            raise UsernameInvalid, "role must be pending or member"
-          end
-        end
-        user
-      end
-
       def suspend!(sub)
         user = find_user!(sub)
         active_tokens = Doorkeeper::AccessToken.by_resource_owner(user).where(revoked_at: nil).count
@@ -123,25 +106,6 @@ module NewsmastMastodon
 
       def find_identity(sub)
         Identity.find_by(provider: Config.identity_provider, uid: sub)
-      end
-
-      def assign_member_role!(user)
-        name = Config.member_role_name
-        return if name.blank?
-
-        role = UserRole.find_by("LOWER(name) = ?", name.downcase)
-        raise NotConfigured, "Member role was not found" unless role
-
-        user.update!(role: role) unless user.role_id == role.id
-      end
-
-      def add_pending_badge!(account)
-        return if RemovePendingBadgeService.badge_present?(account)
-
-        fields = account.fields.map { |field| { name: field.name, value: field.value } }
-        fields << RemovePendingBadgeService.badge_attributes
-        UpdateAccountService.new.call(account, { fields_attributes: fields }, raise_error: true)
-        ActivityPub::UpdateDistributionWorker.perform_in(ActivityPub::UpdateDistributionWorker::DEBOUNCE_DELAY, account.id)
       end
 
       def advisory_lock!(namespace, key)

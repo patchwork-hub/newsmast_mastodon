@@ -31,10 +31,6 @@ module NewsmastMastodon
           .uniq
       end
 
-      def member_role_name
-        ENV["CAMFED_MEMBER_ROLE"].to_s.strip
-      end
-
       def placeholder_email_domain
         ENV["CAMFED_PLACEHOLDER_EMAIL_DOMAIN"].to_s.strip.downcase.delete_prefix("@")
       end

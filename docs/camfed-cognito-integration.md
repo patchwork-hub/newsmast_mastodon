@@ -54,7 +54,7 @@ curl -sS -X POST "$BASE_URL/api/v1/camfed/session" \
 }
 ```
 
-Treat `account.id` as a string and `created_at` as Unix seconds. `account_created` is `false` if the account was already linked. `account.role` is `pending` while the profile badge is present; otherwise it is the lowercased configured Mastodon member role if assigned, or `null`. The Pending badge is editable profile metadata, not a permission check or a sign-in block.
+Treat `account.id` as a string and `created_at` as Unix seconds. `account_created` is `false` if the account was already linked. `account.role` is `pending` while the profile badge is present, or `null` otherwise. It does not report a Mastodon role. The Pending badge is editable profile metadata, not a permission check or a sign-in block.
 
 ### 3. Call Mastodon APIs and sign out
 
@@ -132,7 +132,7 @@ Set `sub` to the Cognito subject. The examples below show calls individually; do
 | Endpoint | Body | Example success response |
 | --- | --- | --- |
 | `POST /api/v1/camfed/provision` | `{"sub":"550e8400-e29b-41d4-a716-446655440000","username":"cama_member","email":"member@example.com","display_name":"CAMA Member"}` | `200` `{"account_id":"123","username":"cama_member","created":true,"status":"active"}` |
-| `POST /api/v1/camfed/members/:sub/role` | `{"role":"pending"}` or `{"role":"member"}` | `200` `{"account_id":"123","role":"member"}` |
+| `POST /api/v1/camfed/members/:sub/role` | None; legacy `{"role":"member"}` still accepted | `200` `{"message":"The \"Status: Pending\" badge has been removed","data":{"fields":[]}}` |
 | `POST /api/v1/camfed/members/:sub/suspend` | None | `200` `{"account_id":"123","status":"suspended","tokens_revoked":2}` |
 | `DELETE /api/v1/camfed/members/:sub` | None | `202` `{"account_id":"123","status":"deleting"}` |
 
@@ -143,13 +143,13 @@ const member = `${root}/members/${encodeURIComponent(sub)}`;
 
 // Run only the call you intend to make.
 // await camfedRequest("POST", `${root}/provision`, { sub, username: "cama_member" });
-// await camfedRequest("POST", `${member}/role`, { role: "member" });
+// await camfedRequest("POST", `${member}/role`);
 // await camfedRequest("POST", `${member}/suspend`);
 // await camfedRequest("DELETE", member);
 ```
 
 - **Provision:** `sub` and `username` are required to create an account. `email` and `display_name` are optional. Only send a verified email: the server trusts a nonblank email from this signed endpoint. If the account already exists, the response has `created: false` and leaves it unchanged; `status` is `active` or `suspended`, not a membership badge status.
-- **Role:** `pending` adds `Status: Pending` without changing permissions. `member` removes the badge and assigns `CAMFED_MEMBER_ROLE` only if configured. It returns `member` if no configured role is assigned after approval; otherwise it returns the lowercase role name. Other profile fields are preserved; adding a badge to a full profile returns `422`.
+- **Remove Pending badge (`/role`):** Same removal and response as `DELETE /api/v1/accounts/remove_badge`, but targets the account linked by Cognito `sub` and requires HMAC. It removes only the exact `Status: Pending` field, leaves other fields and Mastodon roles untouched, and returns the remaining fields. A repeat call still returns `200` with a message that the badge was absent. Send no `role` parameter; the legacy `member` value is accepted, but `pending` and other values return `422`.
 - **Suspend:** suspends the Mastodon account and revokes its Mastodon tokens. `tokens_revoked` reports how many were unrevoked at the start of the request.
 - **Delete:** suspends the Mastodon account and queues deletion; `202` does not mean deletion is complete. Neither suspend nor delete modifies the Cognito user.
 
@@ -165,8 +165,8 @@ CAMA JSON errors use `{"error":"invalid_token","error_description":"Cognito ID t
 | `404 not_configured` | Check the target environment and ask the backend team to verify configuration. |
 | `404 not_found` | Lambda: no Mastodon account is linked to this Cognito subject. |
 | `409 username_taken` | Ask the user to choose another username. For mobile, update Cognito's `preferred_username` and obtain a fresh ID token before retrying. |
-| `422 username_invalid` | Check `preferred_username` on first sign-in. On Lambda calls, check the provision username and subject or the `/role` value (`pending` or `member`). |
-| `422 invalid_request` | Check the `/role` body and `error_description`; the requested badge change may exceed Mastodon's profile-field limit. |
+| `422 username_invalid` | Check `preferred_username` on first sign-in, or the username and subject sent to Lambda provisioning. |
+| `422 invalid_request` | Omit the `/role` body or send the legacy `{"role":"member"}` body. Profile validation errors use the same `errors` and `details` response as `remove_badge`. |
 | `429 rate_limited` | Back off. Limits per IP: 10 exchanges and 30 username checks per minute. |
 | `503 temporarily_unavailable` | Cognito token verification is unavailable. Retry the exchange with backoff. |
 
@@ -208,9 +208,8 @@ Use the region, pool, and mobile client for the **same** environment. `COGNITO_A
 | --- | --- |
 | `COGNITO_APP_CLIENT_IDS_TESTING` | Staging only, for the separate CLI test client in that pool. **Leave unset in production.** |
 | `COMMUNITY_HMAC_SECRET` | Enable signed lifecycle calls. Store the same environment-specific secret on Mastodon and the Lambda. Never give it to the mobile team. Set the Lambda's `MASTODON_BASE_URL` to that environment's Mastodon HTTPS origin if using the example signer. |
-| `CAMFED_MEMBER_ROLE` | Set to an existing Mastodon role name only if the `member` action should assign it. Leave unset to remove only the Pending badge and preserve the account's existing role. |
 
-Leave `COGNITO_IDENTITY_PROVIDER` at its default (`openid_connect`) for the standard web integration. `CAMFED_PENDING_ROLE` is no longer used and can be removed.
+Leave `COGNITO_IDENTITY_PROVIDER` at its default (`openid_connect`) for the standard web integration. `CAMFED_PENDING_ROLE` and `CAMFED_MEMBER_ROLE` are no longer used and can be removed.
 
 **Optional browser SSO.** Mobile token exchange does not require these settings. For web sign-in, use a separate Cognito web client in the same pool and register the exact Mastodon callback URL on that client. Confirm the callback path from the target deployment's Rails routes.
 
@@ -254,5 +253,4 @@ Keep the Lambda HMAC secret and OIDC web client secret server-side.
 - For a new Cognito subject with a verified `@gmail.com` email already in use on Mastodon, provisioning uses the first available `+n1`, `+n2`, etc. alias of the same Gmail address. An unused `+tag` from Cognito is kept as supplied. No aliases are generated for other domains. Account identity is still keyed by `sub`; each new account needs a separate Cognito subject and a unique Mastodon username. Mastodon's email blocks still apply.
 - New accounts are external and approved. They get the profile field `Status: Pending` without a Mastodon role or permission change. A Cognito email does not auto-link to an existing local account.
 - The CAMA Doorkeeper app's signups bypass `ALLOWED_SIGNUP_EMAIL_DOMAIN`; other signup flows remain subject to that restriction.
-- Badge updates preserve other profile fields and are idempotent. Adding a badge to a full profile returns 422 rather than replacing a field. Approval leaves existing roles untouched when `CAMFED_MEMBER_ROLE` is unset or blank.
-- The session and `/role` responses still report `role: "pending"` when the badge is present. Otherwise they only report a Mastodon role if it matches `CAMFED_MEMBER_ROLE`. The field is editable profile metadata, not an authorization check. Existing role assignments are not migrated automatically.
+- Badge removal is idempotent and preserves other profile fields. It never assigns or removes Mastodon roles, including any previously assigned roles.

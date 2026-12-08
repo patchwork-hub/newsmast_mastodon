@@ -6,17 +6,20 @@ module NewsmastMastodon
       module Camfed
         class MembersController < BaseController
           include NewsmastMastodon::Concerns::CamfedHmacAuthentication
+          include NewsmastMastodon::Concerns::ApiResponseHelper
 
           def role
-            user = provisioner.set_role!(params[:sub], params.require(:role))
-            render json: { account_id: user.account.id.to_s, role: camfed_role(user) || "member" }
-          rescue ActionController::ParameterMissing
-            render_camfed_error("invalid_request", "Role is required", :unprocessable_entity)
+            if params.key?(:role) && params[:role] != "member"
+              return render_camfed_error("invalid_request", "This endpoint only removes the Pending badge", :unprocessable_entity)
+            end
+
+            account = provisioner.find_user!(params[:sub]).account
+            removed = NewsmastMastodon::RemovePendingBadgeService.new.call(account)
+            message_key = removed ? "api.account.messages.pending_badge_removed" : "api.account.messages.pending_badge_not_found"
+            render_success({ fields: account.fields.map(&:to_h) }, message_key, :ok)
           rescue ActiveRecord::RecordInvalid => e
-            render_camfed_error("invalid_request", e.record.errors.full_messages.to_sentence, :unprocessable_entity)
-          rescue NewsmastMastodon::Camfed::AccountProvisioner::UsernameInvalid,
-                 NewsmastMastodon::Camfed::AccountProvisioner::NotFound,
-                 NewsmastMastodon::Camfed::AccountProvisioner::NotConfigured => e
+            render_validation_failed(e.record.errors)
+          rescue NewsmastMastodon::Camfed::AccountProvisioner::NotFound => e
             render_provisioner_error(e)
           end
 
