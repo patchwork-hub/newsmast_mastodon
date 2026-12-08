@@ -24,6 +24,18 @@ Rails.application.config.to_prepare do
   User.prepend(NewsmastMastodon::Concerns::OverridePrepareNewUser)
   User::HasSettings.prepend(NewsmastMastodon::Concerns::UserSettingExtend)
 
+  if NewsmastMastodon::Camfed::Config.issuer.present?
+    User.singleton_class.prepend(NewsmastMastodon::Camfed::OmniauthableExtension)
+  end
+
+  if defined?(Auth::OmniauthCallbacksController) && NewsmastMastodon::Camfed::Config.issuer.present?
+    Auth::OmniauthCallbacksController.prepend(NewsmastMastodon::Concerns::CamfedOmniauthCallbacksExtension)
+  end
+
+  if defined?(Auth::SessionsController) && NewsmastMastodon::Camfed::Config.web_logout_enabled?
+    Auth::SessionsController.prepend(NewsmastMastodon::Concerns::CamfedCognitoLogout)
+  end
+
   # --- Status / Feed / Notification / MediaAttachment / Tag ---
   Status.include(NewsmastMastodon::Concerns::StatusConcern)
   Feed.prepend(NewsmastMastodon::Concerns::FeedConcern)

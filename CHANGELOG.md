@@ -10,6 +10,10 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 Ported the hardening from TheNewsmastFoundation/newsmast-mastodon (4.6.5.1 and later).
 
+### Added
+
+- Added env-gated CAMA Cognito web SSO, ID-token exchange, and HMAC-signed account lifecycle endpoints. New CAMA accounts use a `Status: Pending` profile field instead of a Pending role.
+
 ### Security
 
 - Re-pinned `actions/attest-build-provenance` (release workflow) and `github/codeql-action` to verified release commits. zizmor now runs its online audits, so unverifiable pins fail `lint-workflows`.
