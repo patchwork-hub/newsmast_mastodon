@@ -69,6 +69,22 @@
       "value": ""
     },
     {
+      "key": "sub",
+      "value": ""
+    },
+    {
+      "key": "cognito_id_token",
+      "value": ""
+    },
+    {
+      "key": "cama_timestamp",
+      "value": ""
+    },
+    {
+      "key": "cama_signature",
+      "value": ""
+    },
+    {
       "key": "client_id",
       "value": ""
     },
@@ -1730,6 +1746,236 @@
               "language": "json"
             }
           }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "POST /api/v1/camfed/session",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{cognito_id_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/camfed/session",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "camfed",
+            "session"
+          ]
+        },
+        "description": "Controller: camfed/sessions#create",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"device_name\":\"Postman test\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "POST /api/v1/camfed/provision",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-CAMA-Timestamp",
+            "value": "{{cama_timestamp}}"
+          },
+          {
+            "key": "X-CAMA-Signature",
+            "value": "{{cama_signature}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/camfed/provision",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "camfed",
+            "provision"
+          ]
+        },
+        "description": "Controller: camfed/provisions#create. Sign timestamp + '.' + the exact raw body with COMMUNITY_HMAC_SECRET.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"sub\":\"{{sub}}\",\"username\":\"new_member\",\"email\":null,\"display_name\":null,\"role\":\"pending\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "GET /api/v1/camfed/usernames/:username/availability",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/camfed/usernames/{{username}}/availability",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "camfed",
+            "usernames",
+            "{{username}}",
+            "availability"
+          ]
+        },
+        "description": "Controller: camfed/usernames#availability"
+      },
+      "response": []
+    },
+    {
+      "name": "POST /api/v1/camfed/members/:sub/role",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-CAMA-Timestamp",
+            "value": "{{cama_timestamp}}"
+          },
+          {
+            "key": "X-CAMA-Signature",
+            "value": "{{cama_signature}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/camfed/members/{{sub}}/role",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "camfed",
+            "members",
+            "{{sub}}",
+            "role"
+          ]
+        },
+        "description": "Controller: camfed/members#role. 'pending' adds the Status: Pending profile field; 'member' removes it and assigns CAMFED_MEMBER_ROLE if configured. Sign timestamp + '.' + the exact raw body with COMMUNITY_HMAC_SECRET.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"role\":\"member\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "POST /api/v1/camfed/members/:sub/suspend",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-CAMA-Timestamp",
+            "value": "{{cama_timestamp}}"
+          },
+          {
+            "key": "X-CAMA-Signature",
+            "value": "{{cama_signature}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/camfed/members/{{sub}}/suspend",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "camfed",
+            "members",
+            "{{sub}}",
+            "suspend"
+          ]
+        },
+        "description": "Controller: camfed/members#suspend. Sign timestamp + '.' + the exact raw body with COMMUNITY_HMAC_SECRET.",
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "DELETE /api/v1/camfed/members/:sub",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "X-CAMA-Timestamp",
+            "value": "{{cama_timestamp}}"
+          },
+          {
+            "key": "X-CAMA-Signature",
+            "value": "{{cama_signature}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/camfed/members/{{sub}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "camfed",
+            "members",
+            "{{sub}}"
+          ]
+        },
+        "description": "Controller: camfed/members#destroy. Sign timestamp + '.' + empty body with COMMUNITY_HMAC_SECRET.",
+        "body": {
+          "mode": "raw",
+          "raw": ""
         }
       },
       "response": []

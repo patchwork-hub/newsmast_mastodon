@@ -4,6 +4,12 @@ Generated from route definitions in script/api/verify_routes_and_docs.rb.
 
 | Method | Path | Controller#Action |
 |---|---|---|
+| POST | /api/v1/camfed/session | camfed/sessions#create |
+| POST | /api/v1/camfed/provision | camfed/provisions#create |
+| GET | /api/v1/camfed/usernames/:username/availability | camfed/usernames#availability |
+| POST | /api/v1/camfed/members/:sub/role | camfed/members#role |
+| POST | /api/v1/camfed/members/:sub/suspend | camfed/members#suspend |
+| DELETE | /api/v1/camfed/members/:sub | camfed/members#destroy |
 | POST | /api/v1/custom_passwords | custom_passwords#create |
 | PATCH | /api/v1/custom_passwords/:id | custom_passwords#update |
 | PUT | /api/v1/custom_passwords/:id | custom_passwords#update |

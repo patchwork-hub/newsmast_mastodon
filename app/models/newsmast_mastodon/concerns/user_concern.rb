@@ -33,12 +33,20 @@ module NewsmastMastodon
       private
 
       def validate_email_domain
+        return if camfed_signup?
+
         allowed_domains = ENV["ALLOWED_SIGNUP_EMAIL_DOMAIN"].split(",").map(&:strip).map(&:downcase)
         email_domain = email.to_s.split("@").last&.downcase
 
         return if allowed_domains.any? { |domain| email_domain == domain }
 
         errors.add(:email, "must be from an allowed domain: #{allowed_domains.join(', ')}")
+      end
+
+      def camfed_signup?
+        external? &&
+          created_by_application_id.present? &&
+          created_by_application_id.to_s == NewsmastMastodon::Camfed::Config.oauth_application_id
       end
 
       def create_user_settings
