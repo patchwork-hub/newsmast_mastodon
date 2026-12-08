@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "securerandom"
+require "set"
 require "zlib"
 
 module NewsmastMastodon
@@ -12,8 +13,10 @@ module NewsmastMastodon
       class NotConfigured < StandardError; end
 
       LOCK_NAMESPACE = 0x43414d41
+      EMAIL_LOCK_NAMESPACE = LOCK_NAMESPACE + 1
       SUB_FORMAT = /\A[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z/i
       PLACEHOLDER_DOMAIN_FORMAT = /\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\z/i
+      GMAIL_ADDRESS_FORMAT = /\A([a-z0-9]+(?:\.[a-z0-9]+)*)(?:\+[^@\s]+)?@gmail\.com\z/
 
       def find_or_create!(sub:, username:, email: nil, email_verified: false, display_name: nil)
         raise UsernameInvalid, "invalid Cognito subject" unless SUB_FORMAT.match?(sub.to_s)
@@ -28,7 +31,7 @@ module NewsmastMastodon
 
         created = false
         user = ApplicationRecord.transaction do
-          lock_sub!(sub)
+          advisory_lock!(LOCK_NAMESPACE, sub)
           identity = find_identity(sub)
           next identity.user if identity&.user
 
@@ -141,17 +144,17 @@ module NewsmastMastodon
         ActivityPub::UpdateDistributionWorker.perform_in(ActivityPub::UpdateDistributionWorker::DEBOUNCE_DELAY, account.id)
       end
 
-      def lock_sub!(sub)
-        lock_id = Zlib.crc32(sub.to_s)
+      def advisory_lock!(namespace, key)
+        lock_id = Zlib.crc32(key.to_s)
         lock_id -= 2**32 if lock_id > 2**31 - 1
         ApplicationRecord.connection.select_value(
-          "SELECT pg_advisory_xact_lock(#{LOCK_NAMESPACE}, #{lock_id})"
+          "SELECT pg_advisory_xact_lock(#{namespace}, #{lock_id})"
         )
       end
 
       def build_user(username:, email:, email_verified:, display_name:, application:, sub:)
         use_email = email_verified && email.present?
-        address = use_email ? email.to_s.strip : placeholder_email(sub)
+        address = use_email ? available_verified_email(email) : placeholder_email(sub)
         password = SecureRandom.hex(32)
         attrs = {
           email: address,
@@ -173,6 +176,23 @@ module NewsmastMastodon
           user.settings_attributes = user.email_notification_attributes(enabled: false)
         end
         user
+      end
+
+      def available_verified_email(email)
+        address = email.to_s.strip
+        normalized = address.downcase
+        mailbox = GMAIL_ADDRESS_FORMAT.match(normalized)&.[](1)
+        return address unless mailbox
+
+        # Different Cognito subjects can provision against the same Gmail address concurrently.
+        advisory_lock!(EMAIL_LOCK_NAMESPACE, mailbox)
+        return normalized unless User.exists?(email: normalized)
+
+        used_aliases = User.where("email LIKE ?", "#{mailbox}+n%@gmail.com").pluck(:email).to_set
+        1.step do |number|
+          candidate = "#{mailbox}+n#{number}@gmail.com"
+          return candidate unless used_aliases.include?(candidate)
+        end
       end
 
       def placeholder_email(sub)

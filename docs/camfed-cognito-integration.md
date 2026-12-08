@@ -170,36 +170,88 @@ CAMA JSON errors use `{"error":"invalid_token","error_description":"Cognito ID t
 | `429 rate_limited` | Back off. Limits per IP: 10 exchanges and 30 username checks per minute. |
 | `503 temporarily_unavailable` | Cognito token verification is unavailable. Retry the exchange with backoff. |
 
-## Server setup
+## DevOps setup
 
-Configure these on staging first:
+Run this on staging first. Use the deployed Mastodon release or container that includes the `newsmast-mastodon` gem with CAMA support. Run the task from the **Mastodon application**, with its normal deployment environment and database connection, not from the gem checkout. Staging deployments can also run with `RAILS_ENV=production`; what matters is that the process points to the staging database.
 
-```text
-COGNITO_REGION=<pool region>
-COGNITO_USER_POOL_ID=<pool id>
-COGNITO_APP_CLIENT_IDS=<CAMA mobile app client id>
-COGNITO_APP_CLIENT_IDS_TESTING=<staging-only CLI test client id>
-COMMUNITY_HMAC_SECRET=<shared Lambda signing secret>
-CAMFED_PLACEHOLDER_EMAIL_DOMAIN=<CAMFED-controlled mail-dropping domain>
-```
+### 1. Create the Mastodon OAuth application
 
-`COGNITO_APP_CLIENT_IDS_TESTING` is an additional allowlisted audience only for backend testing. Remove it from production settings. Configure production with CAMFED's own pool and mobile client ID; all pool/client values are environment settings and are not compiled into the gem.
-
-Create the OAuth app once per host:
+Run once per target database:
 
 ```sh
 bundle exec rake newsmast_mastodon:camfed:setup
 ```
 
-Set the printed numeric `CAMFED_OAUTH_APP_ID` on the server. Give the mobile team the CAMA Doorkeeper application's public client ID (`uid`) for revocation. `CAMFED_PENDING_ROLE` is no longer used. Set `CAMFED_MEMBER_ROLE` only if approval should assign an existing Mastodon role.
+For Docker Compose, run the equivalent using your deployed Rails service (here named `web`):
 
-Web login uses Mastodon's native OpenID Connect provider. Configure `OIDC_ENABLED=true`, `OIDC_DISCOVERY=true`, `OIDC_ISSUER` to the pool issuer, `OIDC_UID_FIELD=sub`, `OIDC_SCOPE=openid,email,profile`, `OIDC_USE_PKCE=true`, and the separate web client's `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, and `OIDC_REDIRECT_URI`. Browser logout also requires `COGNITO_DOMAIN` and a `COGNITO_LOGOUT_URI` registered for that client.
+```sh
+docker compose run --rm web bundle exec rake newsmast_mastodon:camfed:setup
+```
+
+The task creates or updates the **CAMA** Doorkeeper application as a public OAuth client with `read write follow push` scopes. Re-running it reuses the application and reapplies those settings. It does not create a `Pending` role. Copy the printed `CAMFED_OAUTH_APP_ID=<number>` from this database; do not copy the ID from another environment.
+
+### 2. Configure the Mastodon environment
+
+Set these through the deployment's environment configuration or secret manager. Replace all example values:
+
+```dotenv
+COGNITO_REGION=us-east-1
+COGNITO_USER_POOL_ID=us-east-1_EXAMPLE
+COGNITO_APP_CLIENT_IDS=<target Cognito mobile app client ID>
+CAMFED_OAUTH_APP_ID=<numeric ID printed by the task>
+CAMFED_PLACEHOLDER_EMAIL_DOMAIN=placeholder.example.org
+```
+
+Use the region, pool, and mobile client for the **same** environment. `COGNITO_APP_CLIENT_IDS` accepts a comma-separated list. The placeholder email value is a bare, dedicated CAMFED-controlled subdomain with no real mailboxes. Mastodon needs outbound HTTPS access to the pool's public JWKS endpoint at `https://cognito-idp.<region>.amazonaws.com/<pool-id>/.well-known/jwks.json`.
+
+| Optional setting | When to set it |
+| --- | --- |
+| `COGNITO_APP_CLIENT_IDS_TESTING` | Staging only, for the separate CLI test client in that pool. **Leave unset in production.** |
+| `COMMUNITY_HMAC_SECRET` | Enable signed lifecycle calls. Store the same environment-specific secret on Mastodon and the Lambda. Never give it to the mobile team. Set the Lambda's `MASTODON_BASE_URL` to that environment's Mastodon HTTPS origin if using the example signer. |
+| `CAMFED_MEMBER_ROLE` | Set to an existing Mastodon role name only if the `member` action should assign it. Leave unset to remove only the Pending badge and preserve the account's existing role. |
+
+Leave `COGNITO_IDENTITY_PROVIDER` at its default (`openid_connect`) for the standard web integration. `CAMFED_PENDING_ROLE` is no longer used and can be removed.
+
+**Optional browser SSO.** Mobile token exchange does not require these settings. For web sign-in, use a separate Cognito web client in the same pool and register the exact Mastodon callback URL on that client. Confirm the callback path from the target deployment's Rails routes.
+
+```dotenv
+OIDC_ENABLED=true
+OIDC_DISCOVERY=true
+OIDC_USE_PKCE=true
+OIDC_UID_FIELD=sub
+OIDC_SCOPE=openid,email,profile
+OIDC_ISSUER=https://cognito-idp.us-east-1.amazonaws.com/us-east-1_EXAMPLE
+OIDC_CLIENT_ID=<Cognito web client ID>
+OIDC_CLIENT_SECRET=<Cognito web client secret>
+OIDC_REDIRECT_URI=<registered HTTPS Mastodon OIDC callback URL>
+```
+
+Leave `COGNITO_DOMAIN` and `COGNITO_LOGOUT_URI` unset until the [browser logout routing mismatch](#browser-logout) is fixed. Once fixed and verified, set `COGNITO_DOMAIN` to the Cognito Hosted UI domain and `COGNITO_LOGOUT_URI` to the HTTPS sign-out URL registered on the web client.
+
+### 3. Roll out and verify
+
+Reload the environment by redeploying or restarting Mastodon web and Sidekiq. For Compose env-file changes, recreate the services with `docker compose up -d --force-recreate web sidekiq`; `docker compose restart` alone does not pick up env-file changes.
+
+1. Call the [username availability endpoint](#1-check-username-availability). A `200` confirms the route and its configuration gate are active; `404 not_configured` means the environment is incomplete.
+2. Use a dedicated test account to [exchange an ID token](#2-exchange-a-cognito-id-token-for-a-mastodon-token) and [call `verify_credentials`](#3-call-mastodon-apis-and-sign-out) with the returned Mastodon token. The first exchange can create an account in the target database.
+3. If using Lambda, verify a signed provisioning request on staging. Do not use suspension or deletion as a production smoke test.
+
+### 4. Hand off public client settings
+
+Give the mobile team the Mastodon HTTPS base URL, Cognito region, pool ID, Cognito mobile app client ID, and the **public Mastodon OAuth client ID** for `/oauth/revoke`. The last value is the Doorkeeper application's `uid`, not the numeric ID printed by the setup task. With the deployed environment loaded, retrieve only the public ID:
+
+```sh
+bundle exec rails runner 'puts Doorkeeper::Application.find(ENV.fetch("CAMFED_OAUTH_APP_ID")).uid'
+```
+
+Keep the Lambda HMAC secret and OIDC web client secret server-side.
 
 ## Provisioning behavior
 
 - Identity and idempotency are keyed by Cognito `sub`, never email.
 - Usernames are lowercased and must match `[a-z0-9_]{1,30}`; local accounts and reserved names are checked.
 - A verified Cognito email is used; otherwise the configured placeholder domain is used. Placeholder email is confirmed internally, notification emails are off, and mail to that domain is suppressed.
+- For a new Cognito subject with a verified `@gmail.com` email already in use on Mastodon, provisioning uses the first available `+n1`, `+n2`, etc. alias of the same Gmail address. An unused `+tag` from Cognito is kept as supplied. No aliases are generated for other domains. Account identity is still keyed by `sub`; each new account needs a separate Cognito subject and a unique Mastodon username. Mastodon's email blocks still apply.
 - New accounts are external and approved. They get the profile field `Status: Pending` without a Mastodon role or permission change. A Cognito email does not auto-link to an existing local account.
 - The CAMA Doorkeeper app's signups bypass `ALLOWED_SIGNUP_EMAIL_DOMAIN`; other signup flows remain subject to that restriction.
 - Badge updates preserve other profile fields and are idempotent. Adding a badge to a full profile returns 422 rather than replacing a field. Approval leaves existing roles untouched when `CAMFED_MEMBER_ROLE` is unset or blank.

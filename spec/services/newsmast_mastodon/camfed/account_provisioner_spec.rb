@@ -42,6 +42,36 @@ RSpec.describe NewsmastMastodon::Camfed::AccountProvisioner do
     expect(Identity.find_by!(provider: "openid_connect", uid: sub).user).to eq(user)
   end
 
+  describe "verified email allocation" do
+    subject(:provisioner) { described_class.new }
+
+    before do
+      stub_const("User", Class.new do
+        def self.exists?(*); end
+        def self.where(*); end
+      end)
+      allow(provisioner).to receive(:advisory_lock!)
+    end
+
+    it "preserves an unused plus address from Cognito" do
+      allow(User).to receive(:exists?).with(email: "userabc+test@gmail.com").and_return(false)
+
+      expect(provisioner.send(:available_verified_email, "userabc+test@gmail.com")).to eq("userabc+test@gmail.com")
+    end
+
+    it "allocates an unused Gmail alias without adding a second plus sign" do
+      allow(User).to receive(:exists?).with(email: "userabc+test@gmail.com").and_return(true)
+      aliases = double(pluck: [ "userabc+n1@gmail.com", "userabc+n2@gmail.com" ])
+      allow(User).to receive(:where).with("email LIKE ?", "userabc+n%@gmail.com").and_return(aliases)
+
+      expect(provisioner.send(:available_verified_email, " UserABC+Test@Gmail.com ")).to eq("userabc+n3@gmail.com")
+    end
+
+    it "does not generate an alias for a domain without known plus-address support" do
+      expect(provisioner.send(:available_verified_email, "userabc@example.org")).to eq("userabc@example.org")
+    end
+  end
+
   describe "#set_role!" do
     subject(:provisioner) { described_class.new }
 

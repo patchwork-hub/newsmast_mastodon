@@ -66,6 +66,48 @@ RSpec.describe "Camfed API", type: :request do
     expect(response.parsed_body).to include("error" => "invalid_token")
   end
 
+  it "provisions separate accounts when distinct Cognito subjects share a verified Gmail address" do
+    require_host!
+    app = Fabricate(:application, scopes: "read write follow push", confidential: false)
+    stub_const("ENV", ENV.to_hash.merge(
+      "COGNITO_REGION" => "us-east-1",
+      "COGNITO_USER_POOL_ID" => "test-pool",
+      "COGNITO_APP_CLIENT_IDS" => "test-client",
+      "CAMFED_OAUTH_APP_ID" => app.id.to_s,
+      "CAMFED_PLACEHOLDER_EMAIL_DOMAIN" => "maildrop.example"
+    ))
+    existing_user = Fabricate(:user, email: "userabc@gmail.com", external: true)
+    first_sub = SecureRandom.uuid
+    second_sub = SecureRandom.uuid
+    allow_any_instance_of(NewsmastMastodon::Camfed::CognitoTokenVerifier).to receive(:verify!).with("first-id-token").and_return(
+      "sub" => first_sub, "preferred_username" => "cama_first", "email" => existing_user.email, "email_verified" => true
+    )
+    allow_any_instance_of(NewsmastMastodon::Camfed::CognitoTokenVerifier).to receive(:verify!).with("second-id-token").and_return(
+      "sub" => second_sub, "preferred_username" => "cama_second", "email" => existing_user.email, "email_verified" => true
+    )
+
+    post "/api/v1/camfed/session", headers: { "Authorization" => "Bearer first-id-token" }
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body).to include("account_created" => true)
+    first_account_id = response.parsed_body.dig("account", "id")
+
+    post "/api/v1/camfed/session", headers: { "Authorization" => "Bearer second-id-token" }
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body).to include("account_created" => true)
+
+    post "/api/v1/camfed/session", headers: { "Authorization" => "Bearer first-id-token" }
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body).to include("account_created" => false)
+    expect(response.parsed_body.dig("account", "id")).to eq(first_account_id)
+
+    first_user = Identity.find_by!(provider: "openid_connect", uid: first_sub).user
+    second_user = Identity.find_by!(provider: "openid_connect", uid: second_sub).user
+    expect(first_user.email).to eq("userabc+n1@gmail.com")
+    expect(second_user.email).to eq("userabc+n2@gmail.com")
+    expect([ existing_user.id, first_user.id, second_user.id ].uniq.size).to eq(3)
+    expect(existing_user.reload.email).to eq("userabc@gmail.com")
+  end
+
   it "reports username availability" do
     require_host!
     allow(NewsmastMastodon::Camfed::Config).to receive(:session_enabled?).and_return(true)
