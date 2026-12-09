@@ -72,25 +72,17 @@ module NewsmastMastodon
         raise
       end
 
-      def suspend!(sub)
+      def delete!(sub, actor:)
         user = find_user!(sub)
-        active_tokens = Doorkeeper::AccessToken.by_resource_owner(user).where(revoked_at: nil).count
+        target = user.account
+        raise Mastodon::NotPermittedError unless actor.user_role.can?(:delete_user_data)
 
-        unless user.account.unavailable?
+        unless target.suspended_locally?
           NewsmastMastodon::AccountSuspensionService.new.suspend(
-            actor: Account.representative,
-            target: user.account,
-            options: { send_email_notification: false }
+            actor: actor, target: target, options: { send_email_notification: false }
           )
         end
         user.revoke_access!
-
-        [ user, active_tokens ]
-      end
-
-      def delete!(sub)
-        user = find_user!(sub)
-        suspend!(sub)
         AccountDeletionWorker.perform_async(user.account_id, { "reserve_username" => false })
         user
       end

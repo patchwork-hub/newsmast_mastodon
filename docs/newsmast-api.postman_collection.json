@@ -1908,14 +1908,6 @@
           {
             "key": "Content-Type",
             "value": "application/json"
-          },
-          {
-            "key": "X-CAMA-Timestamp",
-            "value": "{{cama_timestamp}}"
-          },
-          {
-            "key": "X-CAMA-Signature",
-            "value": "{{cama_signature}}"
           }
         ],
         "url": {
@@ -1932,10 +1924,10 @@
             "suspend"
           ]
         },
-        "description": "Controller: camfed/members#suspend. Sign timestamp + '.' + the exact raw body with COMMUNITY_HMAC_SECRET.",
+        "description": "Controller: camfed/members#suspend. Same behavior as POST /api/v1/patchwork/accounts/:id/suspend, targeting the account linked to the Cognito sub. Authenticate with client_id and client_secret of an application owned by a moderator with Manage users or Manage reports and a role above the target. Optional: text, warning_preset_id, report_id, send_email_notification. Returns 422 already_suspended if already suspended.",
         "body": {
           "mode": "raw",
-          "raw": "{}",
+          "raw": "{\n  \"client_id\": \"{{client_id}}\",\n  \"client_secret\": \"{{client_secret}}\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -1951,12 +1943,8 @@
         "method": "DELETE",
         "header": [
           {
-            "key": "X-CAMA-Timestamp",
-            "value": "{{cama_timestamp}}"
-          },
-          {
-            "key": "X-CAMA-Signature",
-            "value": "{{cama_signature}}"
+            "key": "Content-Type",
+            "value": "application/json"
           }
         ],
         "url": {
@@ -1972,10 +1960,15 @@
             "{{sub}}"
           ]
         },
-        "description": "Controller: camfed/members#destroy. Sign timestamp + '.' + empty body with COMMUNITY_HMAC_SECRET.",
+        "description": "Controller: camfed/members#destroy. Authenticate with client_id and client_secret of an application owned by a moderator who can suspend the target and has Delete user data. Returns 202 while deletion is queued.",
         "body": {
           "mode": "raw",
-          "raw": ""
+          "raw": "{\n  \"client_id\": \"{{client_id}}\",\n  \"client_secret\": \"{{client_secret}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
         }
       },
       "response": []

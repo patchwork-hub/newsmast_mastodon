@@ -169,31 +169,87 @@ RSpec.describe "Camfed API", type: :request do
     end
   end
 
-  it "suspends a member through the signed endpoint" do
-    require_host!
-    stub_const("ENV", ENV.to_hash.merge("COMMUNITY_HMAC_SECRET" => secret))
-    user = double(account: double(id: 123))
-    provisioner = instance_double(NewsmastMastodon::Camfed::AccountProvisioner, suspend!: [ user, 2 ])
-    allow_any_instance_of(NewsmastMastodon::Api::V1::Camfed::MembersController).to receive(:provisioner).and_return(provisioner)
-    raw_body = "{}"
+  describe "member moderation with OAuth client credentials" do
+    let(:sub) { SecureRandom.uuid }
+    let(:member_path) { "/api/v1/camfed/members/#{sub}" }
+    let(:member) { Fabricate(:user) }
+    let(:moderator) do
+      role = Fabricate(:user_role, position: 10, permissions: UserRole::FLAGS.fetch(:manage_reports))
+      Fabricate(:user, role: role).tap(&:approve!)
+    end
+    let(:application) { Fabricate(:application, owner: moderator) }
+    let(:credentials) { { client_id: application.uid, client_secret: application.secret } }
 
-    post "/api/v1/camfed/members/subject-123/suspend", params: raw_body, headers: signed_headers(raw_body, timestamp)
+    before do
+      require_host!
+      stub_const("ENV", ENV.to_hash.except("COMMUNITY_HMAC_SECRET").merge("COGNITO_IDENTITY_PROVIDER" => "openid_connect"))
+      Identity.create!(provider: "openid_connect", uid: sub, user: member)
+    end
 
-    expect(response).to have_http_status(:ok)
-    expect(response.parsed_body).to include("account_id" => "123", "status" => "suspended", "tokens_revoked" => 2)
-  end
+    it "suspends the member like the Patchwork suspension endpoint" do
+      token = Fabricate(:accessible_access_token, resource_owner_id: member.id)
 
-  it "queues member deletion through the signed endpoint" do
-    require_host!
-    stub_const("ENV", ENV.to_hash.merge("COMMUNITY_HMAC_SECRET" => secret))
-    user = double(account: double(id: 123))
-    provisioner = instance_double(NewsmastMastodon::Camfed::AccountProvisioner, delete!: user)
-    allow_any_instance_of(NewsmastMastodon::Api::V1::Camfed::MembersController).to receive(:provisioner).and_return(provisioner)
-    raw_body = "{}"
+      post "#{member_path}/suspend", params: credentials.merge(text: "Spam")
 
-    delete "/api/v1/camfed/members/subject-123", params: raw_body, headers: signed_headers(raw_body, timestamp)
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("message" => "Account suspended")
+      expect(response.parsed_body["data"]).to include("id" => member.account_id.to_s, "suspended" => true)
+      expect(member.account.reload).to be_suspended_locally
+      expect(member.account.strikes.last).to have_attributes(action: "suspend", text: "Spam", account_id: moderator.account_id)
+      expect(Admin::ActionLog.where(account: moderator.account, action: "suspend", target: member.account)).to exist
+      expect(token.reload.revoked_at).to be_present
+    end
 
-    expect(response).to have_http_status(:accepted)
-    expect(response.parsed_body).to include("account_id" => "123", "status" => "deleting")
+    it "returns 422 when the member is already suspended" do
+      member.account.suspend!(origin: :local)
+
+      post "#{member_path}/suspend", params: credentials
+
+      expect(response).to have_http_status(:unprocessable_entity)
+    end
+
+    it "returns 403 when the app owner cannot suspend accounts" do
+      regular_app = Fabricate(:application, owner: Fabricate(:user))
+      token = Fabricate(:accessible_access_token, resource_owner_id: member.id)
+
+      post "#{member_path}/suspend", params: { client_id: regular_app.uid, client_secret: regular_app.secret }
+
+      expect(response).to have_http_status(:forbidden)
+      expect(member.account.reload).not_to be_suspended
+      expect(token.reload.revoked_at).to be_nil
+    end
+
+    it "returns 401 with a wrong client secret" do
+      post "#{member_path}/suspend", params: credentials.merge(client_secret: "wrong")
+
+      expect(response).to have_http_status(:unauthorized)
+      expect(member.account.reload).not_to be_suspended
+    end
+
+    it "returns 404 for an unlinked Cognito subject" do
+      post "/api/v1/camfed/members/#{SecureRandom.uuid}/suspend", params: credentials
+
+      expect(response).to have_http_status(:not_found)
+      expect(response.parsed_body).to include("error" => "not_found")
+    end
+
+    it "does not suspend or queue deletion without Delete user data permission" do
+      delete member_path, params: credentials
+
+      expect(response).to have_http_status(:forbidden)
+      expect(member.account.reload).not_to be_suspended
+      expect(AccountDeletionWorker).not_to have_enqueued_sidekiq_job(member.account_id, { "reserve_username" => false })
+    end
+
+    it "suspends the member and queues deletion with Delete user data permission" do
+      moderator.role.update!(permissions: moderator.role.permissions | UserRole::FLAGS.fetch(:delete_user_data))
+
+      delete member_path, params: credentials
+
+      expect(response).to have_http_status(:accepted)
+      expect(response.parsed_body).to include("account_id" => member.account_id.to_s, "status" => "deleting")
+      expect(member.account.reload).to be_suspended_locally
+      expect(AccountDeletionWorker).to have_enqueued_sidekiq_job(member.account_id, { "reserve_username" => false })
+    end
   end
 end
