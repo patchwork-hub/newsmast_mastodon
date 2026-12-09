@@ -31,8 +31,8 @@ flowchart LR
     G[newsmast_mastodon\nour engine gem] --> H
 ```
 
-- **`patchwork-mastodon` (host):** our fork of the real Mastodon app. It merges
-  the new upstream release and *consumes* the gem.
+- **`patchwork-mastodon` (host):** an upstream snapshot that *consumes* the
+  gem. Create the upgrade branch directly from the target upstream tag.
 - **`newsmast_mastodon` (gem):** an engine gem that holds our customizations —
   migrations, prepended concerns, services, and vendored frontend overrides. It
   defines the **compatibility contract** that says which Mastodon version it
@@ -72,7 +72,8 @@ Make sure you have:
       Mastodon repo.
 - [ ] A **database backup** of staging before any migration.
 - [ ] Credentials/env needed to boot, migrate, and run tests in both repos.
-- [ ] Green gem CI on `main`.
+- [ ] Green gem CI on the chosen base branch; verify it contains the latest
+      changes for the previous compatibility line.
 
 Then copy the **Release intake** block from the runbook into a new report file
 at `docs/internal/mastodon-upgrade/reports/report-<TO_VERSION>.md` and fill in
@@ -90,21 +91,15 @@ the territory.
 
 ### Phase A & B — Bring upstream into the host
 
-Branch the host off the current base, then merge the new upstream tag
-(`git merge vX.Y.Z`). Expect conflicts. Resolve them carefully, paying special
-attention to:
-
-- `Gemfile` / `Gemfile.lock`
-- `config/initializers/devise.rb`
-- `lib/mastodon/version.rb` (must end up reporting the new version)
-- anything in `patchwork-mastodon/CONFLICT_CHECKLIST.md`
-
-> 💡 **Tip:** The conflict checklist is your friend. Regenerate it for the new
-> range so you don't miss a hot-spot file.
+Create the host branch directly from the verified upstream tag. Do not merge
+the old fork into it. Compare the upstream changes with gem hooks and copied
+overrides as described in Phase B.5 of the runbook. Move any required
+customization into the gem rather than hand-editing the host.
 
 ### Phase C — Make the gem compatible (dev branch)
 
-Branch the gem off `main` (`mastodon-X.Y.Z`) and update the **compatibility
+Branch the gem off the verified previous compatibility line
+(`GEM_BASE_BRANCH`) and update the **compatibility
 contract** in four places that must all agree:
 
 1. `lib/newsmast_mastodon/version.rb`
@@ -127,10 +122,11 @@ you can integrate.
 
 ### Phase D — Migrate and boot the host
 
-Run migrations against a **staging clone first**, never production. Watch for
+Install the gem's Chewy indexes and frontend overrides before running
+migrations; the installation guard requires them. Run migrations against an
+isolated staging clone first, never production without approval. Watch for
 collisions where upstream may now ship a column we used to add ourselves
-(e.g. `statuses.local_only`). Install the gem's Chewy indexes and frontend
-overrides, then boot and confirm the version:
+(e.g. `statuses.local_only`), then boot and confirm the version:
 
 ```bash
 bin/rails runner 'puts Mastodon::Version.to_s'
@@ -145,7 +141,8 @@ This is where you prove the upgrade works. Run:
 
 - the gem suite standalone,
 - the gem suite against the upgraded core (`MASTODON_ROOT=...`),
-- the **frontend-override drift check** (`bin/check-override-drift ...`),
+- the frontend/view/Chewy override drift and manifest checks against a
+  **pristine** target checkout (`bin/check-override-drift ...`),
 - the host core suite,
 - and the **manual smoke checklist** (login, OAuth, post create/edit,
   local-only posts, admin, deep links, etc.).
@@ -219,7 +216,7 @@ Don't panic — the path back is defined:
 | --- | --- | --- | --- |
 | `newsmast_mastodon` | upgrade dev branch | `mastodon-X.Y.Z` | `mastodon-4.5.12` |
 | `newsmast_mastodon` | release tag | `vX.Y.Z.N` | `v4.5.12.0` |
-| `patchwork-mastodon` | upgrade branch | `csidnet-X.Y.Z` | `csidnet-4.5.12` |
+| `patchwork-mastodon` | upgrade branch | `patchwork-mastodon-X.Y.Z` | `patchwork-mastodon-4.7.7` |
 | `patchwork-mastodon` | deploy branch | `csidnet-X.Y.Z-<stage>` | `csidnet-4.5.12-production` |
 
 Avoid ad-hoc suffixes; feature work goes on short-lived branches that merge into
@@ -234,6 +231,7 @@ Avoid ad-hoc suffixes; feature work goes on short-lived branches that merge into
   with your report copy open.
 - **Releasing the gem?** See [`release.md`](./release.md).
 - **Past cycles for reference?** Browse [`reports/`](./reports/).
+- **AI-assisted workflow?** See the [client workflow guide](../../mastodon-upgrade-ai-workflow.md).
 
 Welcome aboard — when in doubt, ask before you push, and never ship a host
 deploy that points at a git branch.

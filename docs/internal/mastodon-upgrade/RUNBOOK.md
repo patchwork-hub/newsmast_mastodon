@@ -34,6 +34,7 @@ version** (`X.Y.Z.N` for Mastodon `X.Y.Z`), so any developer running Mastodon
 > | `app/chewy/accounts_index.rb`, `app/chewy/statuses_index.rb`, `app/chewy/public_statuses_index.rb` | `bin/rails newsmast_mastodon:install` |
 > | Compose JS/JSX overrides and `federated_dropdown*` (see Phase E.3) | `bin/rails newsmast_mastodon:install` |
 > | `app/views/admin/shared/_status.html.haml` | `bin/rails newsmast_mastodon:install` |
+> | `app/javascript/mastodon/locales/en.json` | `yarn i18n:extract` after installing frontend overrides, if needed |
 >
 > Any other diff against `v<TO_VERSION>` is a policy violation and must be
 > moved into the gem.
@@ -107,16 +108,16 @@ belongs on short-lived branches that merge into `mastodon-X.Y.Z` before release.
 ## Release intake (update at the start of each cycle — copy into your report)
 
 ```text
-FROM_VERSION:    4.6.10
-TO_VERSION:      4.7.6
-TARGET_TAG:      https://github.com/mastodon/mastodon/releases/tag/v4.7.6
-BASE_BRANCH:     patchwork-mastodon-4.6.10
-UPGRADE_BRANCH:  patchwork-mastodon-4.7.6
+FROM_VERSION:    4.7.6
+TO_VERSION:      4.7.7
+TARGET_TAG:      https://github.com/mastodon/mastodon/releases/tag/v4.7.7
+BASE_BRANCH:     patchwork-mastodon-4.7.6
+UPGRADE_BRANCH:  patchwork-mastodon-4.7.7
 CORE_REMOTE:     https://github.com/mastodon/mastodon.git
 GEM_REPO:        https://github.com/patchwork-hub/newsmast_mastodon
-GEM_BASE_BRANCH: mastodon-4.6.10   # latest gem branch for FROM_VERSION (or main if merged)
-GEM_DEV_BRANCH:  mastodon-4.7.6    # mastodon-<TO_VERSION>
-GEM_VERSION:     4.7.6.0           # released gem version pinned by the host
+GEM_BASE_BRANCH: mastodon-4.7.6    # latest gem branch for FROM_VERSION (or main if merged)
+GEM_DEV_BRANCH:  mastodon-4.7.7    # mastodon-<TO_VERSION>
+GEM_VERSION:     4.7.7.0           # released gem version pinned by the host
 HOST_MODIFICATION_POLICY: upstream snapshot + generated gem artifacts only;
                           all customization ships via newsmast_mastodon
 ```
@@ -309,8 +310,10 @@ Every **Needs fix** row becomes a Phase C task.
    cd ../patchwork-mastodon && bundle install
    ```
 
-7. Update the gem CI default host ref so host-mode CI tests the new snapshot:
-   `.github/workflows/ci.yml` → `host_mastodon_ref` default = `<UPGRADE_BRANCH>`.
+7. Verify host-mode CI targets the intended release. The current workflow
+   defaults to the upstream `v<mastodon_version_requirement>` tag when
+   `host_mastodon_ref` is empty; provide a host repository and ref explicitly
+   when testing a customized host snapshot.
 
 > Because the host repo is an upstream snapshot, **every** Patchwork/Newsmast
 > customization must be present in the gem. If a feature currently relies on a
@@ -363,6 +366,7 @@ Every **Needs fix** row becomes a Phase C task.
 3. Build the frontend with the gem overrides installed in step 0:
 
    ```bash
+   yarn i18n:extract       # regenerate en.json for installed message IDs
    yarn build:development   # or build:production
    ```
 
@@ -475,7 +479,8 @@ Only after all Phase E gates pass on the gem dev branch:
 1. Confirm the consumer-facing deliverables, so any Mastodon `<TO_VERSION>`
    instance can install the gem without extra help:
    - [ ] `README.md` contains "`<GEM_VERSION>` is the first gem release for
-         Mastodon `<TO_VERSION>`" (enforced by `version_sync_spec`).
+         Mastodon `<TO_VERSION>`" or the appropriate patch mapping or pin
+         (checked by `version_sync_spec`).
    - [ ] `CHANGELOG.md` section for `<GEM_VERSION>` lists upstream-driven fixes
          and any new migrations / install steps.
    - [ ] README install snippet is still accurate:
@@ -522,7 +527,8 @@ Only after all Phase E gates pass on the gem dev branch:
    ```
 
    Expected: `Gemfile`, `Gemfile.lock`, `db/schema.rb` (+ model schema
-   annotations), `.newsmast_mastodon_installed`, and the files copied by
+   annotations), `.newsmast_mastodon_installed`, generated `en.json` if
+   translations were extracted, and the files copied by
    `newsmast_mastodon:install`. Anything else must move into the gem.
 
 3. Commit, push `<UPGRADE_BRANCH>`, deploy `csidnet-<TO_VERSION>-staging`.

@@ -40,7 +40,11 @@ Examples:
 1. `lib/newsmast_mastodon/version.rb`
 2. `CHANGELOG.md`
 
-Do not manually edit version in `newsmast_mastodon.gemspec`; it reads from `NewsmastMastodon::VERSION`.
+The gemspec reads the gem version from `NewsmastMastodon::VERSION`. For a new
+Mastodon target, also update its `mastodon_version_requirement` metadata and
+the README compatibility mapping, then run `spec/compatibility/version_sync_spec.rb`.
+Confirm the intended distribution channel and actual publication before
+instructing a host to use an exact released pin.
 
 ## 4. Preflight Checks
 

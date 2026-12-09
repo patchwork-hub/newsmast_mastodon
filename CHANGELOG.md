@@ -39,6 +39,26 @@ Ported the hardening from TheNewsmastFoundation/newsmast-mastodon (4.6.5.1 and l
 - `spec/spec_helper.rb` works with SimpleCov 1.x (bundled by Mastodon 4.7.6), which removed `SimpleCov.running`, so host-mode specs load again.
 - Replaced the Markdown issue templates with YAML issue forms and added `.github/labels.yml`.
 
+## [4.7.7.0] - Unreleased
+
+### Changed
+
+- Target Mastodon 4.7.7. Its critical LD-signature fix and other upstream fixes
+  require the 4.7.7 host; updating this gem alone does not apply them.
+- The upstream files tracked by the override drift manifest are unchanged
+  from 4.7.6.
+
+### Added
+
+- Host integration coverage for rejecting signed ambiguous JSON-LD while
+  accepting a valid unambiguous signature.
+
+### Upgrade notes
+
+- Re-run `bin/rails newsmast_mastodon:install`, migrate as appropriate for the
+  database, and rebuild frontend assets. Validate on an isolated host first.
+- This compatibility line is not yet released or verified for production.
+
 ## [4.7.6.0] - Unreleased
 
 First gem release for Mastodon 4.7.6.

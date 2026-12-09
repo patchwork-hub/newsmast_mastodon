@@ -1,5 +1,9 @@
 # Mastodon Upgrade Report: v4.6.5 → v4.6.10
 
+> Historical record: the current CI derives the host tag from gemspec metadata
+> rather than using the host-ref default described below. Consult the current
+> [runbook](../RUNBOOK.md) for new upgrades.
+
 **Execution Date:** 2026-11-16  
 **Status:** PHASE C COMPLETE. Host snapshot branch created locally, Phase B.5
 impact analysis done, gem changes made, and gem standalone suite green. Phase D

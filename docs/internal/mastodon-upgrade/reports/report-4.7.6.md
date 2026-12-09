@@ -1,5 +1,9 @@
 # Mastodon 4.7.6 Upgrade Report
 
+> This is a historical, incomplete cycle report; unchecked verification items
+> are not evidence of passing gates. Consult the current
+> [runbook](../RUNBOOK.md) for new upgrades.
+
 ```
 FROM_VERSION:    4.6.10
 TO_VERSION:      4.7.6

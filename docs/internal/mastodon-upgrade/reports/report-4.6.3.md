@@ -1,5 +1,9 @@
 # Mastodon Upgrade Report: v4.5.11 → v4.6.3
 
+> Historical record: the merge, Chewy constant swap, and migration-before-install
+> steps below describe the approach at that time, not the current policy.
+> Follow the current [runbook](../RUNBOOK.md) for new upgrades.
+
 **Execution Date:** 2026-07-24
 **Status:** PHASE C COMPLETE - PHASE D BLOCKED ON STAGING BACKUP
 
