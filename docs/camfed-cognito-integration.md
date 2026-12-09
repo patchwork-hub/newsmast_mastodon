@@ -12,8 +12,8 @@ Point `BASE_URL` at the **Mastodon server** for the environment you're testing, 
 | `POST /api/v1/camfed/session` | Mobile | Cognito **ID token** as a bearer token | `200` |
 | `POST /api/v1/camfed/provision` | Lambda only | HMAC headers | `200` |
 | `POST /api/v1/camfed/members/:sub/role` | Lambda only | HMAC headers | `200` |
-| `POST /api/v1/camfed/members/:sub/suspend` | Lambda only | HMAC headers | `200` |
-| `DELETE /api/v1/camfed/members/:sub` | Lambda only | HMAC headers | `202` |
+| `POST /api/v1/camfed/members/:sub/suspend` | Lambda / moderation backend | `client_id` + `client_secret` | `200` |
+| `DELETE /api/v1/camfed/members/:sub` | Lambda / moderation backend | `client_id` + `client_secret` | `202` |
 | `GET /auth/cognito/logout` *(intended URL)* | Browser after Mastodon sign-out | Browser navigation | `302` when working; **not currently routable**, see [Browser logout](#browser-logout) |
 
 ### 1. Check username availability
@@ -133,8 +133,8 @@ Set `sub` to the Cognito subject. The examples below show calls individually; do
 | --- | --- | --- |
 | `POST /api/v1/camfed/provision` | `{"sub":"550e8400-e29b-41d4-a716-446655440000","username":"cama_member","email":"member@example.com","display_name":"CAMA Member"}` | `200` `{"account_id":"123","username":"cama_member","created":true,"status":"active"}` |
 | `POST /api/v1/camfed/members/:sub/role` | None; legacy `{"role":"member"}` still accepted | `200` `{"message":"The \"Status: Pending\" badge has been removed","data":{"fields":[]}}` |
-| `POST /api/v1/camfed/members/:sub/suspend` | None | `200` `{"account_id":"123","status":"suspended","tokens_revoked":2}` |
-| `DELETE /api/v1/camfed/members/:sub` | None | `202` `{"account_id":"123","status":"deleting"}` |
+| `POST /api/v1/camfed/members/:sub/suspend` | `{"client_id":"...","client_secret":"..."}`; optional `text`, `warning_preset_id`, `report_id`, `send_email_notification` | `200` `{"message":"Account suspended","data":{"id":"123","username":"cama_member","acct":"cama_member","suspended":true}}` |
+| `DELETE /api/v1/camfed/members/:sub` | `{"client_id":"...","client_secret":"..."}` | `202` `{"account_id":"123","status":"deleting"}` |
 
 ```js
 const root = "/api/v1/camfed";
@@ -144,14 +144,16 @@ const member = `${root}/members/${encodeURIComponent(sub)}`;
 // Run only the call you intend to make.
 // await camfedRequest("POST", `${root}/provision`, { sub, username: "cama_member" });
 // await camfedRequest("POST", `${member}/role`);
-// await camfedRequest("POST", `${member}/suspend`);
-// await camfedRequest("DELETE", member);
+// Suspend and delete do not use HMAC; send the moderator application's credentials instead.
+// const credentials = { client_id: process.env.CAMA_CLIENT_ID, client_secret: process.env.CAMA_CLIENT_SECRET };
+// await fetch(`${process.env.MASTODON_BASE_URL}${member}/suspend`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(credentials) });
+// await fetch(`${process.env.MASTODON_BASE_URL}${member}`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify(credentials) });
 ```
 
 - **Provision:** `sub` and `username` are required to create an account. `email` and `display_name` are optional. Only send a verified email: the server trusts a nonblank email from this signed endpoint. If the account already exists, the response has `created: false` and leaves it unchanged; `status` is `active` or `suspended`, not a membership badge status.
 - **Remove Pending badge (`/role`):** Same removal and response as `DELETE /api/v1/accounts/remove_badge`, but targets the account linked by Cognito `sub` and requires HMAC. It removes only the exact `Status: Pending` field, leaves other fields and Mastodon roles untouched, and returns the remaining fields. A repeat call still returns `200` with a message that the badge was absent. Send no `role` parameter; the legacy `member` value is accepted, but `pending` and other values return `422`.
-- **Suspend:** suspends the Mastodon account and revokes its Mastodon tokens. `tokens_revoked` reports how many were unrevoked at the start of the request.
-- **Delete:** suspends the Mastodon account and queues deletion; `202` does not mean deletion is complete. Neither suspend nor delete modifies the Cognito user.
+- **Suspend:** works like `POST /api/v1/patchwork/accounts/:id/suspend`, but finds the account by Cognito `sub`. Authenticate with `client_id` and `client_secret` (body or query params) of a Mastodon application owned by a moderator, for example one created in **Preferences > Development** by that moderator. The application owner is the acting moderator: Mastodon's admin suspension records the strike and audit log as that user, and needs **Manage users** or **Manage reports** and a role above the target. Mastodon tokens for the member are revoked. Already suspended accounts return `422 already_suspended`.
+- **Delete:** uses the same client credentials. The owner also needs **Delete user data**. It suspends the account, if needed, and queues deletion; `202` does not mean deletion is complete. Neither suspend nor delete modifies the Cognito user.
 
 ## Error handling
 
@@ -162,10 +164,13 @@ CAMA JSON errors use `{"error":"invalid_token","error_description":"Cognito ID t
 | `401 invalid_token` | Use a current Cognito ID token from the configured pool and client. Refresh the Cognito session or sign in again before retrying. |
 | `401 bad_signature` | Lambda: verify the shared secret, clock, and exact raw body bytes; regenerate the signature and timestamp. |
 | `403 rejected` | The Mastodon account is suspended or unavailable. Do not retry sign-in automatically. |
-| `404 not_configured` | Check the target environment and ask the backend team to verify configuration. |
+| `400` / `401` client credentials | Suspend or delete: `client_id` or `client_secret` is missing (`400`) or invalid (`401`). |
+| `403 owner_not_permitted` / `This action is not allowed` | Suspend or delete: the application owner is not an active user, or Mastodon's moderation policy denied the action. Check the owner's permissions and role position relative to the target. Delete also requires Delete user data. |
+| `404 not_configured` | Check the target environment. |
 | `404 not_found` | Lambda: no Mastodon account is linked to this Cognito subject. |
 | `409 username_taken` | Ask the user to choose another username. For mobile, update Cognito's `preferred_username` and obtain a fresh ID token before retrying. |
 | `422 username_invalid` | Check `preferred_username` on first sign-in, or the username and subject sent to Lambda provisioning. |
+| `422 already_suspended` | Suspend: the account is already suspended; no action was taken. |
 | `422 invalid_request` | Omit the `/role` body or send the legacy `{"role":"member"}` body. Profile validation errors use the same `errors` and `details` response as `remove_badge`. |
 | `429 rate_limited` | Back off. Limits per IP: 10 exchanges and 30 username checks per minute. |
 | `503 temporarily_unavailable` | Cognito token verification is unavailable. Retry the exchange with backoff. |
@@ -233,7 +238,7 @@ Reload the environment by redeploying or restarting Mastodon web and Sidekiq. Fo
 
 1. Call the [username availability endpoint](#1-check-username-availability). A `200` confirms the route and its configuration gate are active; `404 not_configured` means the environment is incomplete.
 2. Use a dedicated test account to [exchange an ID token](#2-exchange-a-cognito-id-token-for-a-mastodon-token) and [call `verify_credentials`](#3-call-mastodon-apis-and-sign-out) with the returned Mastodon token. The first exchange can create an account in the target database.
-3. If using Lambda, verify a signed provisioning request on staging. Do not use suspension or deletion as a production smoke test.
+3. If using Lambda, verify a signed provisioning request on staging. If enabling suspend or delete, verify it on a disposable staging account only.
 
 ### 4. Hand off public client settings
 
