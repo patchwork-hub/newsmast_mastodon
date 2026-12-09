@@ -89,6 +89,7 @@ This page lists runtime environment variables supported by newsmast_mastodon.
 | --- | --- | --- |
 | NOTIFICATION_SENDER_NAME | No | Sender name for push notifications (default: Development Patchwork). |
 | SKIP_SIGNUP_PUSH_NOTI | No | Skip sending push notifications on signup (set to true to skip). |
+| IOS_NOTIFICATION_BADGE_ENABLED | No | Set to `true` to show the unread notification count as the iOS app icon badge in push notifications. Disabled when unset or any other value; incoming cross-instance badges are also dropped. |
 | ARTICLE_NOTIFICATION_SENDER_NAME | No | Sender name for article-related notifications (default: Development Patchwork). |
 | DEFAULT_EMAIL_NOTIFICATIONS_ENABLED | No | Default email notification state for newly created users (`true`/`false`). |
 
