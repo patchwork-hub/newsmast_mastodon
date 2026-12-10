@@ -39,6 +39,7 @@ This page lists runtime environment variables supported by newsmast_mastodon.
 | COGNITO_IDENTITY_PROVIDER | No | Mastodon Identity provider key shared by web OIDC and mobile token exchange (default: `openid_connect`). |
 | CAMFED_OAUTH_APP_ID | Yes (if CAMA SSO enabled) | Doorkeeper application ID created by `rake newsmast_mastodon:camfed:setup`. |
 | CAMFED_PLACEHOLDER_EMAIL_DOMAIN | Yes (if CAMA SSO enabled) | CAMFED-controlled domain used for members without a verified Cognito email. Mail to this domain is suppressed. |
+| CAMFED_PENDING_ROLE | No | Name of the Mastodon role assigned to new CAMA accounts and removed by `POST /api/v1/camfed/members/:sub/role` (default: `Pending`). Created by `rake newsmast_mastodon:camfed:setup`. |
 | COMMUNITY_HMAC_SECRET | Yes (for Lambda endpoints) | Shared HMAC secret. Never commit or log it; use a different secret per environment. |
 | COGNITO_DOMAIN | Yes (for Cognito web logout) | Cognito Hosted UI domain (for example `https://example.auth.us-east-1.amazoncognito.com`). |
 | COGNITO_LOGOUT_URI | Yes (for Cognito web logout) | Registered HTTPS sign-out redirect URI. |

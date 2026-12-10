@@ -54,7 +54,7 @@ curl -sS -X POST "$BASE_URL/api/v1/camfed/session" \
 }
 ```
 
-Treat `account.id` as a string and `created_at` as Unix seconds. `account_created` is `false` if the account was already linked. `account.role` is `pending` while the profile badge is present, or `null` otherwise. It does not report a Mastodon role. The Pending badge is editable profile metadata, not a permission check or a sign-in block.
+Treat `account.id` as a string and `created_at` as Unix seconds. `account_created` is `false` if the account was already linked. `account.role` is `pending` while the user has the Mastodon **Pending** role (`CAMFED_PENDING_ROLE`), or `null` otherwise. The role has no permissions; it is shown as a badge on the profile and is not a permission check or a sign-in block.
 
 ### 3. Call Mastodon APIs and sign out
 
@@ -132,7 +132,7 @@ Set `sub` to the Cognito subject. The examples below show calls individually; do
 | Endpoint | Body | Example success response |
 | --- | --- | --- |
 | `POST /api/v1/camfed/provision` | `{"sub":"550e8400-e29b-41d4-a716-446655440000","username":"cama_member","email":"member@example.com","display_name":"CAMA Member"}` | `200` `{"account_id":"123","username":"cama_member","created":true,"status":"active"}` |
-| `POST /api/v1/camfed/members/:sub/role` | None; legacy `{"role":"member"}` still accepted | `200` `{"message":"The \"Status: Pending\" badge has been removed","data":{"fields":[]}}` |
+| `POST /api/v1/camfed/members/:sub/role` | None; legacy `{"role":"member"}` still accepted | `200` `{"message":"The Pending role has been removed","data":{"role":null}}` |
 | `POST /api/v1/camfed/members/:sub/suspend` | `{"client_id":"...","client_secret":"..."}`; optional `text`, `warning_preset_id`, `report_id`, `send_email_notification` | `200` `{"message":"Account suspended","data":{"id":"123","username":"cama_member","acct":"cama_member","suspended":true}}` |
 | `DELETE /api/v1/camfed/members/:sub` | `{"client_id":"...","client_secret":"..."}` | `202` `{"account_id":"123","status":"deleting"}` |
 
@@ -151,7 +151,7 @@ const member = `${root}/members/${encodeURIComponent(sub)}`;
 ```
 
 - **Provision:** `sub` and `username` are required to create an account. `email` and `display_name` are optional. Only send a verified email: the server trusts a nonblank email from this signed endpoint. If the account already exists, the response has `created: false` and leaves it unchanged; `status` is `active` or `suspended`, not a membership badge status.
-- **Remove Pending badge (`/role`):** Same removal and response as `DELETE /api/v1/accounts/remove_badge`, but targets the account linked by Cognito `sub` and requires HMAC. It removes only the exact `Status: Pending` field, leaves other fields and Mastodon roles untouched, and returns the remaining fields. A repeat call still returns `200` with a message that the badge was absent. Send no `role` parameter; the legacy `member` value is accepted, but `pending` and other values return `422`.
+- **Remove Pending role (`/role`):** targets the account linked by Cognito `sub` and requires HMAC. If the user's Mastodon role is the Pending role, it is removed (the user becomes a regular member with no role). Any other role, such as Moderator, is left unchanged. For accounts created while Pending was a profile field, it also removes a leftover `Status: Pending` field; other profile fields are untouched. `data.role` is the user's remaining role name, or `null`. A repeat call still returns `200` with `This user does not have the Pending role`. Send no `role` parameter; the legacy `member` value is accepted, but `pending` and other values return `422`.
 - **Suspend:** works like `POST /api/v1/patchwork/accounts/:id/suspend`, but finds the account by Cognito `sub`. Authenticate with `client_id` and `client_secret` (body or query params) of a Mastodon application owned by a moderator, for example one created in **Preferences > Development** by that moderator. The application owner is the acting moderator: Mastodon's admin suspension records the strike and audit log as that user, and needs **Manage users** or **Manage reports** and a role above the target. Mastodon tokens for the member are revoked. Already suspended accounts return `422 already_suspended`.
 - **Delete:** uses the same client credentials. The owner also needs **Delete user data**. It suspends the account, if needed, and queues deletion; `202` does not mean deletion is complete. Neither suspend nor delete modifies the Cognito user.
 
@@ -171,7 +171,7 @@ CAMA JSON errors use `{"error":"invalid_token","error_description":"Cognito ID t
 | `409 username_taken` | Ask the user to choose another username. For mobile, update Cognito's `preferred_username` and obtain a fresh ID token before retrying. |
 | `422 username_invalid` | Check `preferred_username` on first sign-in, or the username and subject sent to Lambda provisioning. |
 | `422 already_suspended` | Suspend: the account is already suspended; no action was taken. |
-| `422 invalid_request` | Omit the `/role` body or send the legacy `{"role":"member"}` body. Profile validation errors use the same `errors` and `details` response as `remove_badge`. |
+| `422 invalid_request` | Omit the `/role` body or send the legacy `{"role":"member"}` body. Validation errors use the same `errors` and `details` response as `remove_badge`. |
 | `429 rate_limited` | Back off. Limits per IP: 10 exchanges and 30 username checks per minute. |
 | `503 temporarily_unavailable` | Cognito token verification is unavailable. Retry the exchange with backoff. |
 
@@ -193,7 +193,7 @@ For Docker Compose, run the equivalent using your deployed Rails service (here n
 docker compose run --rm web bundle exec rake newsmast_mastodon:camfed:setup
 ```
 
-The task creates or updates the **CAMA** Doorkeeper application as a public OAuth client with `read write follow push` scopes. Re-running it reuses the application and reapplies those settings. It does not create a `Pending` role. Copy the printed `CAMFED_OAUTH_APP_ID=<number>` from this database; do not copy the ID from another environment.
+The task creates or updates the **CAMA** Doorkeeper application as a public OAuth client with `read write follow push` scopes. Re-running it reuses the application and reapplies those settings. It also creates the Mastodon role named by `CAMFED_PENDING_ROLE` (default `Pending`) if missing: no permissions, position `1`, and **Display role badge on user profiles** enabled. An existing role with that name is left as is; the task warns if it has permissions. New CAMA accounts cannot be created until this role exists (`404 not_configured`). If you change `CAMFED_PENDING_ROLE`, set it before running the task. Copy the printed `CAMFED_OAUTH_APP_ID=<number>` from this database; do not copy the ID from another environment.
 
 ### 2. Configure the Mastodon environment
 
@@ -214,7 +214,7 @@ Use the region, pool, and mobile client for the **same** environment. `COGNITO_A
 | `COGNITO_APP_CLIENT_IDS_TESTING` | Staging only, for the separate CLI test client in that pool. **Leave unset in production.** |
 | `COMMUNITY_HMAC_SECRET` | Enable signed lifecycle calls. Store the same environment-specific secret on Mastodon and the Lambda. Never give it to the mobile team. Set the Lambda's `MASTODON_BASE_URL` to that environment's Mastodon HTTPS origin if using the example signer. |
 
-Leave `COGNITO_IDENTITY_PROVIDER` at its default (`openid_connect`) for the standard web integration. `CAMFED_PENDING_ROLE` and `CAMFED_MEMBER_ROLE` are no longer used and can be removed.
+Leave `COGNITO_IDENTITY_PROVIDER` at its default (`openid_connect`) for the standard web integration. `CAMFED_PENDING_ROLE` is optional (default `Pending`); set it only if the role has a different name. Keep that role's position below your moderators' roles so they can suspend Pending members. `CAMFED_MEMBER_ROLE` is no longer used and can be removed.
 
 **Optional browser SSO.** Mobile token exchange does not require these settings. For web sign-in, use a separate Cognito web client in the same pool and register the exact Mastodon callback URL on that client. Confirm the callback path from the target deployment's Rails routes.
 
@@ -256,6 +256,6 @@ Keep the Lambda HMAC secret and OIDC web client secret server-side.
 - Usernames are lowercased and must match `[a-z0-9_]{1,30}`; local accounts and reserved names are checked.
 - A verified Cognito email is used; otherwise the configured placeholder domain is used. Placeholder email is confirmed internally, notification emails are off, and mail to that domain is suppressed.
 - For a new Cognito subject with a verified `@gmail.com` email already in use on Mastodon, provisioning uses the first available `+n1`, `+n2`, etc. alias of the same Gmail address. An unused `+tag` from Cognito is kept as supplied. No aliases are generated for other domains. Account identity is still keyed by `sub`; each new account needs a separate Cognito subject and a unique Mastodon username. Mastodon's email blocks still apply.
-- New accounts are external and approved. They get the profile field `Status: Pending` without a Mastodon role or permission change. A Cognito email does not auto-link to an existing local account.
+- New accounts are external and approved. They are assigned the Pending Mastodon role, which grants no permissions. A Cognito email does not auto-link to an existing local account.
 - The CAMA Doorkeeper app's signups bypass `ALLOWED_SIGNUP_EMAIL_DOMAIN`; other signup flows remain subject to that restriction.
-- Badge removal is idempotent and preserves other profile fields. It never assigns or removes Mastodon roles, including any previously assigned roles.
+- Pending-role removal is idempotent. It only removes the Pending role (and any legacy `Status: Pending` field); it never assigns a role or changes other roles.

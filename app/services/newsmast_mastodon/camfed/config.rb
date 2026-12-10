@@ -35,6 +35,14 @@ module NewsmastMastodon
         ENV["CAMFED_PLACEHOLDER_EMAIL_DOMAIN"].to_s.strip.downcase.delete_prefix("@")
       end
 
+      def pending_role_name
+        ENV["CAMFED_PENDING_ROLE"].to_s.strip.presence || "Pending"
+      end
+
+      def pending_role
+        UserRole.find_by(name: pending_role_name)
+      end
+
       def oauth_application_id
         ENV["CAMFED_OAUTH_APP_ID"].to_s.strip
       end

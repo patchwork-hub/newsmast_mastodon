@@ -3,16 +3,37 @@
 require "rails_helper"
 
 RSpec.describe NewsmastMastodon::Camfed::AccountProvisioner do
-  it "creates once per Cognito sub and returns the existing account unchanged" do
+  it "refuses to create an account when the Pending role is missing" do
     require_host!
-    app = Fabricate(:application, name: "CAMA provisioning spec", scopes: "read write follow push", confidential: false)
+    app = Fabricate(:application, scopes: "read write follow push", confidential: false)
     stub_const("ENV", ENV.to_hash.merge(
       "COGNITO_REGION" => "us-east-1",
       "COGNITO_USER_POOL_ID" => "test-pool",
       "COGNITO_APP_CLIENT_IDS" => "test-client",
       "CAMFED_OAUTH_APP_ID" => app.id.to_s,
       "CAMFED_PLACEHOLDER_EMAIL_DOMAIN" => "maildrop.example",
-      "ALLOWED_SIGNUP_EMAIL_DOMAIN" => "allowed.example"
+      "CAMFED_PENDING_ROLE" => "Missing role #{SecureRandom.hex(4)}"
+    ))
+
+    username = "cama_#{SecureRandom.hex(4)}"
+
+    expect { described_class.new.find_or_create!(sub: SecureRandom.uuid, username: username) }
+      .to raise_error(described_class::NotConfigured, /Pending role/)
+    expect(Account.find_local(username)).to be_nil
+  end
+
+  it "creates once per Cognito sub and returns the existing account unchanged" do
+    require_host!
+    app = Fabricate(:application, name: "CAMA provisioning spec", scopes: "read write follow push", confidential: false)
+    pending_role = Fabricate(:user_role, name: "CAMA Pending #{SecureRandom.hex(4)}", position: 1)
+    stub_const("ENV", ENV.to_hash.merge(
+      "COGNITO_REGION" => "us-east-1",
+      "COGNITO_USER_POOL_ID" => "test-pool",
+      "COGNITO_APP_CLIENT_IDS" => "test-client",
+      "CAMFED_OAUTH_APP_ID" => app.id.to_s,
+      "CAMFED_PLACEHOLDER_EMAIL_DOMAIN" => "maildrop.example",
+      "ALLOWED_SIGNUP_EMAIL_DOMAIN" => "allowed.example",
+      "CAMFED_PENDING_ROLE" => pending_role.name
     ))
     sub = SecureRandom.uuid
     username = "cama_#{SecureRandom.hex(4)}"
@@ -35,8 +56,8 @@ RSpec.describe NewsmastMastodon::Camfed::AccountProvisioner do
     expect(created_again).to be(false)
     expect(existing_user).to eq(user)
     expect(user.account.username).to eq(username)
-    expect(user.reload.role_id).to be_nil
-    expect(user.account.fields).to contain_exactly(have_attributes(name: "Status", value: "Pending"))
+    expect(user.reload.role_id).to eq(pending_role.id)
+    expect(user.account.fields).to be_empty
     expect(user).to be_approved
     expect(user).to be_confirmed
     expect(Identity.find_by!(provider: "openid_connect", uid: sub).user).to eq(user)

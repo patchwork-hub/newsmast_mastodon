@@ -29,6 +29,9 @@ module NewsmastMastodon
         application = Config.oauth_application
         raise NotConfigured, "CAMA OAuth application was not found" unless application
 
+        pending_role = Config.pending_role
+        raise NotConfigured, "CAMA Pending role was not found" unless pending_role
+
         created = false
         user = ApplicationRecord.transaction do
           advisory_lock!(LOCK_NAMESPACE, sub)
@@ -42,7 +45,8 @@ module NewsmastMastodon
             email_verified: email_verified,
             display_name: display_name,
             application: application,
-            sub: sub
+            sub: sub,
+            role: pending_role
           )
           user.save!
           user.update!(approved: true) unless user.approved?
@@ -87,6 +91,15 @@ module NewsmastMastodon
         user
       end
 
+      # Returns true when the Pending role (or a legacy "Status: Pending" field) was removed.
+      def remove_pending_role!(user)
+        pending_role = Config.pending_role
+        removed_role = pending_role.present? && user.role_id == pending_role.id
+        user.update!(role: nil) if removed_role
+        removed_badge = RemovePendingBadgeService.new.call(user.account)
+        removed_role || removed_badge
+      end
+
       def find_user!(sub)
         identity = find_identity(sub)
         raise NotFound unless identity&.user
@@ -108,7 +121,7 @@ module NewsmastMastodon
         )
       end
 
-      def build_user(username:, email:, email_verified:, display_name:, application:, sub:)
+      def build_user(username:, email:, email_verified:, display_name:, application:, sub:, role:)
         use_email = email_verified && email.present?
         address = use_email ? available_verified_email(email) : placeholder_email(sub)
         password = SecureRandom.hex(32)
@@ -120,10 +133,10 @@ module NewsmastMastodon
           external: true,
           bypass_registration_checks: true,
           created_by_application: application,
+          role: role,
           account_attributes: {
             username: username,
-            display_name: display_name.to_s.truncate(Account::DISPLAY_NAME_LENGTH_LIMIT, omission: ""),
-            fields_attributes: [ RemovePendingBadgeService.badge_attributes ]
+            display_name: display_name.to_s.truncate(Account::DISPLAY_NAME_LENGTH_LIMIT, omission: "")
           }
         }
 

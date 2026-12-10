@@ -56,7 +56,7 @@ module NewsmastMastodon
                 id: user.account.id.to_s,
                 username: user.account.username,
                 acct: user.account.acct,
-                role: ("pending" if NewsmastMastodon::RemovePendingBadgeService.badge_present?(user.account))
+                role: ("pending" if user.role_id.present? && user.role_id == NewsmastMastodon::Camfed::Config.pending_role&.id)
               },
               account_created: created
             }

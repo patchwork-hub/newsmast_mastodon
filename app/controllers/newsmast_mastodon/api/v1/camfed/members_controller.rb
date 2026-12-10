@@ -16,13 +16,13 @@ module NewsmastMastodon
 
           def role
             if params.key?(:role) && params[:role] != "member"
-              return render_camfed_error("invalid_request", "This endpoint only removes the Pending badge", :unprocessable_entity)
+              return render_camfed_error("invalid_request", "This endpoint only removes the Pending role", :unprocessable_entity)
             end
 
-            account = provisioner.find_user!(params[:sub]).account
-            removed = NewsmastMastodon::RemovePendingBadgeService.new.call(account)
-            message_key = removed ? "api.account.messages.pending_badge_removed" : "api.account.messages.pending_badge_not_found"
-            render_success({ fields: account.fields.map(&:to_h) }, message_key, :ok)
+            user = provisioner.find_user!(params[:sub])
+            removed = provisioner.remove_pending_role!(user)
+            message_key = removed ? "api.account.messages.pending_role_removed" : "api.account.messages.pending_role_not_found"
+            render_success({ role: user.reload.role_id.present? ? user.role.name : nil }, message_key, :ok)
           rescue ActiveRecord::RecordInvalid => e
             render_validation_failed(e.record.errors)
           end
