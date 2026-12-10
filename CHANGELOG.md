@@ -12,7 +12,7 @@ Ported the hardening from TheNewsmastFoundation/newsmast-mastodon (4.6.5.1 and l
 
 ### Added
 
-- Added env-gated CAMA Cognito web SSO, ID-token exchange, and HMAC-signed account lifecycle endpoints. New CAMA accounts use a `Status: Pending` profile field instead of a Pending role. Distinct Cognito subjects sharing a verified Gmail address can be provisioned using separate plus aliases.
+- Added env-gated CAMA Cognito web SSO, ID-token exchange, and HMAC-signed account lifecycle endpoints. New CAMA accounts are assigned a permissionless Mastodon `Pending` role (`CAMFED_PENDING_ROLE`, created by `newsmast_mastodon:camfed:setup`), and `POST /api/v1/camfed/members/:sub/role` removes it, along with any legacy `Status: Pending` profile field. Distinct Cognito subjects sharing a verified Gmail address can be provisioned using separate plus aliases.
 
 ### Security
 

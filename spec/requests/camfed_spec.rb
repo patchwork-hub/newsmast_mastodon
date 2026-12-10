@@ -74,7 +74,8 @@ RSpec.describe "Camfed API", type: :request do
       "COGNITO_USER_POOL_ID" => "test-pool",
       "COGNITO_APP_CLIENT_IDS" => "test-client",
       "CAMFED_OAUTH_APP_ID" => app.id.to_s,
-      "CAMFED_PLACEHOLDER_EMAIL_DOMAIN" => "maildrop.example"
+      "CAMFED_PLACEHOLDER_EMAIL_DOMAIN" => "maildrop.example",
+      "CAMFED_PENDING_ROLE" => Fabricate(:user_role, name: "CAMA Pending #{SecureRandom.hex(4)}", position: 1).name
     ))
     existing_user = Fabricate(:user, email: "userabc@gmail.com", external: true)
     first_sub = SecureRandom.uuid
@@ -89,6 +90,7 @@ RSpec.describe "Camfed API", type: :request do
     post "/api/v1/camfed/session", headers: { "Authorization" => "Bearer first-id-token" }
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body).to include("account_created" => true)
+    expect(response.parsed_body.dig("account", "role")).to eq("pending")
     first_account_id = response.parsed_body.dig("account", "id")
 
     post "/api/v1/camfed/session", headers: { "Authorization" => "Bearer second-id-token" }
@@ -123,49 +125,68 @@ RSpec.describe "Camfed API", type: :request do
   describe "POST /api/v1/camfed/members/:sub/role" do
     let(:sub) { SecureRandom.uuid }
     let(:path) { "/api/v1/camfed/members/#{sub}/role" }
-    let(:existing_role) { Fabricate(:user_role) }
-    let(:user) { Fabricate(:user, role: existing_role) }
-    let(:remaining_fields) { [ { "name" => "Website", "value" => "https://example.com" }, { "name" => "Status", "value" => "Active" } ] }
+    let(:pending_role) { Fabricate(:user_role, name: "CAMA Pending #{SecureRandom.hex(4)}", position: 1) }
+    let(:user) { Fabricate(:user, role: pending_role) }
+    let(:fields) { [ { "name" => "Website", "value" => "https://example.com" }, { "name" => "Status", "value" => "Active" } ] }
 
     before do
       require_host!
       stub_const("ENV", ENV.to_hash.merge(
-        "COMMUNITY_HMAC_SECRET" => secret, "CAMFED_MEMBER_ROLE" => Fabricate(:user_role).name, "COGNITO_IDENTITY_PROVIDER" => "openid_connect"
+        "COMMUNITY_HMAC_SECRET" => secret, "CAMFED_PENDING_ROLE" => pending_role.name, "COGNITO_IDENTITY_PROVIDER" => "openid_connect"
       ))
       Identity.create!(provider: "openid_connect", uid: sub, user: user)
-      user.account.update!(fields_attributes: remaining_fields.map(&:symbolize_keys) + [ { name: "Status", value: "Pending" } ])
+      user.account.update!(fields_attributes: fields.map(&:symbolize_keys))
     end
 
-    it "removes only the pending badge, even when a legacy member role is configured" do
+    it "removes the Pending role and leaves profile fields untouched" do
       raw_body = '{"role":"member"}'
 
       post path, params: raw_body, headers: signed_headers(raw_body, timestamp)
 
       expect(response).to have_http_status(:ok)
-      expect(response.parsed_body["message"]).to eq('The "Status: Pending" badge has been removed')
-      expect(response.parsed_body.dig("data", "fields").map { |field| field.slice("name", "value") }).to eq(remaining_fields)
-      expect(user.account.reload.fields.map { |field| field.to_h.stringify_keys.slice("name", "value") }).to eq(remaining_fields)
-      expect(user.reload.role_id).to eq(existing_role.id)
+      expect(response.parsed_body).to eq("message" => "The Pending role has been removed", "data" => { "role" => nil })
+      expect(user.reload.role_id).to be_nil
+      expect(user.account.reload.fields.map { |field| field.to_h.stringify_keys.slice("name", "value") }).to eq(fields)
     end
 
-    it "accepts an empty body and reports when the badge has already been removed" do
+    it "accepts an empty body and is idempotent" do
       post path, headers: signed_headers("", timestamp)
       expect(response).to have_http_status(:ok)
-      expect(response.parsed_body["message"]).to eq('The "Status: Pending" badge has been removed')
+      expect(response.parsed_body["message"]).to eq("The Pending role has been removed")
 
       post path, headers: signed_headers("", timestamp)
       expect(response).to have_http_status(:ok)
-      expect(response.parsed_body["message"]).to eq('This user does not have the "Status: Pending" badge')
+      expect(response.parsed_body["message"]).to eq("This user does not have the Pending role")
     end
 
-    it "rejects requests to set a role rather than removing the badge" do
+    it "keeps a different role" do
+      other_role = Fabricate(:user_role)
+      user.update!(role: other_role)
+
+      post path, headers: signed_headers("", timestamp)
+
+      expect(response.parsed_body).to eq("message" => "This user does not have the Pending role", "data" => { "role" => other_role.name })
+      expect(user.reload.role_id).to eq(other_role.id)
+    end
+
+    it "also removes a legacy Status: Pending field" do
+      user.update!(role: nil)
+      user.account.update!(fields_attributes: fields.map(&:symbolize_keys) + [ { name: "Status", value: "Pending" } ])
+
+      post path, headers: signed_headers("", timestamp)
+
+      expect(response.parsed_body["message"]).to eq("The Pending role has been removed")
+      expect(user.account.reload.fields.map { |field| field.to_h.stringify_keys.slice("name", "value") }).to eq(fields)
+    end
+
+    it "rejects requests to set a role" do
       raw_body = '{"role":"pending"}'
 
       post path, params: raw_body, headers: signed_headers(raw_body, timestamp)
 
       expect(response).to have_http_status(:unprocessable_entity)
       expect(response.parsed_body).to include("error" => "invalid_request")
-      expect(user.account.reload.fields).to include(have_attributes(name: "Status", value: "Pending"))
+      expect(user.reload.role_id).to eq(pending_role.id)
     end
   end
 

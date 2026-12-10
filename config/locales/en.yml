@@ -74,6 +74,8 @@ en:
         password_updated: The password has been updated
         pending_badge_removed: 'The "Status: Pending" badge has been removed'
         pending_badge_not_found: 'This user does not have the "Status: Pending" badge'
+        pending_role_removed: The Pending role has been removed
+        pending_role_not_found: This user does not have the Pending role
     domain:
       messages:
         dns_verified: DNS is correctly configured
