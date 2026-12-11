@@ -110,6 +110,32 @@ RSpec.describe "Camfed API", type: :request do
     expect(existing_user.reload.email).to eq("userabc@gmail.com")
   end
 
+  it "provisions +n aliases through the signed provision endpoint when the email is already used" do
+    require_host!
+    app = Fabricate(:application, scopes: "read write follow push", confidential: false)
+    stub_const("ENV", ENV.to_hash.merge(
+      "COMMUNITY_HMAC_SECRET" => secret,
+      "COGNITO_REGION" => "us-east-1",
+      "COGNITO_USER_POOL_ID" => "test-pool",
+      "COGNITO_APP_CLIENT_IDS" => "test-client",
+      "CAMFED_OAUTH_APP_ID" => app.id.to_s,
+      "CAMFED_PLACEHOLDER_EMAIL_DOMAIN" => "maildrop.example",
+      "CAMFED_PENDING_ROLE" => Fabricate(:user_role, name: "CAMA Pending #{SecureRandom.hex(4)}", position: 1).name
+    ))
+    Fabricate(:user, email: "userabc@gmail.com")
+    Fabricate(:user, email: "member@example.org")
+
+    emails = %w[userabc@gmail.com userabc@gmail.com member@example.org].each_with_index.map do |email, index|
+      raw_body = { sub: SecureRandom.uuid, username: "cama_provision_#{index}_#{SecureRandom.hex(3)}", email: email }.to_json
+      post "/api/v1/camfed/provision", params: raw_body, headers: signed_headers(raw_body, timestamp)
+      expect(response).to have_http_status(:ok), response.body
+      expect(response.parsed_body).to include("created" => true)
+      Account.find(response.parsed_body["account_id"]).user.email
+    end
+
+    expect(emails).to eq(%w[userabc+n1@gmail.com userabc+n2@gmail.com member+n1@example.org])
+  end
+
   it "reports username availability" do
     require_host!
     allow(NewsmastMastodon::Camfed::Config).to receive(:session_enabled?).and_return(true)

@@ -88,8 +88,18 @@ RSpec.describe NewsmastMastodon::Camfed::AccountProvisioner do
       expect(provisioner.send(:available_verified_email, " UserABC+Test@Gmail.com ")).to eq("userabc+n3@gmail.com")
     end
 
-    it "does not generate an alias for a domain without known plus-address support" do
-      expect(provisioner.send(:available_verified_email, "userabc@example.org")).to eq("userabc@example.org")
+    it "allocates aliases for any email domain" do
+      allow(User).to receive(:exists?).with(email: "member@example.org").and_return(true)
+      allow(User).to receive(:where).with("email LIKE ?", "member+n%@example.org").and_return(double(pluck: []))
+
+      expect(provisioner.send(:available_verified_email, "Member@Example.org")).to eq("member+n1@example.org")
+    end
+
+    it "escapes LIKE wildcards in the mailbox" do
+      allow(User).to receive(:exists?).with(email: "a_b%c@example.org").and_return(true)
+      allow(User).to receive(:where).with("email LIKE ?", "a\\_b\\%c+n%@example.org").and_return(double(pluck: []))
+
+      expect(provisioner.send(:available_verified_email, "a_b%c@example.org")).to eq("a_b%c+n1@example.org")
     end
   end
 end
