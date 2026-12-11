@@ -16,7 +16,7 @@ module NewsmastMastodon
       EMAIL_LOCK_NAMESPACE = LOCK_NAMESPACE + 1
       SUB_FORMAT = /\A[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z/i
       PLACEHOLDER_DOMAIN_FORMAT = /\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\z/i
-      GMAIL_ADDRESS_FORMAT = /\A([a-z0-9]+(?:\.[a-z0-9]+)*)(?:\+[^@\s]+)?@gmail\.com\z/
+      EMAIL_ADDRESS_FORMAT = /\A([^+@\s]+)(?:\+[^@\s]*)?@([^@\s]+)\z/
 
       def find_or_create!(sub:, username:, email: nil, email_verified: false, display_name: nil)
         raise UsernameInvalid, "invalid Cognito subject" unless SUB_FORMAT.match?(sub.to_s)
@@ -148,18 +148,19 @@ module NewsmastMastodon
       end
 
       def available_verified_email(email)
-        address = email.to_s.strip
-        normalized = address.downcase
-        mailbox = GMAIL_ADDRESS_FORMAT.match(normalized)&.[](1)
-        return address unless mailbox
+        normalized = email.to_s.strip.downcase
+        match = EMAIL_ADDRESS_FORMAT.match(normalized)
+        return normalized unless match
 
-        # Different Cognito subjects can provision against the same Gmail address concurrently.
-        advisory_lock!(EMAIL_LOCK_NAMESPACE, mailbox)
+        mailbox, domain = match.captures
+        # Different Cognito subjects can provision against the same mailbox concurrently.
+        advisory_lock!(EMAIL_LOCK_NAMESPACE, "#{mailbox}@#{domain}")
         return normalized unless User.exists?(email: normalized)
 
-        used_aliases = User.where("email LIKE ?", "#{mailbox}+n%@gmail.com").pluck(:email).to_set
+        pattern = "#{ActiveRecord::Base.sanitize_sql_like(mailbox)}+n%@#{ActiveRecord::Base.sanitize_sql_like(domain)}"
+        used_aliases = User.where("email LIKE ?", pattern).pluck(:email).to_set
         1.step do |number|
-          candidate = "#{mailbox}+n#{number}@gmail.com"
+          candidate = "#{mailbox}+n#{number}@#{domain}"
           return candidate unless used_aliases.include?(candidate)
         end
       end
