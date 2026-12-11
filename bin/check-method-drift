@@ -1,0 +1,66 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Detects upstream changes inside Mastodon methods that newsmast_mastodon
+# replaces (prepended methods that never call `super`). See
+# script/upgrade/method_drift.rb and config/method_baselines.yml.
+#
+# Usage:
+#   bin/check-method-drift <host_mastodon_root>            # check (CI gate)
+#   bin/check-method-drift <host_mastodon_root> --update   # re-record baselines
+#
+# Run against a pristine upstream checkout of the target tag.
+# Exit codes: 0 = no drift, 1 = drift/untracked/stale entries, 2 = bad invocation.
+
+require_relative "../script/upgrade/method_drift"
+
+host_root = ARGV[0]
+update    = ARGV.include?("--update")
+
+if host_root.nil? || host_root.start_with?("--")
+  warn "usage: bin/check-method-drift <host_mastodon_root> [--update]"
+  exit 2
+end
+
+unless File.directory?(File.join(host_root, "app"))
+  warn "error: not a Mastodon checkout (no app/ directory): #{host_root}"
+  exit 2
+end
+
+if update
+  entries = MethodDrift.record(host_root)
+  MethodDrift.write_manifest(entries)
+  upstream = entries.count { |entry| entry["upstream"] }
+  puts "Recorded #{entries.size} replacing method(s): #{upstream} upstream, #{entries.size - upstream} gem-only."
+  exit 0
+end
+
+problems = MethodDrift.check(host_root)
+
+messages = {
+  drift:        "Upstream changed these methods that the gem replaces. Review the upstream " \
+                "diff and port any fix into the gem's copy:",
+  removed:      "Upstream no longer defines these replaced methods (renamed or moved?). " \
+                "The gem override may now be dead code or attached to the wrong method:",
+  new_upstream: "Upstream now defines these methods, which the gem recorded as gem-only. " \
+                "The gem silently shadows the new upstream behaviour:",
+  untracked:    "These prepended methods replace upstream behaviour but have no baseline:",
+  stale:        "These baseline entries no longer match a gem override:"
+}
+
+messages.each do |kind, message|
+  next if problems[kind].empty?
+
+  warn "\n#{message}"
+  problems[kind].each { |item| warn "  - #{item}" }
+end
+
+if problems.values.any?(&:any?)
+  warn "\nAfter reviewing (and porting) each item, re-record with:"
+  warn "  bin/check-method-drift #{host_root} --update"
+  exit 1
+end
+
+count = MethodDrift.load_manifest.size
+puts "No method drift: all #{count} replacing method override(s) match recorded baselines."
+exit 0

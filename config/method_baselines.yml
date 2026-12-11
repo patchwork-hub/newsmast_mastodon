@@ -1,0 +1,590 @@
+# Baselines for upstream Mastodon methods that newsmast_mastodon *replaces*:
+# methods defined in a module prepended by config/initializers/prepend_concerns.rb
+# that never call `super`. Upstream changes inside these methods do not
+# reach the running app, so every upstream change must be reviewed and, if
+# needed, ported into the gem copy.
+#
+#   bin/check-method-drift <host_root>            # check (CI gate)
+#   bin/check-method-drift <host_root> --update   # re-record after porting
+#
+# `upstream: false` marks a gem-only method (no upstream definition when the
+# baseline was recorded). The check fails if upstream starts defining it,
+# because the gem would then silently shadow new upstream behaviour.
+# Entries are generated: edit only by running --update.
+---
+methods:
+- key: AccountSearchService#local_only_sql
+  gem_module: NewsmastMastodon::Overrides::AccountSearchServiceExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: AccountStatusesFilter#custom_scope
+  gem_module: NewsmastMastodon::Overrides::ExtendedAccountStatusesFilter
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: AccountStatusesFilter#exclude_direct_statuses?
+  gem_module: NewsmastMastodon::Overrides::ExtendedAccountStatusesFilter
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: AccountStatusesFilter#exclude_original_statuses?
+  gem_module: NewsmastMastodon::Overrides::ExtendedAccountStatusesFilter
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: AccountStatusesFilter#no_boost_channel?
+  gem_module: NewsmastMastodon::Overrides::ExtendedAccountStatusesFilter
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: AccountStatusesFilter#no_direct_statuses_scope
+  gem_module: NewsmastMastodon::Overrides::ExtendedAccountStatusesFilter
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: AccountStatusesFilter#no_original_statuses_scope
+  gem_module: NewsmastMastodon::Overrides::ExtendedAccountStatusesFilter
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: AccountStatusesFilter#only_reblogs?
+  gem_module: NewsmastMastodon::Overrides::ExtendedAccountStatusesFilter
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: AccountStatusesFilter#only_reblogs_scope
+  gem_module: NewsmastMastodon::Overrides::ExtendedAccountStatusesFilter
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: AccountStatusesFilter#results
+  gem_module: NewsmastMastodon::Overrides::ExtendedAccountStatusesFilter
+  upstream: true
+  upstream_file: app/lib/account_statuses_filter.rb
+  baseline_sha256: e31a37bf8def276e6d691eba53eaee6b3d5e9f23bb81322f383ee14cb73ca458
+- key: ActivityPub::Activity::Create#add_to_relay_feed
+  gem_module: NewsmastMastodon::Overrides::ActivityCreateRelayExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: ActivityPub::Activity::Create#custom_relay_domains
+  gem_module: NewsmastMastodon::Overrides::ActivityCreateRelayExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: ActivityPub::Activity::Create#log_relay_debug
+  gem_module: NewsmastMastodon::Overrides::ActivityCreateRelayExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: ActivityPub::Activity::Create#relay_status?
+  gem_module: NewsmastMastodon::Overrides::ActivityCreateRelayExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Api::V1::Accounts::CredentialsController#update
+  gem_module: NewsmastMastodon::Concerns::AccountsUpdate
+  upstream: true
+  upstream_file: app/controllers/api/v1/accounts/credentials_controller.rb
+  baseline_sha256: 38a8e7dfca012f722b676c041111817619cb76ff03d591e439e8c712139efe3e
+- key: Api::V1::Accounts::StatusesController#index
+  gem_module: NewsmastMastodon::Overrides::AccountStatusesControllerExtension
+  upstream: true
+  upstream_file: app/controllers/api/v1/accounts/statuses_controller.rb
+  baseline_sha256: 9260131c987825d300c10528cacf41cacdbf573a8a653739d4b1b55630aa7eaf
+- key: Api::V1::AccountsController#account_params
+  gem_module: NewsmastMastodon::Concerns::AccountsCreation
+  upstream: true
+  upstream_file: app/controllers/api/v1/accounts_controller.rb
+  baseline_sha256: 675911e36b71c2d6fcbccb2ec23a127614c9ce0833d4a5820bb5cf26e55afae6
+- key: Api::V1::AccountsController#add_pending_status_field
+  gem_module: NewsmastMastodon::Concerns::AccountsCreation
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Api::V1::AccountsController#create
+  gem_module: NewsmastMastodon::Concerns::AccountsCreation
+  upstream: true
+  upstream_file: app/controllers/api/v1/accounts_controller.rb
+  baseline_sha256: acdc20abd8718db0d989d9670d03e389ffa919096583676d7a4c411e35116256
+- key: Api::V1::AccountsController#create_community_admin
+  gem_module: NewsmastMastodon::Concerns::AccountsCreation
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Api::V1::AccountsController#enqueue_role_assignment
+  gem_module: NewsmastMastodon::Concerns::AccountsCreation
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Api::V1::AccountsController#generate_opt_token
+  gem_module: NewsmastMastodon::Concerns::AccountsCreation
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Api::V1::AccountsController#render_membership_error
+  gem_module: NewsmastMastodon::Concerns::AccountsCreation
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Api::V1::AccountsController#signup_reason
+  gem_module: NewsmastMastodon::Concerns::AccountsCreation
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Api::V1::NotificationsController#browserable_params
+  gem_module: NewsmastMastodon::Overrides::NotificationV1ExtendedController
+  upstream: true
+  upstream_file: app/controllers/api/v1/notifications_controller.rb
+  baseline_sha256: c0fd4833f1554c33e68e435ad69070524c128de4a1b9898d92bc1d50509312c3
+- key: Api::V1::NotificationsController#filter_private_mentions
+  gem_module: NewsmastMastodon::Overrides::NotificationV1ExtendedController
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Api::V1::NotificationsController#load_notifications
+  gem_module: NewsmastMastodon::Overrides::NotificationV1ExtendedController
+  upstream: true
+  upstream_file: app/controllers/api/v1/notifications_controller.rb
+  baseline_sha256: c82ba5a796082044656cc90edbbc617e265a12ee5f890998ca1310e480b406d4
+- key: Api::V1::NotificationsController#pagination_params
+  gem_module: NewsmastMastodon::Overrides::NotificationV1ExtendedController
+  upstream: true
+  upstream_file: app/controllers/api/v1/notifications_controller.rb
+  baseline_sha256: a14627946a2eec918f4c0ecdbe9cb6e7439ed01a979443f2e4e5b198cdd04f06
+- key: Api::V1::ScheduledStatusesController#post_status_service
+  gem_module: NewsmastMastodon::Overrides::ScheduledStatusesController
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Api::V1::ScheduledStatusesController#scheduled_status_params
+  gem_module: NewsmastMastodon::Overrides::ScheduledStatusesController
+  upstream: true
+  upstream_file: app/controllers/api/v1/scheduled_statuses_controller.rb
+  baseline_sha256: 399fc21c6c4fc4b41efe69693fb8c57519b1953e02aae7f2fbe82aa3d386dd58
+- key: Api::V1::ScheduledStatusesController#update
+  gem_module: NewsmastMastodon::Overrides::ScheduledStatusesController
+  upstream: true
+  upstream_file: app/controllers/api/v1/scheduled_statuses_controller.rb
+  baseline_sha256: 9d50661a070fa638f23c04085e506b4f13bbad4a052315235dfb7e53ba55fada
+- key: Api::V1::StatusesController#create
+  gem_module: NewsmastMastodon::Api::V1::StatusesControllerExtension
+  upstream: true
+  upstream_file: app/controllers/api/v1/statuses_controller.rb
+  baseline_sha256: 832cecd2597e9e0af29fcc0bcab895ab20e630782f341d9a9a4e9eec787821ca
+- key: Api::V1::StatusesController#decorate_context_response!
+  gem_module: NewsmastMastodon::Api::V1::StatusesControllerExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Api::V1::StatusesController#decorate_single_status_response!
+  gem_module: NewsmastMastodon::Api::V1::StatusesControllerExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Api::V1::StatusesController#json_payload_hash
+  gem_module: NewsmastMastodon::Api::V1::StatusesControllerExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Api::V1::StatusesController#status_params
+  gem_module: NewsmastMastodon::Api::V1::StatusesControllerExtension
+  upstream: true
+  upstream_file: app/controllers/api/v1/statuses_controller.rb
+  baseline_sha256: 728a76283edca0e800190853bf11a7af86885482e6179d49d6f23036023bca97
+- key: Api::V1::Timelines::HomeController#home_statuses
+  gem_module: NewsmastMastodon::Overrides::HomeExtendedTimeline
+  upstream: true
+  upstream_file: app/controllers/api/v1/timelines/home_controller.rb
+  baseline_sha256: 62d492c936003c9b6be12e4fa6e498bbdce0004e5f1b03ad160a25527164db15
+- key: Api::V1::Timelines::HomeController#show
+  gem_module: NewsmastMastodon::Overrides::HomeExtendedTimeline
+  upstream: true
+  upstream_file: app/controllers/api/v1/timelines/home_controller.rb
+  baseline_sha256: fecf96c2f612836a8bc71ef23e51435b939965ae9ab4dc8111d6ded6e7e75682
+- key: Api::V1::Timelines::PublicController#public_feed
+  gem_module: NewsmastMastodon::Overrides::PublicExtendedTimeline
+  upstream: true
+  upstream_file: app/controllers/api/v1/timelines/public_controller.rb
+  baseline_sha256: 148ff16230115316a0ff42751921bb7a65fbaba48fff9aafd248cd7ce839c1e8
+- key: Api::V1::Timelines::PublicController#show
+  gem_module: NewsmastMastodon::Overrides::PublicExtendedTimeline
+  upstream: true
+  upstream_file: app/controllers/api/v1/timelines/public_controller.rb
+  baseline_sha256: 32197241d439b03d23b656ca70d0adbba607e8e277056af49099d266e47722c9
+- key: Api::V2::NotificationsController#browserable_account_notifications
+  gem_module: NewsmastMastodon::Overrides::NotificationExtendedController
+  upstream: true
+  upstream_file: app/controllers/api/v2/notifications_controller.rb
+  baseline_sha256: 3d46ecefb3ae966741a8b6eb88938376944bcf37bb2d969adfe2550cda2e5043
+- key: Api::V2::NotificationsController#browserable_params
+  gem_module: NewsmastMastodon::Overrides::NotificationExtendedController
+  upstream: true
+  upstream_file: app/controllers/api/v2/notifications_controller.rb
+  baseline_sha256: b769d056035f32d6a766d5a9010f3ef6e820116f887f1f8746c755fbab79ba92
+- key: Api::V2::NotificationsController#exclude_private_mentions?
+  gem_module: NewsmastMastodon::Overrides::NotificationExtendedController
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Api::V2::NotificationsController#filter_private_mentions
+  gem_module: NewsmastMastodon::Overrides::NotificationExtendedController
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Api::V2::NotificationsController#load_grouped_notifications
+  gem_module: NewsmastMastodon::Overrides::NotificationExtendedController
+  upstream: true
+  upstream_file: app/controllers/api/v2/notifications_controller.rb
+  baseline_sha256: a606db1a87139cf02ff7990ea9d319b59220413cb9139cec6fa1774c187d858c
+- key: Api::V2::NotificationsController#pagination_params
+  gem_module: NewsmastMastodon::Overrides::NotificationExtendedController
+  upstream: true
+  upstream_file: app/controllers/api/v2/notifications_controller.rb
+  baseline_sha256: 91a83d81652113a997e59bb2bc3d6ddddc7f8a6cc48592c625363ddc83f7239e
+- key: Api::V2::SearchController#decorate_search_statuses_response!
+  gem_module: NewsmastMastodon::Concerns::SearchControllerExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Api::V2::SearchController#json_payload_hash
+  gem_module: NewsmastMastodon::Concerns::SearchControllerExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Api::V2::SearchController#search_params
+  gem_module: NewsmastMastodon::Concerns::SearchControllerExtension
+  upstream: true
+  upstream_file: app/controllers/api/v2/search_controller.rb
+  baseline_sha256: 87165e1cbe8d5ad74d12c0df51f6944c9256eaba05fa047bc5fb737139ec7282
+- key: AppSignUpService#allowed_channel_registration?
+  gem_module: NewsmastMastodon::Overrides::AppSignUpServiceExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: AppSignUpService#call
+  gem_module: NewsmastMastodon::Overrides::AppSignUpServiceExtension
+  upstream: true
+  upstream_file: app/services/app_sign_up_service.rb
+  baseline_sha256: 3abbc8b7b9171cc619fba368d631c9448743c52b1b33752f6dc202e425e70aed
+- key: AppSignUpService#create_user!
+  gem_module: NewsmastMastodon::Overrides::AppSignUpServiceExtension
+  upstream: true
+  upstream_file: app/services/app_sign_up_service.rb
+  baseline_sha256: dcd78d54a9bcbaf5a5754d454be78276d3bf084b3114e3711e4e5f8a6b2cf091
+- key: AppSignUpService#determine_user_role
+  gem_module: NewsmastMastodon::Overrides::AppSignUpServiceExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: AppSignUpService#find_waitlist_entry
+  gem_module: NewsmastMastodon::Overrides::AppSignUpServiceExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: AppSignUpService#invitation_code_params
+  gem_module: NewsmastMastodon::Overrides::AppSignUpServiceExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: AppSignUpService#skip_waitlist?
+  gem_module: NewsmastMastodon::Overrides::AppSignUpServiceExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: AppSignUpService#truthy_param?
+  gem_module: NewsmastMastodon::Overrides::AppSignUpServiceExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Auth::SessionsController#handle_invalid_user_login
+  gem_module: NewsmastMastodon::Concerns::CustomSessionBehavior
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Auth::SessionsController#has_special_role?
+  gem_module: NewsmastMastodon::Concerns::CustomSessionBehavior
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Auth::SessionsController#has_valid_community_admin?
+  gem_module: NewsmastMastodon::Concerns::CustomSessionBehavior
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Auth::SessionsController#invalid_admin_login?
+  gem_module: NewsmastMastodon::Concerns::CustomSessionBehavior
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Auth::SessionsController#login_blocked_for?
+  gem_module: NewsmastMastodon::Concerns::CustomSessionBehavior
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Auth::TokensController#authorization_code?
+  gem_module: NewsmastMastodon::Concerns::CustomAuthenticationBehavior
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Auth::TokensController#client_credentials?
+  gem_module: NewsmastMastodon::Concerns::CustomAuthenticationBehavior
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Auth::TokensController#extract_error_message
+  gem_module: NewsmastMastodon::Concerns::CustomAuthenticationBehavior
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Auth::TokensController#oauth_params
+  gem_module: NewsmastMastodon::Concerns::CustomAuthenticationBehavior
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Auth::TokensController#render_error
+  gem_module: NewsmastMastodon::Concerns::CustomAuthenticationBehavior
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: BatchedRemoveStatusService#unpush_from_home_timelines
+  gem_module: NewsmastMastodon::Overrides::BatchedRemoveStatusServiceExtension
+  upstream: true
+  upstream_file: app/services/batched_remove_status_service.rb
+  baseline_sha256: 05faa6e95a09c7bfa7dbd4d8fd809e62f127cbae91fab400f48aefad21fb9c89
+- key: Feed#fetch_grouped_admin_account_ids
+  gem_module: NewsmastMastodon::Concerns::FeedConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Feed#filter_and_cache_statuses
+  gem_module: NewsmastMastodon::Concerns::FeedConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Feed#from_redis
+  gem_module: NewsmastMastodon::Concerns::FeedConcern
+  upstream: true
+  upstream_file: app/models/feed.rb
+  baseline_sha256: e26a8dbc7ec9113aa282063eb728070ca2442abbc07864c70de221414787b1d1
+- key: Feed#get
+  gem_module: NewsmastMastodon::Concerns::FeedConcern
+  upstream: true
+  upstream_file: app/models/feed.rb
+  baseline_sha256: e84ae957e6fc1afd29c93fdb962072809ba7c54075ac0bc71d7ce4b7885cc800
+- key: NotifyService#call
+  gem_module: NewsmastMastodon::Overrides::NotifyServiceExtension
+  upstream: true
+  upstream_file: app/services/notify_service.rb
+  baseline_sha256: ba49128efe8da75707daee5f060555929e03089b3c381ef376814b8a27718185
+- key: NotifyService#send_email!
+  gem_module: NewsmastMastodon::Overrides::NotifyServiceExtension
+  upstream: true
+  upstream_file: app/services/notify_service.rb
+  baseline_sha256: ab5ee48c6677ab2fedf328e9102686a5f72bca297a10fbcae50b2d2a5cd93244
+- key: OAuth::TokensController#authorization_code?
+  gem_module: NewsmastMastodon::Concerns::CustomAuthenticationBehavior
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: OAuth::TokensController#client_credentials?
+  gem_module: NewsmastMastodon::Concerns::CustomAuthenticationBehavior
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: OAuth::TokensController#extract_error_message
+  gem_module: NewsmastMastodon::Concerns::CustomAuthenticationBehavior
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: OAuth::TokensController#oauth_params
+  gem_module: NewsmastMastodon::Concerns::CustomAuthenticationBehavior
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: OAuth::TokensController#render_error
+  gem_module: NewsmastMastodon::Concerns::CustomAuthenticationBehavior
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: PostStatusService#draft_status!
+  gem_module: NewsmastMastodon::Concerns::DraftStatusService
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: PostStatusService#drafted?
+  gem_module: NewsmastMastodon::Concerns::DraftStatusService
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: PostStatusService#drafted_status_attributes
+  gem_module: NewsmastMastodon::Concerns::DraftStatusService
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: PostStatusService#local_only_option
+  gem_module: NewsmastMastodon::Overrides::PostStatusServiceExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: PostStatusService#postprocess_status!
+  gem_module: NewsmastMastodon::Overrides::PostStatusServiceExtension
+  upstream: true
+  upstream_file: app/services/post_status_service.rb
+  baseline_sha256: fc0972d15a7cabfabe98c7000d91210df10cf015de1c1ad6b21648f17b92a497
+- key: PostStatusService#status_attributes
+  gem_module: NewsmastMastodon::Overrides::PostStatusServiceExtension
+  upstream: true
+  upstream_file: app/services/post_status_service.rb
+  baseline_sha256: 112ba0643875690f6907faf08d07448e1c4c0ec3fa4683cd0e4f41a854f7edb2
+- key: ProcessHashtagsService#reblog_posts
+  gem_module: NewsmastMastodon::Concerns::ProcessHashtagsServiceExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: PublicFeed#account?
+  gem_module: NewsmastMastodon::Concerns::PublicFeedConcern
+  upstream: true
+  upstream_file: app/models/public_feed.rb
+  baseline_sha256: 2d82eb732ee88e5ea9a03c1395dc2302019383714c6fb3a3b4a78b0944510f85
+- key: PublicFeed#account_filters_scope
+  gem_module: NewsmastMastodon::Concerns::PublicFeedConcern
+  upstream: true
+  upstream_file: app/models/public_feed.rb
+  baseline_sha256: ac82080ed6fbac6c8994279420e91b894d1d915c14adf0d2b995beab11496486
+- key: PublicFeed#apply_filters
+  gem_module: NewsmastMastodon::Concerns::PublicFeedConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: PublicFeed#fetch_grouped_admin_account_ids
+  gem_module: NewsmastMastodon::Concerns::PublicFeedConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: PublicFeed#get
+  gem_module: NewsmastMastodon::Concerns::PublicFeedConcern
+  upstream: true
+  upstream_file: app/models/public_feed.rb
+  baseline_sha256: 1c76d5c1d7b5407fcbdcec4ce892203e1a51c1419d34c530238c0b51fde679a9
+- key: PublicFeed#grouped_admin_reblogged_statuses_scope
+  gem_module: NewsmastMastodon::Concerns::PublicFeedConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: PublicFeed#grouped_admin_statuses?
+  gem_module: NewsmastMastodon::Concerns::PublicFeedConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: PublicFeed#grouped_admin_statuses_scope
+  gem_module: NewsmastMastodon::Concerns::PublicFeedConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: PublicFeed#initialize
+  gem_module: NewsmastMastodon::Concerns::PublicFeedConcern
+  upstream: true
+  upstream_file: app/models/public_feed.rb
+  baseline_sha256: d556534db45e4b2b69c82c779133d9a38bf6f8a44675113239bcda43899aa2d9
+- key: PublicFeed#language_scope
+  gem_module: NewsmastMastodon::Concerns::PublicFeedConcern
+  upstream: true
+  upstream_file: app/models/public_feed.rb
+  baseline_sha256: 6cf407393fde2a465b9b21e1d9d453442455052886cc9d5827db88a5e675cc38
+- key: PublicFeed#local_only_scope
+  gem_module: NewsmastMastodon::Concerns::PublicFeedConcern
+  upstream: true
+  upstream_file: app/models/public_feed.rb
+  baseline_sha256: 4c050aeaba71fe3a43628aef830b3e1441a0a6f8bd2cf33f712fcbd31950f34d
+- key: PublicFeed#media_only?
+  gem_module: NewsmastMastodon::Concerns::PublicFeedConcern
+  upstream: true
+  upstream_file: app/models/public_feed.rb
+  baseline_sha256: 56390a08c8aa3b8a075f8bf91e41f52bcf23782cf1ac8c8f6f58a0c5e9cae2ab
+- key: PublicFeed#media_only_scope
+  gem_module: NewsmastMastodon::Concerns::PublicFeedConcern
+  upstream: true
+  upstream_file: app/models/public_feed.rb
+  baseline_sha256: 9dd76e1d6875d0617100a6b6f5abb4392cdb700b1c85192dd8904d8c895186e1
+- key: PublicFeed#public_scope
+  gem_module: NewsmastMastodon::Concerns::PublicFeedConcern
+  upstream: true
+  upstream_file: app/models/public_feed.rb
+  baseline_sha256: a6351d990c8c01618202efac8c42fb2b03229bd3e117da9d94576e6ab4e8648a
+- key: PublicFeed#remote_only_scope
+  gem_module: NewsmastMastodon::Concerns::PublicFeedConcern
+  upstream: true
+  upstream_file: app/models/public_feed.rb
+  baseline_sha256: dc5c61feb6c93ce42067f70190e43ac96e6174060212df7711a73cffc872d8e2
+- key: PublicFeed#with_reblogs?
+  gem_module: NewsmastMastodon::Concerns::PublicFeedConcern
+  upstream: true
+  upstream_file: app/models/public_feed.rb
+  baseline_sha256: 88d92b41c1402d074ab6aa0baf4722e87164202cf9aba6ab6f7692f1cfd29bda
+- key: PublicFeed#with_replies?
+  gem_module: NewsmastMastodon::Concerns::PublicFeedConcern
+  upstream: true
+  upstream_file: app/models/public_feed.rb
+  baseline_sha256: 9252eeef021e6747318fff8c09cbf51a0daa764d591024c250895c61f8a03266
+- key: PublicFeed#without_reblogs_scope
+  gem_module: NewsmastMastodon::Concerns::PublicFeedConcern
+  upstream: true
+  upstream_file: app/models/public_feed.rb
+  baseline_sha256: 629e15e41d588183d584fc35b2db83e246e2be3e33e3558e73497567e375bd37
+- key: PublicFeed#without_replies_scope
+  gem_module: NewsmastMastodon::Concerns::PublicFeedConcern
+  upstream: true
+  upstream_file: app/models/public_feed.rb
+  baseline_sha256: b158f9e844b1f724662857eccb02b5e660e34a86827aedff9fedb712b35f6123
+- key: REST::CredentialAccountSerializer#source
+  gem_module: Overrides::CredentialAccountSerializer
+  upstream: true
+  upstream_file: app/serializers/rest/credential_account_serializer.rb
+  baseline_sha256: 81201242d146615a9bb0f9aa26782b65fc71a613e037c32d3992d2e7f237a789
+- key: REST::InstanceSerializer#get_max_chars
+  gem_module: LongPost::InstanceSerializerExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: REST::V1::InstanceSerializer#get_max_chars
+  gem_module: LongPost::InstanceSerializerExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: ReblogService#call
+  gem_module: NewsmastMastodon::Overrides::ReblogServiceExtension
+  upstream: true
+  upstream_file: app/services/reblog_service.rb
+  baseline_sha256: be5ab05b37fdfe4e0dbc34da9d72bd772d0b204797434c4546eedda5d04b41aa
+- key: RemoveStatusService#remove_from_followers
+  gem_module: NewsmastMastodon::Overrides::RemoveStatusServiceExtension
+  upstream: true
+  upstream_file: app/services/remove_status_service.rb
+  baseline_sha256: b59e45173e5d088db8482151d1484015100a27f34ced3864923d7aaaf64fb2fc
+- key: SearchService#perform_accounts_search!
+  gem_module: NewsmastMastodon::Overrides::SearchServiceExtension
+  upstream: true
+  upstream_file: app/services/search_service.rb
+  baseline_sha256: 3d1d2e351300d657edbbd311115cdf4a4da10c53c8d60137dca86fe0a6e29cce
+- key: TagSearchService#from_elasticsearch
+  gem_module: NewsmastMastodon::Concerns::TagSearchService
+  upstream: true
+  upstream_file: app/services/tag_search_service.rb
+  baseline_sha256: a384df9cee473e8840e163d8023619d7012eb2b86677921137ed6eefd145c139
+- key: UpdateStatusService#broadcast_updates!
+  gem_module: NewsmastMastodon::Overrides::UpdateStatusServiceExtension
+  upstream: true
+  upstream_file: app/services/update_status_service.rb
+  baseline_sha256: 52bc8a16045aa9ca3e9f12a68419b80adca7e02e87a28f8b1add3986001e8430
+- key: User#prepare_new_user!
+  gem_module: NewsmastMastodon::Concerns::OverridePrepareNewUser
+  upstream: true
+  upstream_file: app/models/user.rb
+  baseline_sha256: '058159df0322d1bc0f94e4fa9c0518e5d8ed08c2ad03820dda447e63526cd8e9'
+- key: User::HasSettings#setting_default_privacy
+  gem_module: NewsmastMastodon::Concerns::UserSettingExtend
+  upstream: true
+  upstream_file: app/models/concerns/user/has_settings.rb
+  baseline_sha256: 177df2963fe9a1200c121fd1460fd14bb6ba4e9c521bebdf6636cea742875f3e

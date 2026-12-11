@@ -218,22 +218,47 @@ it before touching the gem, and record the result in the report.
    - If a changed upstream method is **redefined** by the gem, read both
      versions side by side.
 
-4. Pay special attention to **full-method copies** — gem overrides that
-   reimplement an upstream method instead of calling `super`. Upstream fixes
-   inside those methods are silently dropped. Known full-method copies (keep
-   this list current):
+4. Run the **replaced-method drift check** against a pristine checkout of
+   `v<TO_VERSION>`. A prepended gem method that never calls `super` replaces
+   the upstream method, so upstream fixes inside it (security fixes included)
+   are silently dropped. The check finds every such method automatically from
+   `config/initializers/prepend_concerns.rb` and compares each upstream method
+   body with the baseline in
+   [`config/method_baselines.yml`](../../../config/method_baselines.yml):
 
-   | Gem module | Overrides | Upstream source |
+   ```bash
+   bin/check-method-drift /absolute/path/to/pristine-mastodon-v<TO_VERSION>
+   ```
+
+   It reports four kinds of problem:
+
+   | Report | Meaning | Action |
    | --- | --- | --- |
-   | `NewsmastMastodon::Concerns::AccountsCreation` | `Api::V1::AccountsController#create` | `app/controllers/api/v1/accounts_controller.rb` |
-   | `NewsmastMastodon::Overrides::PostStatusServiceExtension` | `PostStatusService#postprocess_status!`, `#status_attributes` | `app/services/post_status_service.rb` |
-   | `NewsmastMastodon::Overrides::ExtendedAccountStatusesFilter` | `AccountStatusesFilter#results` | `app/lib/account_statuses_filter.rb` |
-   | `NewsmastMastodon::Concerns::OverridePrepareNewUser` | `User#prepare_new_user!` | `app/models/user.rb` |
+   | Upstream changed | An upstream method the gem replaces changed in this range | Diff it (`git diff v<FROM_VERSION> v<TO_VERSION> -- <file>`), port the fix into the gem copy, add a spec |
+   | No longer defines | Upstream renamed or removed a replaced method | The override may be dead or attached to the wrong method; fix the gem |
+   | Now defines | Upstream added a method the gem recorded as gem-only | The gem now shadows new upstream behaviour; rename the gem method or call `super` |
+   | Untracked / stale | The gem's overrides and the manifest disagree | Re-record after review |
 
-   `DraftStatusService` was refactored into `super`-calling hooks in 4.6.10.0
-   and is no longer a full copy of `PostStatusService#call`. Note that
-   `before_action`s on an overridden controller action still run, so upstream
-   fixes in those callbacks are inherited.
+   Every reported method becomes a **Needs fix** row. After resolving each one,
+   re-record the baselines and commit `config/method_baselines.yml`:
+
+   ```bash
+   bin/check-method-drift /absolute/path/to/pristine-mastodon-v<TO_VERSION> --update
+   ```
+
+   The CI `override-drift` job runs the same check against the upstream tag
+   in the gemspec's `mastodon_version_requirement`, and
+   `spec/compatibility/method_baselines_spec.rb` fails when a replacing
+   override is added without a baseline.
+
+   Limits: the check reads the upstream class's own file (for example
+   `app/services/post_status_service.rb`). It does not follow methods that
+   upstream defines in an included concern or a parent class, and it does not
+   cover `class_eval` blocks or modules added with `include`. Review those
+   by hand in step 3.
+
+   Note that `before_action`s on an overridden controller action still run, so
+   upstream fixes in those callbacks are inherited.
 
    Also check **callback ordering**: gem `class_eval`/`before_action`
    additions run *after* upstream callbacks unless they use
@@ -545,8 +570,9 @@ Only after all Phase E gates pass on the gem dev branch:
 ## High-risk watchlist (every release)
 
 - [ ] Upstream **security fixes** inside methods the gem overrides (Phase B.5).
-- [ ] **Full-method copies** in the gem (Phase B.5 step 4) — they silently drop
-      upstream fixes made inside the copied method.
+- [ ] **Replaced methods** in the gem (Phase B.5 step 4,
+      `bin/check-method-drift`) — they silently drop upstream fixes made
+      inside the replaced method.
 - [ ] Auth stack: Devise / Doorkeeper / session strategy / 2FA / token flow
       changes (the gem registers a Doorkeeper password grant in `engine.rb`
       and prepends session/token controllers).

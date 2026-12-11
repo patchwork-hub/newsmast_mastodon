@@ -10,6 +10,10 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 Ported the hardening from TheNewsmastFoundation/newsmast-mastodon (4.6.5.1 and later).
 
+### Added
+
+- Method-level upgrade drift check (dev tooling, not packaged). `bin/check-method-drift <upstream checkout>` finds every method that a module prepended in `config/initializers/prepend_concerns.rb` defines without calling `super`. Each such method replaces the upstream one, so an upstream fix inside it never runs. The check compares the upstream method body with the baseline in `config/method_baselines.yml` and fails on any change. It also fails when upstream removes a replaced method or starts defining a method the gem recorded as gem-only. The `override-drift` CI job runs it against the target upstream tag, and `spec/compatibility/method_baselines_spec.rb` fails when an override is added without a baseline. Baselines are recorded against Mastodon v4.7.7: 115 replacing methods, 52 of which shadow an upstream method (the runbook previously listed 4).
+
 ### Security
 
 - Re-pinned `actions/attest-build-provenance` (release workflow) and `github/codeql-action` to verified release commits. zizmor now runs its online audits, so unverifiable pins fail `lint-workflows`.
