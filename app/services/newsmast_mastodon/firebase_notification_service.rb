@@ -46,6 +46,11 @@ module NewsmastMastodon
           "Content-Type" => "application/json"
         }
 
+        badge_enabled = NewsmastMastodon::UnreadNotificationCountService.enabled?
+        badge = badge_enabled ? badge_from(data) : nil
+        # Strip any incoming badge (e.g. from a cross-instance push) when this instance has badges disabled.
+        data = data.except(:badge, "badge") if !badge_enabled && data.is_a?(Hash)
+
         message = {
           token: token,
           notification: {
@@ -55,7 +60,6 @@ module NewsmastMastodon
           data: data
         }
 
-        badge = badge_from(data)
         message[:apns] = { payload: { aps: { badge: badge, sound: "default" } } } unless badge.nil?
 
         payload = { message: message }.to_json
