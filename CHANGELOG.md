@@ -27,6 +27,7 @@ Ported the hardening from TheNewsmastFoundation/newsmast-mastodon (4.6.5.1 and l
 - Alt-text eligibility in `NewsmastMastodon::Concerns::MediaAttachmentConcern` is nil-safe when the parent status has been deleted. Renamed `#local_or_reblogged_status?` to `#locally_authored?`.
 - `NewsmastMastodon::ReblogChannelsWorker` builds post URLs from the server's web domain (`WEB_DOMAIN`, falling back to `LOCAL_DOMAIN`) instead of the hardcoded `channel.org`.
 - Fixed test data leaking between examples on Postgres, and added `server_settings.key` to the Postgres CI bootstrap and the dummy schema.
+- Fixed the 11 `host-integration` failures on the 4.7.7 line; all were in the specs, not in the gem's code. The spec suite's start-up truncation removed Mastodon's seed data, so `Fabricate(:moderator_user)` got no role and the account suspension requests returned 403. Host mode now loads `db/seeds` again after the truncation. The materialized-view ownership and accounts URI deduplication migration specs now present the stock Mastodon migrations as pending; a host database built from `schema.rb` records them as run, which makes these migrations skip themselves as designed. The `SchemaLoadMigrations.migration_paths` spec now expects `db/post_migrate` next to `db/migrate`.
 
 ### Changed
 

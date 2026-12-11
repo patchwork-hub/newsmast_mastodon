@@ -70,7 +70,7 @@ upstream fixes with the gem loaded before approving the release.
   expectations, and account suspension request authorization. All 11 also
   failed with this gem checkout on a 4.7.6 host in a comparison run with a
   different random seed; that comparison does not establish root causes.
-  Investigate and resolve or explicitly escalate before release.
+  Resolved; see [Strict host-mode failures](#strict-host-mode-failures).
 - With Node 24.19, `yarn install --immutable` completed with peer dependency
   warnings, and `yarn build:development` completed successfully.
 - FormatJS extraction from the installed overrides reproduced the previous
@@ -79,11 +79,27 @@ upstream fixes with the gem loaded before approving the release.
   defaults. Review and resolve this pre-existing translation ambiguity before
   treating the generated locale as a verified release artifact.
 
+## Strict host-mode failures
+
+CI run 48753472262 (`host-integration`, PR #29) reproduced the same 11
+failures. None came from v4.7.7 or Ruby 4.0, and none was a bug in the gem's
+migrations or controllers: the specs expected a database state that the host
+test database doesn't have. They also fail on a 4.7.6 host, and only went
+unnoticed because no PR ran `host-integration` after these specs were added.
+
+| Failures | Cause | Fix |
+| --- | --- | --- |
+| `account_suspensions_spec.rb:12`, `:80` (403 instead of 200) | The gem's `rails_helper` truncates every table before the suite, which also removes what `db:prepare` seeded: user roles, the instance actor and the web app. Mastodon's `:moderator_user` fabricator looks up the "Moderator" role, found none and created a user without a role, so `AccountPolicy#suspend?`/`#unsuspend?` refused. Authentication worked: the 422 examples with the same credentials passed. | In host mode the suite loads `db/seeds` again right after the truncation. The controller is unchanged. |
+| `ensure_materialized_view_ownership_spec.rb:100`, `:114`, `:125` | The migration only acts while `20260728145403`/`20260804081821` are pending. A host database built from `schema.rb` records them as run, so the migration correctly did nothing. The specs only stubbed the migration directories, not `schema_migrations`. | The specs stub `schema_migrations` with the stock versions absent (or present, for the "already ran" example), like an instance being upgraded. |
+| `move_duplicate_account_users_spec.rb:80`, `:93`, `:114`; `prepare_accounts_uri_deduplication_spec.rb:104`, `:118` | Same as above for `20260720104058` (`AddUniqueIndexOnAccountsUri`). | Same as above. |
+| `schema_load_migrations_spec.rb:217` | `SchemaLoadMigrations.migration_paths` has included `db/post_migrate` since the deduplication migrations were added (`be15cad`); the spec still expected `db/migrate` alone. | The spec expects both directories and every migration in them. |
+
 ## Outstanding gates
 
 - [ ] Verify previous-cycle and distribution status and run green CI.
-- [ ] Resolve the 11 strict host-mode gem failures and two pending examples;
-      run the host suite and additional security and behavior checks.
+- [x] Resolve the 11 strict host-mode gem failures (see above).
+- [ ] Review the two pending host-mode examples; run additional security and
+      behavior checks.
 - [ ] Resolve the translation-extraction warnings and rebuild the frontend.
 - [ ] Verify Chewy search deployment, auth, federation and manual smoke tests.
 - [ ] Review, publish the gem, pin the released version, then complete staging

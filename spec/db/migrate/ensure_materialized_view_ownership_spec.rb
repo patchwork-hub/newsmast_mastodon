@@ -26,9 +26,15 @@ RSpec.describe EnsureMaterializedViewOwnership, :no_database_cleaner do
 
   # Runs the migration as the non-superuser migrator role, like a production
   # deployment whose database role isn't the views' owner.
-  def migrate_as_migrator!
+  def migrate_as_migrator!(stock_migrations_ran: false)
     migration = described_class.new
     allow(migration).to receive(:migration_directories).and_return([ @stock_dir ])
+    # A host test database built from Mastodon's schema.rb records the stock
+    # migrations as already run, which turns this migration into a no-op. Show
+    # it a schema_migrations table where they are still pending, like on an
+    # instance that is being upgraded.
+    allow_any_instance_of(ActiveRecord::SchemaMigration).to receive(:versions)
+      .and_return(stock_migrations_ran ? NewsmastMastodon::MaterializedViewOwnership::STOCK_MIGRATION_VERSIONS : [])
     connection.execute("SET ROLE #{migrator_role}")
     migration.migrate(:up)
   ensure
@@ -132,10 +138,7 @@ RSpec.describe EnsureMaterializedViewOwnership, :no_database_cleaner do
     end
 
     it "does nothing once the stock migrations have run" do
-      allow_any_instance_of(ActiveRecord::SchemaMigration).to receive(:versions)
-        .and_return(NewsmastMastodon::MaterializedViewOwnership::STOCK_MIGRATION_VERSIONS)
-
-      expect { migrate_as_migrator! }.not_to raise_error
+      expect { migrate_as_migrator!(stock_migrations_ran: true) }.not_to raise_error
       expect(owner_of("account_summaries")).to eq(owner_role)
     end
 
