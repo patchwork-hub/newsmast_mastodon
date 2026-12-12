@@ -196,6 +196,15 @@ RSpec.configure do |config|
     # DB may not exist yet; pending specs can still load.
   end
 
+  # Mastodon caches settings (and more) in Rails.cache, a memory store in the
+  # test environment. The database rollback doesn't reach it, so a setting
+  # changed in one example (e.g. Setting.registrations_mode = "open") would
+  # leak into every later one. Clear it after each example, like Mastodon's
+  # own rails_helper.
+  config.after do
+    Rails.cache.clear if HOST_ENVIRONMENT_LOADED
+  end
+
   # Examples tagged `no_database_cleaner: true` manage their own data, e.g.
   # migrations that need statements which can't run inside a transaction.
   config.around do |example|
