@@ -8,47 +8,13 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ## [Unreleased]
 
-Ported the hardening from TheNewsmastFoundation/newsmast-mastodon (4.6.5.1 and later).
-
-### Security
-
-- Re-pinned `actions/attest-build-provenance` (release workflow) and `github/codeql-action` to verified release commits. zizmor now runs its online audits, so unverifiable pins fail `lint-workflows`.
-- Bumped the development dependency `puma` to `~> 7.2, >= 7.2.3` to resolve `bundler-audit` advisories.
-
-### Fixed
-
-- Creating a database from the host's `db/schema.rb` (`db:setup`, `db:prepare`, `db:schema:load`, `db:reset`, `mastodon:setup`) now runs the gem's migrations. Existing databases affected by this can run `bin/rails newsmast_mastodon:repair_migrations`.
-- `bin/rails newsmast_mastodon:install` no longer fails on a fresh host: the installation guard now recognises the task when `bin/rails` hands it to Rake.
-- `LongPost::DraftedStatusSerializer` now removes `application_id` from `params` (the jsonb column returns string keys, so it was always included).
-- `NewsmastMastodon::ServerSetting.get_long_post` prefers the Dashboard's `server_settings.key = "long_posts"` row when that column exists.
-- Alt-text eligibility in `NewsmastMastodon::Concerns::MediaAttachmentConcern` is nil-safe when the parent status has been deleted. Renamed `#local_or_reblogged_status?` to `#locally_authored?`.
-- `NewsmastMastodon::ReblogChannelsWorker` builds post URLs from the server's web domain (`WEB_DOMAIN`, falling back to `LOCAL_DOMAIN`) instead of the hardcoded `channel.org`.
-- Fixed test data leaking between examples on Postgres, and added `server_settings.key` to the Postgres CI bootstrap and the dummy schema.
-
-### Changed
-
-- `host-integration` runs on every pull request and push against upstream Mastodon at the target version, and the override drift check has its own `override-drift` job.
-- `changelog-policy` and `dependency-review` also run on pushes to `main`.
-- Host-mode specs load the engine correctly, and the previously skipped serializer/validator specs run against real records.
-- Release workflow no longer waits for RubyGems propagation.
-- Bumped `ruby/setup-ruby` to v1.342.0 so CI can install the Ruby version Mastodon 4.6.10 requires (4.0.9).
-- Fixed RuboCop layout offenses (array bracket spacing, trailing whitespace and newlines) that failed `lint`.
-- `spec/spec_helper.rb` also works with SimpleCov 1.x (bundled by Mastodon 4.7 hosts), which removed `SimpleCov.running`.
-- Replaced the Markdown issue templates with YAML issue forms and added `.github/labels.yml`.
-
-## [4.6.10.0] - Unreleased
+## [4.6.10.0] - 2026-12-12
 
 First gem release for Mastodon 4.6.10. Supersedes the `4.6.5.2`/`4.6.5.3`
 version strings that were set on the development branch but never tagged or
 published; their changes are listed here.
 
-### Upgrade notes
-
-- No new gem migrations. Mastodon 4.6.6–4.6.10 ship no core migrations.
-- Re-run `bin/rails newsmast_mastodon:install` after upgrading (no vendored
-  file changed upstream, but the install step is required on a fresh
-  4.6.10 snapshot).
-- Host Ruby is now 4.0.9 (within the supported `>= 3.3.0, < 4.1.0` range).
+Ported the hardening from TheNewsmastFoundation/newsmast-mastodon (4.6.5.1 and later).
 
 ### Added
 
@@ -59,6 +25,7 @@ published; their changes are listed here.
 - Task to remove CSID badge fields from accounts.
 - Direct-message attachment translations for multiple languages.
 - `spec/compatibility/override_manifest_spec.rb`: fails CI when a file installed by `newsmast_mastodon:install` is missing from `config/override_baselines.yml`.
+- `bin/rails newsmast_mastodon:relay_feed:backfill` fills the `feed:relay:<domain>` Redis feeds from statuses already in the database for each `CUSTOM_RELAY_DOMAINS` entry (or `DOMAINS=`). It takes only public statuses, as relays forward only those, so unlisted, followers-only and direct posts never reach a relay timeline. It is a dry run unless `DRY_RUN=false`. Ported from `mastodon-4.6.5.3`, where it was listed as "Relay feed generation" but never reached the later release lines.
 
 ### Changed
 
@@ -66,6 +33,21 @@ published; their changes are listed here.
 - `NewsmastMastodon::Concerns::DraftStatusService` no longer copies `PostStatusService#call`; draft support is now a set of `super`-calling hooks (`preprocess_attributes!`, `process_status!`, `postprocess_status!`, `bump_potential_friendship!`, `idempotency_duplicate`). Upstream's idempotency lock and duplicate handling now apply to drafts and normal posts.
 - Gem CI host-integration default ref is now `patchwork-mastodon-4.6.10`, on Ruby 4.0.9.
 - Chewy index overrides (`accounts_index.rb`, `statuses_index.rb`, `public_statuses_index.rb`) are now tracked by the override drift manifest.
+- The gem is no longer published to RubyGems. A release is now a signed `vX.Y.Z.N` tag on the `mastodon-X.Y.Z` branch, and hosts pin it with `git:` and `tag:` in their Gemfile. The tag-triggered workflow (`release.yml`, now `Verify release tag`) no longer builds and publishes the gem; it checks that the tag matches `NewsmastMastodon::VERSION`, that the tagged commit is on `mastodon-X.Y.Z`, that `CHANGELOG.md` has a dated entry for the version, and that the specs, RuboCop and the gem build pass. The release runbook, upgrade guide, runbook and governance policy are updated to match.
+- `host-integration` runs on every pull request and push against upstream Mastodon at the target version, and the override drift check has its own `override-drift` job.
+- `changelog-policy` and `dependency-review` also run on pushes to `main`.
+- Host-mode specs load the engine correctly, and the previously skipped serializer/validator specs run against real records.
+- Release workflow no longer waits for RubyGems propagation.
+- Bumped `ruby/setup-ruby` to v1.342.0 so CI can install the Ruby version Mastodon 4.6.10 requires (4.0.9).
+- Fixed RuboCop layout offenses (array bracket spacing, trailing whitespace and newlines) that failed `lint`.
+- `spec/spec_helper.rb` also works with SimpleCov 1.x (bundled by Mastodon 4.7 hosts), which removed `SimpleCov.running`.
+- Replaced the Markdown issue templates with YAML issue forms and added `.github/labels.yml`.
+- CI (`ci.yml`) and the `Security` workflow also run on pushes to the `mastodon-*` release branches, not only `main`, so every commit merged into a release line is checked after it lands.
+
+### Security
+
+- Re-pinned `actions/attest-build-provenance` (release workflow) and `github/codeql-action` to verified release commits. zizmor now runs its online audits, so unverifiable pins fail `lint-workflows`.
+- Bumped the development dependency `puma` to `~> 7.2, >= 7.2.3` to resolve `bundler-audit` advisories.
 
 ### Fixed
 
@@ -77,11 +59,27 @@ published; their changes are listed here.
 - Long-post character limit handling and auto-update of the max characters in the web UI.
 - Signup reason handling in account creation; reblogs scope method name in account statuses filter.
 - Favourite/mention handling in `CustomNotificationService`; token management in `FirebaseNotificationService`.
+- Creating a database from the host's `db/schema.rb` (`db:setup`, `db:prepare`, `db:schema:load`, `db:reset`, `mastodon:setup`) now runs the gem's migrations. Existing databases affected by this can run `bin/rails newsmast_mastodon:repair_migrations`.
+- `bin/rails newsmast_mastodon:install` no longer fails on a fresh host: the installation guard now recognises the task when `bin/rails` hands it to Rake.
+- `LongPost::DraftedStatusSerializer` now removes `application_id` from `params` (the jsonb column returns string keys, so it was always included).
+- `NewsmastMastodon::ServerSetting.get_long_post` prefers the Dashboard's `server_settings.key = "long_posts"` row when that column exists.
+- Alt-text eligibility in `NewsmastMastodon::Concerns::MediaAttachmentConcern` is nil-safe when the parent status has been deleted. Renamed `#local_or_reblogged_status?` to `#locally_authored?`.
+- `NewsmastMastodon::ReblogChannelsWorker` builds post URLs from the server's web domain (`WEB_DOMAIN`, falling back to `LOCAL_DOMAIN`) instead of the hardcoded `channel.org`.
+- Fixed test data leaking between examples on Postgres, and added `server_settings.key` to the Postgres CI bootstrap and the dummy schema.
+- When `bin/rails newsmast_mastodon:install` runs outside a Mastodon host, its setup steps no longer tell you to add `gem 'newsmast_mastodon', '4.5.11'`. They now show the Gemfile line for the running gem version, pinned to its release tag (`git:` with `tag: "vX.Y.Z.N"`), since the gem is not published to RubyGems.
 
 ### Security (upstream, verified compatible)
 
 - GHSA-288h-6j8h-6x5j (ActivityPub identifier verification), GHSA-vx32-x96w-qq65 (2FA password bypass for LDAP/PAM/SSO), GHSA-vgm8-frgh-rh2v (JSON-LD DoS), GHSA-62j4-hvj7-px3f (disabled staff admin API access): no gem override shadows the fixed code. See `docs/internal/mastodon-upgrade/reports/report-4.6.10.md`.
 - `POST /api/v1/accounts` is now blocked when `SSO_ACCOUNT_SIGN_UP` is set (upstream #40681); the gem's `AccountsCreation#create` override sits behind upstream's `check_enabled_registrations` and inherits this.
+
+### Upgrade notes
+
+- No new gem migrations. Mastodon 4.6.6–4.6.10 ship no core migrations.
+- Re-run `bin/rails newsmast_mastodon:install` after upgrading (no vendored
+  file changed upstream, but the install step is required on a fresh
+  4.6.10 snapshot).
+- Host Ruby is now 4.0.9 (within the supported `>= 3.3.0, < 4.1.0` range).
 
 ## [4.6.5.1] - 2026-08-21
 
