@@ -26,8 +26,11 @@ namespace :newsmast_mastodon do
 
       domains.each do |domain|
         key        = NewsmastMastodon::RelayFeed.timeline_key(domain)
+        # Relays only forward public posts, so the live feed only ever holds public
+        # statuses. Restricted ones must not reach the relay timeline through a backfill.
         status_ids = Status.where(account_id: Account.where(domain: domain).select(:id))
                            .where(reblog_of_id: nil)
+                           .where(visibility: :public)
                            .order(id: :desc)
                            .limit(max)
                            .pluck(:id)
