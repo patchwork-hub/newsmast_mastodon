@@ -10,6 +10,10 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ### Added
 
+- Release flow for developers in `docs/release-flow.md`: branch and version rules, everyday changes, forward-porting, patch releases and what to do when a rule was broken. `CONTRIBUTING.md` now points to it instead of branching from `main` and publishing to RubyGems.
+- A `release-flow` CI job (part of `ci-ok`) checks every pull request: it targets `main` or a `mastodon-X.Y.Z` branch, the source branch doesn't use the `mastodon-` prefix, `VERSION` belongs to the target line and only moves by one patch level (or starts a new line at `.0`) in a release pull request with a dated CHANGELOG entry and an empty Unreleased, and released CHANGELOG entries aren't edited (unless a maintainer adds the new `release-history-edit` label).
+- `Verify release tag` now also requires the tag to be an annotated tag with a signature GitHub verifies, and its patch level to follow the previous release on the line with no gaps.
+- Repository rulesets in `.github/rulesets/` (protected release branches with required `ci-ok` and signed commits, a maintainer review, no `mastodon-X.Y.Z.N` or `mastodon-v*` branches, immutable release tags) and `script/ci/apply_rulesets.sh` to apply them.
 - The `Verify release tag` workflow (`release.yml`) creates the GitHub Release for a tag once its checks pass, so releases appear on the repository's Releases page. The notes are the Gemfile pin for the tag followed by the version's CHANGELOG entry (`script/release/release_notes.rb`). Only the highest release tag is marked Latest, and re-running the workflow updates an existing release's notes. The new `github-release` job is the only one with `contents: write`.
 
 ## [4.7.7.0] - 2026-12-12
