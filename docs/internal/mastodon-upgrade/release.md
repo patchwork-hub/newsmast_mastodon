@@ -143,6 +143,27 @@ entry (`script/release/release_notes.rb`). The release is marked Latest only whe
 line doesn't take Latest from a newer line. Re-running the workflow updates the
 notes of an existing release instead of failing.
 
+Then its `sync-main` job merges the release into `main`, when `vX.Y.Z.N` is the
+highest release tag; a patch on an older line leaves `main` alone. It skips
+the merge when `main` already contains the tag, and uses GitHub's merge API, so
+the merge commit is signed by GitHub.
+
+The job needs the `MAIN_SYNC_TOKEN` repository secret: a fine-grained personal
+access token (or GitHub App token) for this repository only, with **Contents:
+Read and write** and **Workflows: Read and write**. `GITHUB_TOKEN` can't be
+used because it may not update files under `.github/workflows/`, which releases
+often change. Without the secret the job fails with a message saying so; the
+GitHub Release is already created by then. To add it:
+
+```bash
+gh secret set MAIN_SYNC_TOKEN --repo patchwork-hub/newsmast_mastodon
+```
+
+If the job reports a merge conflict, `main` has changes the release doesn't.
+Merge the tag into `main` by pull request, keep the release's version of each
+conflicting file, and merge that pull request with **Create a merge commit**
+(not squash), so `main` keeps the release's history and the next merge is clean.
+
 ## 6. Post-Release Verification
 
 1. Confirm the tag exists on the remote and is signed.

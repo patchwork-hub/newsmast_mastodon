@@ -3,7 +3,8 @@ name: Verify release tag
 # The gem is not published to RubyGems. A release is a signed `vX.Y.Z.N` tag
 # on the `mastodon-X.Y.Z` branch, and hosts pin that tag as a git source.
 # This workflow checks that a pushed tag is a valid release and, once it is,
-# creates the GitHub Release for it with the version's CHANGELOG entry.
+# creates the GitHub Release for it with the version's CHANGELOG entry. When
+# the tag is the newest release, it then merges the release into main.
 
 on:
   push:
@@ -138,3 +139,49 @@ jobs:
             gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
               --notes-file "$RUNNER_TEMP/release-notes.md" --latest="$LATEST"
           fi
+
+  sync-main:
+    needs: github-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # main carries the newest release. The merge is made with MAIN_SYNC_TOKEN, a
+    # fine-grained token with Contents and Workflows write on this repository:
+    # GITHUB_TOKEN may not update workflow files, which releases often change.
+    permissions: {}
+    # One sync at a time across all tags, never cancelled: two releases pushed
+    # together must not interleave the newest-tag check and the merge.
+    concurrency:
+      group: sync-main-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - name: Merge the release into main
+        env:
+          GH_TOKEN: ${{ secrets.MAIN_SYNC_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::The MAIN_SYNC_TOKEN secret is not set, so ${GITHUB_REF_NAME} was not merged into main. See docs/internal/mastodon-upgrade/release.md."
+            exit 1
+          fi
+
+          # Only the newest release goes to main; a patch on an older line doesn't.
+          HIGHEST="$(gh api --paginate "repos/${GH_REPO}/tags" --jq '.[].name' | grep -E '^v[0-9]+(\.[0-9]+)+$' | sort -V | tail -n 1)"
+          if [ "$HIGHEST" != "$GITHUB_REF_NAME" ]; then
+            echo "::notice::${GITHUB_REF_NAME} is not the newest release (${HIGHEST}); main is left as it is."
+            exit 0
+          fi
+
+          STATUS="$(gh api "repos/${GH_REPO}/compare/main...${RELEASE_SHA}" --jq .status)"
+          if [ "$STATUS" = "identical" ] || [ "$STATUS" = "behind" ]; then
+            echo "main already contains ${GITHUB_REF_NAME}."
+            exit 0
+          fi
+
+          if ! OUT="$(gh api --method POST "repos/${GH_REPO}/merges" -f base=main -f head="$RELEASE_SHA" \
+                -f commit_message="Merge release ${GITHUB_REF_NAME} into main" 2>&1)"; then
+            echo "$OUT"
+            echo "::error::Could not merge ${GITHUB_REF_NAME} into main. On a merge conflict, merge the tag into main by pull request, keeping the release's version of each file (docs/internal/mastodon-upgrade/release.md)."
+            exit 1
+          fi
+          echo "Merged ${GITHUB_REF_NAME} into main."

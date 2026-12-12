@@ -22,7 +22,11 @@ module ReleaseFlow
 
     check_branch_names(base_ref, head_ref, errors)
     check_line(base_ref, head_version, errors)
-    check_version_change(base_version, head_version, head_changelog, tags, errors) if base_version != head_version
+    # main takes released versions from the release lines, so a pull request
+    # into it may bring a version that is already tagged.
+    if base_version != head_version && base_ref != "main"
+      check_version_change(base_version, head_version, head_changelog, tags, errors)
+    end
     check_released_history(base_changelog, head_changelog, tags, labels, errors, notices)
 
     Result.new(errors, notices)
