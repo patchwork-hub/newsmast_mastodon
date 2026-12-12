@@ -55,6 +55,39 @@ jobs:
             exit 1
           fi
 
+      - name: Ensure tag is annotated and signed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          read -r TYPE SHA < <(gh api "repos/${GH_REPO}/git/ref/tags/${GITHUB_REF_NAME}" --jq '"\(.object.type) \(.object.sha)"')
+          if [ "$TYPE" != "tag" ]; then
+            echo "::error::${GITHUB_REF_NAME} is a lightweight tag. Release tags must be signed annotated tags: git tag -s ${GITHUB_REF_NAME} -m \"Release ${GITHUB_REF_NAME}\"."
+            exit 1
+          fi
+          read -r VERIFIED REASON < <(gh api "repos/${GH_REPO}/git/tags/${SHA}" --jq '"\(.verification.verified) \(.verification.reason)"')
+          if [ "$VERIFIED" != "true" ]; then
+            echo "::error::GitHub cannot verify the signature on ${GITHUB_REF_NAME} (${REASON}). Sign it with a key added to your GitHub account."
+            exit 1
+          fi
+
+      - name: Ensure patch level follows the previous release
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          LINE="$(echo "$VERSION" | cut -d. -f1-3)"
+          N="$(echo "$VERSION" | cut -d. -f4)"
+
+          git fetch --force --tags origin
+          if [ "$N" -gt 0 ] && ! git rev-parse -q --verify "refs/tags/v${LINE}.$((N - 1))" >/dev/null; then
+            echo "::error::v${LINE}.$((N - 1)) does not exist. Patch levels on a line go up by one, without gaps."
+            exit 1
+          fi
+          HIGHER="$(git tag --list "v${LINE}.*" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | awk -F. -v n="$N" '$4 > n' || true)"
+          if [ -n "$HIGHER" ]; then
+            echo "::error::A later patch level is already released on ${LINE}: ${HIGHER//$'\n'/, }."
+            exit 1
+          fi
+
       - name: Ensure CHANGELOG has a dated entry
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
