@@ -183,7 +183,15 @@ RSpec.configure do |config|
 
   config.before(:suite) do
     DatabaseCleaner.strategy = standalone_sqlite_test_mode? ? :truncation : :transaction
-    DatabaseCleaner.clean_with(:truncation) if ActiveRecord::Base.connected?
+    if ActiveRecord::Base.connected?
+      DatabaseCleaner.clean_with(:truncation)
+      # The truncation also removes what Mastodon's db/seeds put in the host
+      # database (user roles, the instance actor, the web app). Mastodon's
+      # specs and fabricators expect it: :moderator_user looks up the
+      # "Moderator" role and gets no role at all without it. Each example runs
+      # in a transaction, so seeding once here is enough.
+      Rails.application.load_seed if HOST_ENVIRONMENT_LOADED
+    end
   rescue ActiveRecord::NoDatabaseError, ActiveRecord::ConnectionNotEstablished
     # DB may not exist yet; pending specs can still load.
   end
