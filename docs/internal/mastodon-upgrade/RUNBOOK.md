@@ -251,6 +251,12 @@ it before touching the gem, and record the result in the report.
    `spec/compatibility/method_baselines_spec.rb` fails when a replacing
    override is added without a baseline.
 
+   The check covers `def`s and `attr_*` accessors in prepended modules. On
+   the upstream side it only looks at instance methods defined directly in
+   the host class's body, so a method moved into `class << self` or a nested
+   class counts as removed. It hashes the exact method source, so any textual
+   change (including whitespace inside heredocs) is reported.
+
    Limits: the check reads the upstream class's own file (for example
    `app/services/post_status_service.rb`). It does not follow methods that
    upstream defines in an included concern or a parent class, and it does not
