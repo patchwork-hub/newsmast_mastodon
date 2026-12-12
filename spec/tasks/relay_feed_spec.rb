@@ -40,6 +40,16 @@ RSpec.describe "newsmast_mastodon:relay_feed:backfill" do
     expect { task.invoke }.to output(/added 2 statuses/).to_stdout
   end
 
+  it "only backfills public statuses, so unlisted, private and direct ones stay out of the relay feed" do
+    allow(ENV).to receive(:fetch).with("DRY_RUN", "true").and_return("false")
+    allow(redis).to receive(:zadd)
+
+    expect(status_scope).to receive(:where).with(visibility: :public).ordered.and_return(status_scope)
+    expect(status_scope).to receive(:limit).with(800).ordered.and_return(status_scope)
+
+    expect { task.invoke }.to output(/added 2 statuses/).to_stdout
+  end
+
   it "does not write to redis in dry run" do
     allow(ENV).to receive(:fetch).with("DRY_RUN", "true").and_return("true")
 

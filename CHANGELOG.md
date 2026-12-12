@@ -25,7 +25,7 @@ Ported the hardening from TheNewsmastFoundation/newsmast-mastodon (4.6.5.1 and l
 - Task to remove CSID badge fields from accounts.
 - Direct-message attachment translations for multiple languages.
 - `spec/compatibility/override_manifest_spec.rb`: fails CI when a file installed by `newsmast_mastodon:install` is missing from `config/override_baselines.yml`.
-- `bin/rails newsmast_mastodon:relay_feed:backfill` fills the `feed:relay:<domain>` Redis feeds from statuses already in the database for each `CUSTOM_RELAY_DOMAINS` entry (or `DOMAINS=`). It is a dry run unless `DRY_RUN=false`. Ported from `mastodon-4.6.5.3`, where it was listed as "Relay feed generation" but never reached the later release lines.
+- `bin/rails newsmast_mastodon:relay_feed:backfill` fills the `feed:relay:<domain>` Redis feeds from statuses already in the database for each `CUSTOM_RELAY_DOMAINS` entry (or `DOMAINS=`). It takes only public statuses, as relays forward only those, so unlisted, followers-only and direct posts never reach a relay timeline. It is a dry run unless `DRY_RUN=false`. Ported from `mastodon-4.6.5.3`, where it was listed as "Relay feed generation" but never reached the later release lines.
 
 ### Changed
 
