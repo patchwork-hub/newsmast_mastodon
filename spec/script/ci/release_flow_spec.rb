@@ -103,11 +103,19 @@ RSpec.describe ReleaseFlow do
     end
 
     it "rejects going back to an older Mastodon line" do
-      result = check(base_ref: "main", head_version: "4.7.6.1", head_changelog: changelog(extra: "4.7.6.1"))
+      result = check(base_ref: "feat/parent", head_version: "4.7.6.1", head_changelog: changelog(extra: "4.7.6.1"))
 
       expect(result.errors.join).to include("goes back from 4.7.7.0 to 4.7.6.1")
     end
   end
+
+it "lets main take a released version from a release line" do
+  released = changelog(unreleased: "- Next.\n", released: { "4.7.7.0" => "- First release.\n", "4.6.5.0" => "- Old.\n" })
+  result = check(base_ref: "main", head_ref: "mastodon-4.7.7", base_version: "4.6.5.0", head_version: "4.7.7.0",
+                 base_changelog: changelog(released: { "4.6.5.0" => "- Old.\n" }), head_changelog: released)
+
+  expect(result).to be_ok
+end
 
   describe "released CHANGELOG entries" do
     let(:edited) { changelog(unreleased: "- A fix.\n", released: { "4.7.7.0" => "- First release, edited.\n" }) }
