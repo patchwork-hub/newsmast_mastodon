@@ -98,9 +98,10 @@ Example prompt:
 ## 5. Human release and operations handoff
 
 Review the diff, report and upstream security coverage. Obtain required code
-review and green CI. A maintainer publishes the gem only after its release
-gates pass; confirm the exact version exists in the approved registry before
-replacing the temporary host dependency with an exact pin. Operators then
+review and green CI. A maintainer tags the release only after its release
+gates pass; confirm the signed `vX.Y.Z.N` tag exists and passed the
+`Verify release tag` workflow before replacing the temporary host dependency
+with that exact tag pin. Operators then
 follow their approved backup, staging, smoke-test, go/no-go and production
 procedures, including release-specific restart and migration steps.
 

@@ -14,8 +14,8 @@ upgrade with confidence.
 
 > **TL;DR** We upgrade two repos together: the host fork
 > (`patchwork-mastodon`) and the engine gem (`newsmast_mastodon`). The gem is
-> **released first**, then the host pins that exact released version. Never ship
-> a production deploy that points at a git branch.
+> **released first** as a signed git tag, then the host pins that exact tag.
+> Never ship a production deploy that points at a git branch.
 
 ---
 
@@ -46,8 +46,9 @@ that wasn't ready, the two would drift apart and break at boot. So the rule is:
 
 1. Get the new upstream code into the host.
 2. Make the gem compatible on a dev branch.
-3. **Release the gem** (tag + publish to RubyGems).
-4. Host pins the *exact* released gem version and ships.
+3. **Release the gem** (signed `vX.Y.Z.N` tag on `mastodon-X.Y.Z`; it is not
+   published to RubyGems).
+4. Host pins that *exact* release tag and ships.
 
 ---
 
@@ -56,7 +57,7 @@ that wasn't ready, the two would drift apart and break at boot. So the rule is:
 | Concept | What it means | Where it lives |
 | --- | --- | --- |
 | **Compatibility contract** | The gem's declared target Mastodon version. Must match the host's actual version at boot. | `newsmast_mastodon.gemspec`, `lib/newsmast_mastodon/version.rb` |
-| **Exact version pin** | Production host always pins `gem "newsmast_mastodon", "X.Y.Z.N"` — never a branch. | `patchwork-mastodon/Gemfile` |
+| **Exact tag pin** | Production host always pins `gem "newsmast_mastodon", git: "…", tag: "vX.Y.Z.N"` — never a branch. | `patchwork-mastodon/Gemfile` |
 | **Temporary branch source** | During development only, the host may point at the gem's dev branch. Must be removed before staging. | `patchwork-mastodon/Gemfile` |
 | **Idempotent migrations** | Gem migrations must be safe to run even if upstream already added the column/table (`if_not_exists`, `column_exists?`). | gem `db/migrate/` |
 | **Vendored overrides** | The gem ships copies of some upstream frontend/view files. If upstream changes them, our copies must be re-based or they silently regress. | gem frontend overrides |
@@ -151,24 +152,28 @@ When something fails, classify it: environment issue, upstream regression,
 gem-patch regression, or vendored-override drift. The category tells you who
 fixes it and where.
 
-### Phase RELEASE — Publish the gem
+### Phase RELEASE — Tag the gem
 
-Only after every Phase E gate is green: open a PR `mastodon-X.Y.Z → main`, merge
-on green CI, then tag and push:
+Only after every Phase E gate is green: date the `CHANGELOG.md` entry through a
+PR into `mastodon-X.Y.Z`, merge on green CI, then tag the merged commit and
+push:
 
 ```bash
 git tag -s vX.Y.Z.N -m "Release vX.Y.Z.N"
 git push origin vX.Y.Z.N
 ```
 
-Confirm it's live on RubyGems. See [`release.md`](./release.md) for details.
+The `Verify release tag` workflow checks the tag; nothing is published to
+RubyGems. See [`release.md`](./release.md) for details.
 
 ### Phase F — Pin and ship to staging (host)
 
-Swap the temporary branch source for the exact released pin:
+Swap the temporary branch source for the release tag pin:
 
 ```ruby
-gem "newsmast_mastodon", "X.Y.Z.N"
+gem "newsmast_mastodon",
+    git: "https://github.com/patchwork-hub/newsmast_mastodon.git",
+    tag: "vX.Y.Z.N"
 ```
 
 `bundle install`, push the upgrade branch, deploy to staging, re-run the smoke
@@ -203,7 +208,7 @@ Don't panic — the path back is defined:
 
 1. Abandon the upgrade branch if the release is blocked.
 2. Restore the database from the pre-migration backup.
-3. Re-pin the host Gemfile to the last known-good gem version and
+3. Re-pin the host Gemfile to the last known-good release tag and
    `bundle install`.
 4. Re-point deploy config to the last known-good branch/tag.
 5. Record the reason and follow-up tasks in your report.
