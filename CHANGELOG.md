@@ -8,10 +8,30 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ## [Unreleased]
 
+## [4.7.7.0] - 2026-12-12
+
 Ported the hardening from TheNewsmastFoundation/newsmast-mastodon (4.6.5.1 and later).
+
+### Changed
+
+- Target Mastodon 4.7.7. Its critical LD-signature fix and other upstream fixes
+  require the 4.7.7 host; updating this gem alone does not apply them.
+- The upstream files tracked by the override drift manifest are unchanged
+  from 4.7.6.
+- The gem is no longer published to RubyGems. A release is now a signed `vX.Y.Z.N` tag on the `mastodon-X.Y.Z` branch, and hosts pin it with `git:` and `tag:` in their Gemfile. The tag-triggered workflow (`release.yml`, now `Verify release tag`) no longer builds and publishes the gem; it checks that the tag matches `NewsmastMastodon::VERSION`, that the tagged commit is on `mastodon-X.Y.Z`, that `CHANGELOG.md` has a dated entry for the version, and that the specs, RuboCop and the gem build pass. The release runbook, upgrade guide, runbook and governance policy are updated to match.
+- `host-integration` runs on every pull request and push against upstream Mastodon at the target version, and the override drift check has its own `override-drift` job.
+- `changelog-policy` and `dependency-review` also run on pushes to `main`.
+- Host-mode specs load the engine correctly, and the previously skipped serializer/validator specs run against real records.
+- Release workflow no longer waits for RubyGems propagation.
+- Bumped `ruby/setup-ruby` to v1.342.0 so CI can install Ruby 4.0.10, which Mastodon 4.7.6 requires.
+- Fixed RuboCop layout offenses (array bracket spacing, trailing whitespace and newlines) that failed `lint`.
+- `spec/spec_helper.rb` works with SimpleCov 1.x (bundled by Mastodon 4.7.6), which removed `SimpleCov.running`, so host-mode specs load again.
+- Replaced the Markdown issue templates with YAML issue forms and added `.github/labels.yml`.
 
 ### Added
 
+- Host integration coverage for rejecting signed ambiguous JSON-LD while
+  accepting a valid unambiguous signature.
 - Method-level upgrade drift check (dev tooling, not packaged). `bin/check-method-drift <upstream checkout>` finds every instance method (including `attr_*` accessors) that a module prepended in `config/initializers/prepend_concerns.rb` defines without calling `super`. Each such method replaces the upstream one, so an upstream fix inside it never runs. The check compares the exact source of the upstream method, taken only from the host class's own body, with the baseline in `config/method_baselines.yml` and fails on any change. It also fails when upstream removes a replaced method or starts defining a method the gem recorded as gem-only. The `override-drift` CI job runs it against the target upstream tag, and `spec/compatibility/method_baselines_spec.rb` fails when an override is added without a baseline. Baselines are recorded against Mastodon v4.7.7: 117 replacing methods, 54 of which shadow an upstream method (the runbook previously listed 4).
 
 ### Security
@@ -35,37 +55,10 @@ Ported the hardening from TheNewsmastFoundation/newsmast-mastodon (4.6.5.1 and l
 - Fixed the 11 `host-integration` failures on the 4.7.7 line. Apart from the ownership migration above, the causes were in the specs. The spec suite's start-up truncation removed Mastodon's seed data, so `Fabricate(:moderator_user)` got no role and the account suspension requests returned 403. Host mode now loads `db/seeds` again after the truncation. The materialized-view ownership and accounts URI deduplication migration specs now present the stock Mastodon migrations as pending; a host database built from `schema.rb` records them as run, which makes these migrations skip themselves as designed. The `SchemaLoadMigrations.migration_paths` spec now expects `db/post_migrate` next to `db/migrate`.
 - Fixed order-dependent account suspension spec failures (403 in some random orders). The spec's moderator was only approved when an earlier example had set `Setting.registrations_mode = "open"`: Mastodon caches settings in `Rails.cache`, which the database rollback doesn't reset. Host mode now clears `Rails.cache` after each example, like Mastodon's own specs, and the suspension spec approves the app owners itself.
 
-### Changed
-
-- The gem is no longer published to RubyGems. A release is now a signed `vX.Y.Z.N` tag on the `mastodon-X.Y.Z` branch, and hosts pin it with `git:` and `tag:` in their Gemfile. The tag-triggered workflow (`release.yml`, now `Verify release tag`) no longer builds and publishes the gem; it checks that the tag matches `NewsmastMastodon::VERSION`, that the tagged commit is on `mastodon-X.Y.Z`, that `CHANGELOG.md` has a dated entry for the version, and that the specs, RuboCop and the gem build pass. The release runbook, upgrade guide, runbook and governance policy are updated to match.
-- `host-integration` runs on every pull request and push against upstream Mastodon at the target version, and the override drift check has its own `override-drift` job.
-- `changelog-policy` and `dependency-review` also run on pushes to `main`.
-- Host-mode specs load the engine correctly, and the previously skipped serializer/validator specs run against real records.
-- Release workflow no longer waits for RubyGems propagation.
-- Bumped `ruby/setup-ruby` to v1.342.0 so CI can install Ruby 4.0.10, which Mastodon 4.7.6 requires.
-- Fixed RuboCop layout offenses (array bracket spacing, trailing whitespace and newlines) that failed `lint`.
-- `spec/spec_helper.rb` works with SimpleCov 1.x (bundled by Mastodon 4.7.6), which removed `SimpleCov.running`, so host-mode specs load again.
-- Replaced the Markdown issue templates with YAML issue forms and added `.github/labels.yml`.
-
-## [4.7.7.0] - Unreleased
-
-### Changed
-
-- Target Mastodon 4.7.7. Its critical LD-signature fix and other upstream fixes
-  require the 4.7.7 host; updating this gem alone does not apply them.
-- The upstream files tracked by the override drift manifest are unchanged
-  from 4.7.6.
-
-### Added
-
-- Host integration coverage for rejecting signed ambiguous JSON-LD while
-  accepting a valid unambiguous signature.
-
 ### Upgrade notes
 
 - Re-run `bin/rails newsmast_mastodon:install`, migrate as appropriate for the
   database, and rebuild frontend assets. Validate on an isolated host first.
-- This compatibility line is not yet released or verified for production.
 
 ## [4.7.6.0] - Unreleased
 
