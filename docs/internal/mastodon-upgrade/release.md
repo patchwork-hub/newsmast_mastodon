@@ -16,6 +16,9 @@ checks the tag and, once the checks pass, creates the GitHub Release for it on
 the [Releases page](https://github.com/patchwork-hub/newsmast_mastodon/releases).
 Nothing is published to RubyGems.
 
+The branch, version and tag rules that CI and the repository rulesets enforce
+are in [`docs/release-flow.md`](../../release-flow.md).
+
 ## 1. Prerequisites
 
 1. You have push access to the repository.
@@ -179,6 +182,13 @@ why, and point to the fixed release.
 1. Workflow did not trigger:
 - Ensure tag matches `v*` (for example `v4.7.7.0`).
 - Ensure tag exists on remote: `git ls-remote --tags origin`.
+
+4. "lightweight tag" or "cannot verify the signature":
+- Re-create it with `git tag -s` (annotated and signed) using a signing key
+  added to your GitHub account.
+
+5. "does not exist" / "A later patch level is already released":
+- Patch levels go up by one on each line. Release the next number in sequence.
 
 2. Version mismatch:
 - Confirm `lib/newsmast_mastodon/version.rb` has the intended version.
