@@ -82,15 +82,15 @@ upstream fixes with the gem loaded before approving the release.
 ## Strict host-mode failures
 
 CI run 48753472262 (`host-integration`, PR #29) reproduced the same 11
-failures. None came from v4.7.7 or Ruby 4.0, and none was a bug in the gem's
-migrations or controllers: the specs expected a database state that the host
-test database doesn't have. They also fail on a 4.7.6 host, and only went
+failures. None came from v4.7.7 or Ruby 4.0. Most were in the specs, which
+expected a database state that the host test database doesn't have. Fixing
+them exposed one bug in the gem's code (see the ownership row). They also fail on a 4.7.6 host, and only went
 unnoticed because no PR ran `host-integration` after these specs were added.
 
 | Failures | Cause | Fix |
 | --- | --- | --- |
 | `account_suspensions_spec.rb:12`, `:80` (403 instead of 200) | The gem's `rails_helper` truncates every table before the suite, which also removes what `db:prepare` seeded: user roles, the instance actor and the web app. Mastodon's `:moderator_user` fabricator looks up the "Moderator" role, found none and created a user without a role, so `AccountPolicy#suspend?`/`#unsuspend?` refused. Authentication worked: the 422 examples with the same credentials passed. | In host mode the suite loads `db/seeds` again right after the truncation. The controller is unchanged. |
-| `ensure_materialized_view_ownership_spec.rb:100`, `:114`, `:125` | The migration only acts while `20260728145403`/`20260804081821` are pending. A host database built from `schema.rb` records them as run, so the migration correctly did nothing. The specs only stubbed the migration directories, not `schema_migrations`. | The specs stub `schema_migrations` with the stock versions absent (or present, for the "already ran" example), like an instance being upgraded. |
+| `ensure_materialized_view_ownership_spec.rb:100`, `:114`, `:125` | The migration only acts while `20260728145403`/`20260804081821` are pending. A host database built from `schema.rb` records them as run, so the migration correctly did nothing. The specs only stubbed the migration directories, not `schema_migrations`. | The specs stub `schema_migrations` with the stock versions absent (or present, for the "already ran" example), like an instance being upgraded. Once the migration really ran, strong_migrations rejected its `ALTER MATERIALIZED VIEW ... OWNER TO`, so taking ownership had never worked in a Mastodon host; the statement is now wrapped in `safety_assured`. The "already regular tables" example now shadows all three views, so the names don't resolve to the host's own views. |
 | `move_duplicate_account_users_spec.rb:80`, `:93`, `:114`; `prepare_accounts_uri_deduplication_spec.rb:104`, `:118` | Same as above for `20260720104058` (`AddUniqueIndexOnAccountsUri`). | Same as above. |
 | `schema_load_migrations_spec.rb:217` | `SchemaLoadMigrations.migration_paths` has included `db/post_migrate` since the deduplication migrations were added (`be15cad`); the spec still expected `db/migrate` alone. | The spec expects both directories and every migration in them. |
 

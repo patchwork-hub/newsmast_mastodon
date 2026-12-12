@@ -148,7 +148,11 @@ RSpec.describe EnsureMaterializedViewOwnership, :no_database_cleaner do
         DROP MATERIALIZED VIEW global_follow_recommendations;
         DROP MATERIALIZED VIEW instances;
         CREATE TABLE account_summaries (account_id bigint);
+        CREATE TABLE global_follow_recommendations (account_id bigint);
+        CREATE TABLE instances (domain bigint);
         ALTER TABLE account_summaries OWNER TO #{owner_role};
+        ALTER TABLE global_follow_recommendations OWNER TO #{owner_role};
+        ALTER TABLE instances OWNER TO #{owner_role};
       SQL
 
       expect { migrate_as_migrator! }.not_to raise_error

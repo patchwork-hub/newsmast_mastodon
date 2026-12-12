@@ -28,7 +28,9 @@ module NewsmastMastodon
 
       foreign.each do |view|
         say_with_time "Changing owner of #{view[:name]} from #{view[:owner]} to #{current_role}" do
-          execute "ALTER MATERIALIZED VIEW #{view[:name]} OWNER TO CURRENT_USER"
+          # strong_migrations can't inspect `execute`; changing the owner only
+          # takes a brief lock and rewrites no data.
+          safely { execute "ALTER MATERIALIZED VIEW #{view[:name]} OWNER TO CURRENT_USER" }
         end
       end
     end
@@ -74,6 +76,10 @@ module NewsmastMastodon
 
     def current_role
       select_value("SELECT current_user")
+    end
+
+    def safely(&block)
+      respond_to?(:safety_assured, true) ? safety_assured(&block) : yield
     end
 
     def ownership_error_message(views)
