@@ -12,7 +12,9 @@ gem "newsmast_mastodon",
 ```
 
 Pushing a tag that matches `v*` runs the `Verify release tag` workflow. It
-checks the tag and publishes nothing.
+checks the tag and, once the checks pass, creates the GitHub Release for it on
+the [Releases page](https://github.com/patchwork-hub/newsmast_mastodon/releases).
+Nothing is published to RubyGems.
 
 ## 1. Prerequisites
 
@@ -128,7 +130,15 @@ gh run watch
 
 It fails when the tag doesn't match `lib/newsmast_mastodon/version.rb`, the
 tagged commit isn't on `mastodon-X.Y.Z`, `CHANGELOG.md` has no dated
-`## [X.Y.Z.N]` heading, or the specs, RuboCop or the gem build fail.
+`## [X.Y.Z.N]` heading, or the specs, RuboCop or the gem build fail. No GitHub
+Release is created for a tag that fails.
+
+When it passes, its `github-release` job creates the GitHub Release `vX.Y.Z.N`.
+The notes are the Gemfile pin for the tag followed by the version's CHANGELOG
+entry (`script/release/release_notes.rb`). The release is marked Latest only when
+`vX.Y.Z.N` is the highest release tag, so a patch on an older `mastodon-X.Y.Z`
+line doesn't take Latest from a newer line. Re-running the workflow updates the
+notes of an existing release instead of failing.
 
 ## 6. Post-Release Verification
 
@@ -139,7 +149,11 @@ git ls-remote --tags origin | grep "refs/tags/vX.Y.Z.N$"
 git verify-tag vX.Y.Z.N
 ```
 
-2. Confirm the `Verify release tag` run passed.
+2. Confirm the `Verify release tag` run passed and the release is listed.
+
+```bash
+gh release view vX.Y.Z.N
+```
 
 ## 7. Rollback And Incident Playbooks
 
@@ -157,7 +171,8 @@ git push origin :refs/tags/vX.Y.Z.N
 
 Don't move or reuse a tag that a host may already have pinned: Bundler records
 the tag's commit in `Gemfile.lock`. Release a fixed `X.Y.Z.(N+1)` instead and
-re-pin the host to it.
+re-pin the host to it. Edit the withdrawn version's GitHub Release notes to say
+why, and point to the fixed release.
 
 ## 8. Troubleshooting
 
@@ -183,4 +198,4 @@ Use this checklist for each release:
 4. Tests/lint/build pass.
 5. Release commit merged to `mastodon-X.Y.Z`.
 6. Signed tag `vX.Y.Z.N` created on that branch and pushed.
-7. `Verify release tag` workflow passed.
+7. `Verify release tag` workflow passed and the GitHub Release exists.

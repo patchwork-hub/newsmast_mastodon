@@ -166,8 +166,8 @@ git tag -s vX.Y.Z.N -m "Release vX.Y.Z.N"
 git push origin vX.Y.Z.N
 ```
 
-The `Verify release tag` workflow checks the tag; nothing is published to
-RubyGems. See [`release.md`](./release.md) for details.
+The `Verify release tag` workflow checks the tag and then creates its GitHub
+Release; nothing is published to RubyGems. See [`release.md`](./release.md) for details.
 
 ### Phase F — Pin and ship to staging (host)
 
