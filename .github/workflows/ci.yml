@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, "mastodon-*"]
   workflow_dispatch:
     inputs:
       host_mastodon_repo:
@@ -28,8 +28,9 @@ jobs:
   changelog-policy:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Runs on pull requests and on pushes to main (which compares the pushed
-    # range and honours the no-changelog label of the PR that was merged).
+    # Runs on pull requests and on pushes to main and the mastodon-* release
+    # branches. A push compares the pushed range and honours the no-changelog
+    # label of the PR that was merged.
     if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
     permissions:
       contents: read

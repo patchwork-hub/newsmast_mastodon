@@ -1,24 +1,31 @@
 # Gem Release Runbook
 
-This is the living team runbook for releasing `newsmast_mastodon` to RubyGems.
+This is the living team runbook for releasing `newsmast_mastodon`.
 
-Primary release mode in this repository:
-- Tag-triggered CI publish via GitHub Actions.
-- Trigger pattern: tags that match `v*`.
+The gem is **not published to RubyGems**. A release is a signed `vX.Y.Z.N` tag
+on the `mastodon-X.Y.Z` branch, and hosts pin that tag as a git source:
+
+```ruby
+gem "newsmast_mastodon",
+    git: "https://github.com/patchwork-hub/newsmast_mastodon.git",
+    tag: "vX.Y.Z.N"
+```
+
+Pushing a tag that matches `v*` runs the `Verify release tag` workflow. It
+checks the tag and publishes nothing.
 
 ## 1. Prerequisites
 
 1. You have push access to the repository.
-2. RubyGems trusted publishing is configured for this repository.
-3. Your local branch is up to date with `main`.
-4. Working tree is clean before starting the release.
-5. Commit and tag signing are configured for your Git identity.
+2. Your local `mastodon-X.Y.Z` branch is up to date with the remote.
+3. Working tree is clean before starting the release.
+4. Commit and tag signing are configured for your Git identity.
 
 Check:
 
 ```bash
-git checkout main
-git pull --ff-only origin main
+git checkout mastodon-X.Y.Z
+git pull --ff-only origin mastodon-X.Y.Z
 git status
 ```
 
@@ -40,7 +47,11 @@ Examples:
 1. `lib/newsmast_mastodon/version.rb`
 2. `CHANGELOG.md`
 
-Do not manually edit version in `newsmast_mastodon.gemspec`; it reads from `NewsmastMastodon::VERSION`.
+The gemspec reads the gem version from `NewsmastMastodon::VERSION`. For a new
+Mastodon target, also update its `mastodon_version_requirement` metadata and
+the README compatibility mapping, then run `spec/compatibility/version_sync_spec.rb`.
+Confirm the release tag exists on the remote before instructing a host to pin
+it.
 
 ## 4. Preflight Checks
 
@@ -61,22 +72,25 @@ bundle exec rake api:postman
 bundle exec rake api:smoke
 ```
 
-## 5. Release Procedure (Tag-Triggered CI)
+## 5. Release Procedure
 
-Replace `X.Y.Z.N` with the target gem version.
+Replace `X.Y.Z.N` with the target gem version. Release changes go through a PR
+into `mastodon-X.Y.Z` like any other change.
 
-1. Update version constant.
+1. Update the version constant if needed.
 
 ```bash
 # edit file and set VERSION = "X.Y.Z.N"
 $EDITOR lib/newsmast_mastodon/version.rb
 ```
 
-2. Update changelog.
+2. Date the changelog entry.
 
 Update `CHANGELOG.md` by:
 - Moving release-ready entries from `Unreleased` into `## [X.Y.Z.N] - YYYY-MM-DD`.
 - Creating a new empty `Unreleased` section at the top for future changes.
+
+The release workflow fails if this dated heading is missing.
 
 3. Re-run preflight checks.
 
@@ -86,90 +100,78 @@ bundle exec rubocop
 bundle exec rake build
 ```
 
-4. Commit release changes.
+4. Commit the release changes, open a PR into `mastodon-X.Y.Z` and merge it on
+green CI.
 
 ```bash
 git add lib/newsmast_mastodon/version.rb CHANGELOG.md
 git commit -S -m "chore(release): vX.Y.Z.N"
-git push origin main
 ```
 
-5. Create and push the release tag.
+5. Tag the merged commit on `mastodon-X.Y.Z` and push the tag.
 
 ```bash
+git checkout mastodon-X.Y.Z
+git pull --ff-only origin mastodon-X.Y.Z
 git tag -s vX.Y.Z.N -m "Release vX.Y.Z.N"
 git push origin vX.Y.Z.N
 ```
 
 If signing is not yet configured in your environment, set it up before release.
 
-6. Monitor GitHub Actions publish run.
+6. Check the `Verify release tag` run.
 
 ```bash
-gh run list --workflow "Publish to RubyGems" --limit 5
+gh run list --workflow "Verify release tag" --limit 5
 gh run watch
 ```
 
-Web UI fallback:
-- Open Actions and check workflow `Publish to RubyGems` for tag `vX.Y.Z.N`.
+It fails when the tag doesn't match `lib/newsmast_mastodon/version.rb`, the
+tagged commit isn't on `mastodon-X.Y.Z`, `CHANGELOG.md` has no dated
+`## [X.Y.Z.N]` heading, or the specs, RuboCop or the gem build fail.
 
 ## 6. Post-Release Verification
 
-1. Confirm gem version is visible on RubyGems.
-2. Verify install succeeds.
-
-```bash
-gem search newsmast_mastodon --remote
-gem install newsmast_mastodon --version X.Y.Z.N
-```
-
-3. Confirm source tag exists on remote.
+1. Confirm the tag exists on the remote and is signed.
 
 ```bash
 git ls-remote --tags origin | grep "refs/tags/vX.Y.Z.N$"
+git verify-tag vX.Y.Z.N
 ```
+
+2. Confirm the `Verify release tag` run passed.
 
 ## 7. Rollback And Incident Playbooks
 
-### A) Publish failed before gem was released
+### A) Verification failed
 
-1. Inspect workflow logs and fix the root cause.
-2. If tag is bad, delete and recreate tag after the fix.
+1. Inspect the workflow logs and fix the root cause on `mastodon-X.Y.Z`.
+2. If no host has pinned the tag yet, delete it and tag the fixed commit.
 
 ```bash
 git tag -d vX.Y.Z.N
 git push origin :refs/tags/vX.Y.Z.N
 ```
 
-Then repeat release tagging.
+### B) A released tag must be withdrawn
 
-### B) Gem published but must be withdrawn
-
-1. Yank the gem version from RubyGems.
-2. Remove the bad tag.
-3. Prepare a fixed version and release a new version.
-
-```bash
-gem yank newsmast_mastodon -v X.Y.Z.N
-git tag -d vX.Y.Z.N
-git push origin :refs/tags/vX.Y.Z.N
-```
-
-Note: yanked gems remain in index history; always publish a corrected follow-up version.
+Don't move or reuse a tag that a host may already have pinned: Bundler records
+the tag's commit in `Gemfile.lock`. Release a fixed `X.Y.Z.(N+1)` instead and
+re-pin the host to it.
 
 ## 8. Troubleshooting
 
 1. Workflow did not trigger:
-- Ensure tag matches `v*` (for example `v4.5.12.0`).
+- Ensure tag matches `v*` (for example `v4.7.7.0`).
 - Ensure tag exists on remote: `git ls-remote --tags origin`.
 
-2. RubyGems authentication error:
-- Verify trusted publishing is configured on RubyGems for this repository.
-- Confirm workflow has `permissions.id-token: write`.
-
-3. Version mismatch during build:
+2. Version mismatch:
 - Confirm `lib/newsmast_mastodon/version.rb` has the intended version.
 - Confirm tag and version match exactly (`vX.Y.Z.N` vs `X.Y.Z.N`).
+
+3. "is not on branch":
+- Tag the commit on `mastodon-X.Y.Z`, where `X.Y.Z` is the first three parts
+  of the version, after the release PR is merged.
 
 ## 9. Operator Checklist
 
@@ -177,10 +179,8 @@ Use this checklist for each release:
 
 1. Branch updated and clean working tree.
 2. Version bump in `lib/newsmast_mastodon/version.rb`.
-3. Changelog updated in `CHANGELOG.md`.
+3. Dated changelog entry in `CHANGELOG.md`.
 4. Tests/lint/build pass.
-5. Release commit merged to `main`.
-6. Tag `vX.Y.Z.N` created and pushed.
-7. Release commit and tag are signed.
-8. Publish workflow passed.
-9. RubyGems version verified.
+5. Release commit merged to `mastodon-X.Y.Z`.
+6. Signed tag `vX.Y.Z.N` created on that branch and pushed.
+7. `Verify release tag` workflow passed.
