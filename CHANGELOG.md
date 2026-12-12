@@ -8,14 +8,6 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ## [Unreleased]
 
-### Changed
-
-- CI (`ci.yml`) and the `Security` workflow also run on pushes to the `mastodon-*` release branches, not only `main`, so every commit merged into a release line is checked after it lands.
-
-### Fixed
-
-- When `bin/rails newsmast_mastodon:install` runs outside a Mastodon host, its setup steps no longer tell you to add `gem 'newsmast_mastodon', '4.5.11'`. They now show the Gemfile line for the running gem version, pinned to its release tag (`git:` with `tag: "vX.Y.Z.N"`), since the gem is not published to RubyGems.
-
 ## [4.7.7.0] - 2026-12-12
 
 Ported the hardening from TheNewsmastFoundation/newsmast-mastodon (4.6.5.1 and later).
@@ -35,12 +27,14 @@ Ported the hardening from TheNewsmastFoundation/newsmast-mastodon (4.6.5.1 and l
 - Fixed RuboCop layout offenses (array bracket spacing, trailing whitespace and newlines) that failed `lint`.
 - `spec/spec_helper.rb` works with SimpleCov 1.x (bundled by Mastodon 4.7.6), which removed `SimpleCov.running`, so host-mode specs load again.
 - Replaced the Markdown issue templates with YAML issue forms and added `.github/labels.yml`.
+- CI (`ci.yml`) and the `Security` workflow also run on pushes to the `mastodon-*` release branches, not only `main`, so every commit merged into a release line is checked after it lands.
 
 ### Added
 
 - Host integration coverage for rejecting signed ambiguous JSON-LD while
   accepting a valid unambiguous signature.
 - Method-level upgrade drift check (dev tooling, not packaged). `bin/check-method-drift <upstream checkout>` finds every instance method (including `attr_*` accessors) that a module prepended in `config/initializers/prepend_concerns.rb` defines without calling `super`. Each such method replaces the upstream one, so an upstream fix inside it never runs. The check compares the exact source of the upstream method, taken only from the host class's own body, with the baseline in `config/method_baselines.yml` and fails on any change. It also fails when upstream removes a replaced method or starts defining a method the gem recorded as gem-only. The `override-drift` CI job runs it against the target upstream tag, and `spec/compatibility/method_baselines_spec.rb` fails when an override is added without a baseline. Baselines are recorded against Mastodon v4.7.7: 117 replacing methods, 54 of which shadow an upstream method (the runbook previously listed 4).
+- `bin/rails newsmast_mastodon:relay_feed:backfill` fills the `feed:relay:<domain>` Redis feeds from statuses already in the database for each `CUSTOM_RELAY_DOMAINS` entry (or `DOMAINS=`). It is a dry run unless `DRY_RUN=false`. Ported from `mastodon-4.6.5.3`, where it was listed as "Relay feed generation" but never reached the later release lines.
 
 ### Security
 
@@ -62,6 +56,8 @@ Ported the hardening from TheNewsmastFoundation/newsmast-mastodon (4.6.5.1 and l
 - `20260728145402_ensure_materialized_view_ownership` no longer stops with `StrongMigrations::UnsafeMigration` when it takes ownership of the materialized views; the `ALTER MATERIALIZED VIEW ... OWNER TO` statements are now wrapped in `safety_assured`. Before, it only worked when the owners already matched.
 - Fixed the 11 `host-integration` failures on the 4.7.7 line. Apart from the ownership migration above, the causes were in the specs. The spec suite's start-up truncation removed Mastodon's seed data, so `Fabricate(:moderator_user)` got no role and the account suspension requests returned 403. Host mode now loads `db/seeds` again after the truncation. The materialized-view ownership and accounts URI deduplication migration specs now present the stock Mastodon migrations as pending; a host database built from `schema.rb` records them as run, which makes these migrations skip themselves as designed. The `SchemaLoadMigrations.migration_paths` spec now expects `db/post_migrate` next to `db/migrate`.
 - Fixed order-dependent account suspension spec failures (403 in some random orders). The spec's moderator was only approved when an earlier example had set `Setting.registrations_mode = "open"`: Mastodon caches settings in `Rails.cache`, which the database rollback doesn't reset. Host mode now clears `Rails.cache` after each example, like Mastodon's own specs, and the suspension spec approves the app owners itself.
+- When `bin/rails newsmast_mastodon:install` runs outside a Mastodon host, its setup steps no longer tell you to add `gem 'newsmast_mastodon', '4.5.11'`. They now show the Gemfile line for the running gem version, pinned to its release tag (`git:` with `tag: "vX.Y.Z.N"`), since the gem is not published to RubyGems.
+- Users created through the app sign-up API (`AppSignUpServiceExtension`) now get `current_sign_in_at` and `last_sign_in_at` set, because issuing the access token is a sign-in. Without them `FeedManager` treated the new user as inactive and didn't merge followed accounts' posts into their home feed. Ported from `mastodon-4.7.6`.
 
 ### Upgrade notes
 
