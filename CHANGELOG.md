@@ -8,7 +8,38 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ## [Unreleased]
 
+## [4.7.6.0] - 2026-12-12
+
+First gem release for Mastodon 4.7.6.
+
 Ported the hardening from TheNewsmastFoundation/newsmast-mastodon (4.6.5.1 and later).
+
+### Added
+
+- Compatibility coverage for Mastodon 4.7.6 runtime, auth, migration, Chewy,
+  frontend, and view behavior.
+- Account suspension API: `POST /api/v1/patchwork/accounts/:id/suspend` and `/unsuspend`, authenticated with the `client_id` and `client_secret` of an app whose owner is an active user; the action runs as that user, with Mastodon's admin permission checks and action log. `DELETE /api/v1/accounts/remove_badge` removes the `Status: Pending` profile field, which signup adds when `ACCOUNT_SIGNUP_PENDING_STATUS_FIELD_ENABLED=true`.
+- Opt-in iOS app icon badge: with `IOS_NOTIFICATION_BADGE_ENABLED=true`, push notifications carry the unread notification count as the badge. It is off when unset, and incoming cross-instance badges are dropped then too.
+- Swahili (`sw`) UI locale. The engine registers locales that upstream Mastodon doesn't ship after I18n is initialised (and again after eager loading in production), falling back to English for untranslated strings.
+- `bin/rails newsmast_mastodon:relay_feed:backfill` fills the `feed:relay:<domain>` Redis feeds from statuses already in the database for each `CUSTOM_RELAY_DOMAINS` entry (or `DOMAINS=`). It is a dry run unless `DRY_RUN=false`. Ported from `mastodon-4.6.5.3`, where it was listed as "Relay feed generation" but never reached the later release lines.
+
+### Changed
+
+- Bumped compatibility contract to Mastodon 4.7.6.
+- Updated the gem CI host-integration default to
+  `patchwork-mastodon-4.7.6`.
+- Re-based vendored frontend and view overrides onto Mastodon 4.7.6 upstream
+  files while preserving Newsmast fork behavior.
+- The gem is no longer published to RubyGems. A release is now a signed `vX.Y.Z.N` tag on the `mastodon-X.Y.Z` branch, and hosts pin it with `git:` and `tag:` in their Gemfile. The tag-triggered workflow (`release.yml`, now `Verify release tag`) no longer builds and publishes the gem; it checks that the tag matches `NewsmastMastodon::VERSION`, that the tagged commit is on `mastodon-X.Y.Z`, that `CHANGELOG.md` has a dated entry for the version, and that the specs, RuboCop and the gem build pass. The release runbook, upgrade guide, runbook and governance policy are updated to match.
+- `host-integration` runs on every pull request and push against upstream Mastodon at the target version, and the override drift check has its own `override-drift` job.
+- `changelog-policy` and `dependency-review` also run on pushes to `main`.
+- Host-mode specs load the engine correctly, and the previously skipped serializer/validator specs run against real records.
+- Release workflow no longer waits for RubyGems propagation.
+- Bumped `ruby/setup-ruby` to v1.342.0 so CI can install Ruby 4.0.10, which Mastodon 4.7.6 requires.
+- Fixed RuboCop layout offenses (array bracket spacing, trailing whitespace and newlines) that failed `lint`.
+- `spec/spec_helper.rb` works with SimpleCov 1.x (bundled by Mastodon 4.7.6), which removed `SimpleCov.running`, so host-mode specs load again.
+- Replaced the Markdown issue templates with YAML issue forms and added `.github/labels.yml`.
+- CI (`ci.yml`) and the `Security` workflow also run on pushes to the `mastodon-*` release branches, not only `main`, so every commit merged into a release line is checked after it lands.
 
 ### Security
 
@@ -27,35 +58,8 @@ Ported the hardening from TheNewsmastFoundation/newsmast-mastodon (4.6.5.1 and l
 - Alt-text eligibility in `NewsmastMastodon::Concerns::MediaAttachmentConcern` is nil-safe when the parent status has been deleted. Renamed `#local_or_reblogged_status?` to `#locally_authored?`.
 - `NewsmastMastodon::ReblogChannelsWorker` builds post URLs from the server's web domain (`WEB_DOMAIN`, falling back to `LOCAL_DOMAIN`) instead of the hardcoded `channel.org`.
 - Fixed test data leaking between examples on Postgres, and added `server_settings.key` to the Postgres CI bootstrap and the dummy schema.
-
-### Changed
-
-- The gem is no longer published to RubyGems. A release is now a signed `vX.Y.Z.N` tag on the `mastodon-X.Y.Z` branch, and hosts pin it with `git:` and `tag:` in their Gemfile. The tag-triggered workflow (`release.yml`, now `Verify release tag`) no longer builds and publishes the gem; it checks that the tag matches `NewsmastMastodon::VERSION`, that the tagged commit is on `mastodon-X.Y.Z`, that `CHANGELOG.md` has a dated entry for the version, and that the specs, RuboCop and the gem build pass. The release runbook, upgrade guide, runbook and governance policy are updated to match.
-- `host-integration` runs on every pull request and push against upstream Mastodon at the target version, and the override drift check has its own `override-drift` job.
-- `changelog-policy` and `dependency-review` also run on pushes to `main`.
-- Host-mode specs load the engine correctly, and the previously skipped serializer/validator specs run against real records.
-- Release workflow no longer waits for RubyGems propagation.
-- Bumped `ruby/setup-ruby` to v1.342.0 so CI can install Ruby 4.0.10, which Mastodon 4.7.6 requires.
-- Fixed RuboCop layout offenses (array bracket spacing, trailing whitespace and newlines) that failed `lint`.
-- `spec/spec_helper.rb` works with SimpleCov 1.x (bundled by Mastodon 4.7.6), which removed `SimpleCov.running`, so host-mode specs load again.
-- Replaced the Markdown issue templates with YAML issue forms and added `.github/labels.yml`.
-
-## [4.7.6.0] - Unreleased
-
-First gem release for Mastodon 4.7.6.
-
-### Added
-
-- Compatibility coverage for Mastodon 4.7.6 runtime, auth, migration, Chewy,
-  frontend, and view behavior.
-
-### Changed
-
-- Bumped compatibility contract to Mastodon 4.7.6.
-- Updated the gem CI host-integration default to
-  `patchwork-mastodon-4.7.6`.
-- Re-based vendored frontend and view overrides onto Mastodon 4.7.6 upstream
-  files while preserving Newsmast fork behavior.
+- When `bin/rails newsmast_mastodon:install` runs outside a Mastodon host, its setup steps no longer tell you to add `gem 'newsmast_mastodon', '4.5.11'`. They now show the Gemfile line for the running gem version, pinned to its release tag (`git:` with `tag: "vX.Y.Z.N"`), since the gem is not published to RubyGems.
+- Users created through the app sign-up API (`AppSignUpServiceExtension`) now get `current_sign_in_at` and `last_sign_in_at` set, because issuing the access token is a sign-in. Without them `FeedManager` treated the new user as inactive and didn't merge followed accounts' posts into their home feed.
 
 ### Upgrade notes
 
