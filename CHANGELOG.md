@@ -30,6 +30,7 @@ Ported the hardening from TheNewsmastFoundation/newsmast-mastodon (4.6.5.1 and l
 
 ### Changed
 
+- The gem is no longer published to RubyGems. A release is now a signed `vX.Y.Z.N` tag on the `mastodon-X.Y.Z` branch, and hosts pin it with `git:` and `tag:` in their Gemfile. The tag-triggered workflow (`release.yml`, now `Verify release tag`) no longer builds and publishes the gem; it checks that the tag matches `NewsmastMastodon::VERSION`, that the tagged commit is on `mastodon-X.Y.Z`, that `CHANGELOG.md` has a dated entry for the version, and that the specs, RuboCop and the gem build pass. The release runbook, upgrade guide, runbook and governance policy are updated to match.
 - `host-integration` runs on every pull request and push against upstream Mastodon at the target version, and the override drift check has its own `override-drift` job.
 - `changelog-policy` and `dependency-review` also run on pushes to `main`.
 - Host-mode specs load the engine correctly, and the previously skipped serializer/validator specs run against real records.
