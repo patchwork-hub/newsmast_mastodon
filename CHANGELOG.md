@@ -67,7 +67,7 @@ Ported the hardening from TheNewsmastFoundation/newsmast-mastodon (4.6.5.1 and l
 - Re-run `bin/rails newsmast_mastodon:install`, migrate as appropriate for the
   database, and rebuild frontend assets. Validate on an isolated host first.
 
-## [4.7.6.0] - Unreleased
+## [4.7.6.0] - 2026-12-12
 
 First gem release for Mastodon 4.7.6.
 
@@ -91,7 +91,7 @@ First gem release for Mastodon 4.7.6.
 - The gem now ships post-deployment migrations in `db/post_migrate`. Like Mastodon's own, they are skipped while `SKIP_POST_DEPLOYMENT_MIGRATIONS` is set.
 - Ruby 4.0.10 and Node 24.19 are the target Mastodon 4.7.6 runtimes.
 
-## [4.6.10.0] - Unreleased
+## [4.6.10.0] - 2026-12-12
 
 First gem release for Mastodon 4.6.10. Supersedes the `4.6.5.2`/`4.6.5.3`
 version strings that were set on the development branch but never tagged or
