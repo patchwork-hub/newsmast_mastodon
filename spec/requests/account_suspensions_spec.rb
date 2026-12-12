@@ -3,7 +3,10 @@
 require "rails_helper"
 
 RSpec.describe "Account suspensions", type: :request do
-  let(:moderator) { Fabricate(:moderator_user) }
+  # Mastodon's default `registrations_mode: 'none'` creates users unapproved,
+  # and an app owned by an unapproved user is refused before any permission
+  # check. Approve the owners explicitly, like the other request specs do.
+  let(:moderator) { Fabricate(:moderator_user).tap { |user| user.update_column(:approved, true) } }
   let(:application) { Fabricate(:application, owner: moderator) }
   let(:credentials) { { client_id: application.uid, client_secret: application.secret } }
   let(:target) { Fabricate(:user).account }
@@ -59,11 +62,13 @@ RSpec.describe "Account suspensions", type: :request do
 
     it "returns 403 when the app owner cannot suspend accounts" do
       require_host!
-      regular_app = Fabricate(:application, owner: Fabricate(:user))
+      regular_user = Fabricate(:user).tap { |user| user.update_column(:approved, true) }
+      regular_app = Fabricate(:application, owner: regular_user)
 
       post "/api/v1/patchwork/accounts/#{target.id}/suspend", params: { client_id: regular_app.uid, client_secret: regular_app.secret }
 
       expect(response).to have_http_status(:forbidden), response.body
+      expect(response.body).not_to include(I18n.t("api.client_credentials.errors.owner_not_permitted"))
       expect(target.reload).not_to be_suspended
     end
 
