@@ -18,6 +18,16 @@ Examples:
 - `4.6.3.0` is the first gem release for Mastodon `4.6.3`.
 - `4.6.5` is for Mastodon `4.6.5`.
 - `4.6.5.0` is the first gem release for Mastodon `4.6.5`.
+- `4.6.5.1` is a gem-only patch release, still for Mastodon `4.6.5`.
+- `4.6.10` is for Mastodon `4.6.10`.
+- `4.6.10.0` is the first gem release for Mastodon `4.6.10`.
+- `4.7.6` is for Mastodon `4.7.6`.
+- `4.7.6.0` is the first gem release for Mastodon `4.7.6`.
+- `4.7.7` is for Mastodon `4.7.7`.
+- `4.7.7.0` is the first gem release for Mastodon `4.7.7`.
+
+The `4.7.7.0` compatibility line is in development; verify publication before
+pinning it in a host.
 
 ## Prerequisites
 

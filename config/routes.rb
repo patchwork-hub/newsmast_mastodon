@@ -35,6 +35,8 @@ NewsmastMastodon::Engine.routes.draw do
 
       resources :user_locales, only: [ :create ]
 
+      post "civicrm_role_assign", to: "civicrm_role_assignments#create"
+
       resources :channels, only: [] do
         collection do
           get :starter_packs_channels
@@ -58,6 +60,14 @@ NewsmastMastodon::Engine.routes.draw do
 
         resources :account_deletion, only: [ :destroy ]
 
+        # --- account suspension (client_id/client_secret of an owned app) ---
+        resources :accounts, only: [], controller: "account_suspensions" do
+          member do
+            post :suspend
+            post :unsuspend
+          end
+        end
+
         # --- status reactions ---
         resources :statuses, only: [] do
           resources :reactions, only: [ :update, :destroy ],
@@ -79,6 +89,9 @@ NewsmastMastodon::Engine.routes.draw do
         get  "leicester_notification", to: "patchwork_settings#leicester_news_notification"
         post "leicester_notification", to: "patchwork_settings#update_leicester_news_notification"
         post "subscribe_leicester", to: "ghost_subscriptions#manage_subscription"
+
+        # Remove the "Status: Pending" profile field added at signup
+        delete "remove_badge", to: "badges#remove_badge"
 
         # Receive new article notifications
         get  "article_notifications", to: "patchwork_settings#article_notifications"
@@ -128,6 +141,9 @@ NewsmastMastodon::Engine.routes.draw do
 
       post "ghost_webhooks",     to: "webhooks#handle_ghost"
       post "wordpress_webhooks", to: "webhooks#handle_wordpress"
+
+      # Inbound cross-instance push notifications from a trusted partner instance
+      post "cross_instance_push", to: "cross_instance_push#create"
     end
   end
 end

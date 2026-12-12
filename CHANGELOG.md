@@ -8,7 +8,45 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ## [Unreleased]
 
+### Added
+
+- The `Verify release tag` workflow merges each newest release into `main` (new `sync-main` job), so `main` carries the latest released code. A patch on an older line doesn't go to `main`. The job uses GitHub's merge API with the new `MAIN_SYNC_TOKEN` secret, because `GITHUB_TOKEN` can't update workflow files. The `release-flow` check no longer applies the version rules to pull requests into `main`, which take an already-released version.
+- Release flow for developers in `docs/release-flow.md`: branch and version rules, everyday changes, forward-porting, patch releases and what to do when a rule was broken. `CONTRIBUTING.md` now points to it instead of branching from `main` and publishing to RubyGems.
+- A `release-flow` CI job (part of `ci-ok`) checks every pull request: it targets `main` or a `mastodon-X.Y.Z` branch, the source branch doesn't use the `mastodon-` prefix, `VERSION` belongs to the target line and only moves by one patch level (or starts a new line at `.0`) in a release pull request with a dated CHANGELOG entry and an empty Unreleased, and released CHANGELOG entries aren't edited (unless a maintainer adds the new `release-history-edit` label).
+- `Verify release tag` now also requires the tag to be an annotated tag with a signature GitHub verifies, and its patch level to follow the previous release on the line with no gaps.
+- Repository rulesets in `.github/rulesets/` (protected release branches with required `ci-ok` and signed commits, a maintainer review, no `mastodon-X.Y.Z.N` or `mastodon-v*` branches, immutable release tags) and `script/ci/apply_rulesets.sh` to apply them.
+- The `Verify release tag` workflow (`release.yml`) creates the GitHub Release for a tag once its checks pass, so releases appear on the repository's Releases page. The notes are the Gemfile pin for the tag followed by the version's CHANGELOG entry (`script/release/release_notes.rb`). Only the highest release tag is marked Latest, and re-running the workflow updates an existing release's notes. The new `github-release` job is the only one with `contents: write`.
+
+## [4.7.7.0] - 2026-12-12
+
 Ported the hardening from TheNewsmastFoundation/newsmast-mastodon (4.6.5.1 and later).
+
+### Changed
+
+- Target Mastodon 4.7.7. Its critical LD-signature fix and other upstream fixes
+  require the 4.7.7 host; updating this gem alone does not apply them.
+- The upstream files tracked by the override drift manifest are unchanged
+  from 4.7.6.
+- The gem is no longer published to RubyGems. A release is now a signed `vX.Y.Z.N` tag on the `mastodon-X.Y.Z` branch, and hosts pin it with `git:` and `tag:` in their Gemfile. The tag-triggered workflow (`release.yml`, now `Verify release tag`) no longer builds and publishes the gem; it checks that the tag matches `NewsmastMastodon::VERSION`, that the tagged commit is on `mastodon-X.Y.Z`, that `CHANGELOG.md` has a dated entry for the version, and that the specs, RuboCop and the gem build pass. The release runbook, upgrade guide, runbook and governance policy are updated to match.
+- `host-integration` runs on every pull request and push against upstream Mastodon at the target version, and the override drift check has its own `override-drift` job.
+- `changelog-policy` and `dependency-review` also run on pushes to `main`.
+- Host-mode specs load the engine correctly, and the previously skipped serializer/validator specs run against real records.
+- Release workflow no longer waits for RubyGems propagation.
+- Bumped `ruby/setup-ruby` to v1.342.0 so CI can install Ruby 4.0.10, which Mastodon 4.7.6 requires.
+- Fixed RuboCop layout offenses (array bracket spacing, trailing whitespace and newlines) that failed `lint`.
+- `spec/spec_helper.rb` works with SimpleCov 1.x (bundled by Mastodon 4.7.6), which removed `SimpleCov.running`, so host-mode specs load again.
+- Replaced the Markdown issue templates with YAML issue forms and added `.github/labels.yml`.
+- CI (`ci.yml`) and the `Security` workflow also run on pushes to the `mastodon-*` release branches, not only `main`, so every commit merged into a release line is checked after it lands.
+
+### Added
+
+- Host integration coverage for rejecting signed ambiguous JSON-LD while
+  accepting a valid unambiguous signature.
+- Method-level upgrade drift check (dev tooling, not packaged). `bin/check-method-drift <upstream checkout>` finds every instance method (including `attr_*` accessors) that a module prepended in `config/initializers/prepend_concerns.rb` defines without calling `super`. Each such method replaces the upstream one, so an upstream fix inside it never runs. The check compares the exact source of the upstream method, taken only from the host class's own body, with the baseline in `config/method_baselines.yml` and fails on any change. It also fails when upstream removes a replaced method or starts defining a method the gem recorded as gem-only. The `override-drift` CI job runs it against the target upstream tag, and `spec/compatibility/method_baselines_spec.rb` fails when an override is added without a baseline. Baselines are recorded against Mastodon v4.7.7: 117 replacing methods, 54 of which shadow an upstream method (the runbook previously listed 4).
+- Account suspension API: `POST /api/v1/patchwork/accounts/:id/suspend` and `/unsuspend`, authenticated with the `client_id` and `client_secret` of an app whose owner is an active user; the action runs as that user, with Mastodon's admin permission checks and action log. `DELETE /api/v1/accounts/remove_badge` removes the `Status: Pending` profile field, which signup adds when `ACCOUNT_SIGNUP_PENDING_STATUS_FIELD_ENABLED=true`.
+- Opt-in iOS app icon badge: with `IOS_NOTIFICATION_BADGE_ENABLED=true`, push notifications carry the unread notification count as the badge. It is off when unset, and incoming cross-instance badges are dropped then too.
+- Swahili (`sw`) UI locale. The engine registers locales that upstream Mastodon doesn't ship after I18n is initialised (and again after eager loading in production), falling back to English for untranslated strings.
+- `bin/rails newsmast_mastodon:relay_feed:backfill` fills the `feed:relay:<domain>` Redis feeds from statuses already in the database for each `CUSTOM_RELAY_DOMAINS` entry (or `DOMAINS=`). It takes only public statuses, as relays forward only those, so unlisted, followers-only and direct posts never reach a relay timeline. It is a dry run unless `DRY_RUN=false`. Ported from `mastodon-4.6.5.3`, where it was listed as "Relay feed generation" but never reached the later release lines.
 
 ### Security
 
@@ -17,6 +55,9 @@ Ported the hardening from TheNewsmastFoundation/newsmast-mastodon (4.6.5.1 and l
 
 ### Fixed
 
+- Mastodon's `UpdateAccountSummariesToVersion3` (`20260728145403`) and `ConvertMaterializedViewsToTables` (`20260804081821`) migrations no longer fail in a loop with `PG::InsufficientPrivilege: must be owner of index index_account_summaries_on_account_id`. This happened on databases where the `account_summaries` / `global_follow_recommendations` materialized views belong to a different PostgreSQL role than the one running the migrations, for example after a `pg_restore --no-owner` run as `postgres` whose ownership fix-up only covered tables. A new gem migration (`20260728145402_ensure_materialized_view_ownership`) runs just before them and also checks the `instances` materialized view. If the migration role is a superuser or a member of the owner role, it makes itself the owner of the views; indexes and grants carry over. Otherwise it stops with the exact `ALTER MATERIALIZED VIEW ... OWNER TO ...` statements a database superuser has to run once. It changes nothing when the owners already match or both stock migrations have run.
+- Mastodon's `AddUniqueIndexOnAccountsUri` post-deployment migration no longer fails in a loop on databases with duplicate `accounts.uri` values and extra tables that reference `accounts` (e.g. `mammoth_notification_tokens`). The failure alternated between a foreign key violation and "relation already exists". A new gem post-deployment migration (`20260720104057_prepare_accounts_uri_deduplication`) runs just before it. It drops a leftover INVALID `index_accounts_on_uri`, moves rows in blocking (`NO ACTION`/`RESTRICT`) foreign keys that the stock migration doesn't handle to the account it keeps, and makes the `mammoth_notification_tokens` foreign key `ON DELETE CASCADE` when that table exists. It changes nothing on instances without duplicates or those tables.
+- The same stock migration also failed when deleting a duplicate account cascaded to a local `users` row that is referenced without `ON DELETE CASCADE` (e.g. `mammoth_communities_users.user_id`, from Mammoth sign-ins on remote accounts). A second gem post-deployment migration (`20260720104056_move_duplicate_account_users`) moves such a user to the account the stock migration keeps, so the login, tokens and memberships survive. If the kept account already has a user, it moves the blocking rows to that user instead. It also drops a leftover INVALID `index_accounts_on_uri`, which matters for databases where `20260720104057` already ran. It does nothing when no table references `users` without cascading, which is the case in stock Mastodon.
 - Creating a database from the host's `db/schema.rb` (`db:setup`, `db:prepare`, `db:schema:load`, `db:reset`, `mastodon:setup`) now runs the gem's migrations. Existing databases affected by this can run `bin/rails newsmast_mastodon:repair_migrations`.
 - `bin/rails newsmast_mastodon:install` no longer fails on a fresh host: the installation guard now recognises the task when `bin/rails` hands it to Rake.
 - `LongPost::DraftedStatusSerializer` now removes `application_id` from `params` (the jsonb column returns string keys, so it was always included).
@@ -24,22 +65,97 @@ Ported the hardening from TheNewsmastFoundation/newsmast-mastodon (4.6.5.1 and l
 - Alt-text eligibility in `NewsmastMastodon::Concerns::MediaAttachmentConcern` is nil-safe when the parent status has been deleted. Renamed `#local_or_reblogged_status?` to `#locally_authored?`.
 - `NewsmastMastodon::ReblogChannelsWorker` builds post URLs from the server's web domain (`WEB_DOMAIN`, falling back to `LOCAL_DOMAIN`) instead of the hardcoded `channel.org`.
 - Fixed test data leaking between examples on Postgres, and added `server_settings.key` to the Postgres CI bootstrap and the dummy schema.
+- `20260728145402_ensure_materialized_view_ownership` no longer stops with `StrongMigrations::UnsafeMigration` when it takes ownership of the materialized views; the `ALTER MATERIALIZED VIEW ... OWNER TO` statements are now wrapped in `safety_assured`. Before, it only worked when the owners already matched.
+- Fixed the 11 `host-integration` failures on the 4.7.7 line. Apart from the ownership migration above, the causes were in the specs. The spec suite's start-up truncation removed Mastodon's seed data, so `Fabricate(:moderator_user)` got no role and the account suspension requests returned 403. Host mode now loads `db/seeds` again after the truncation. The materialized-view ownership and accounts URI deduplication migration specs now present the stock Mastodon migrations as pending; a host database built from `schema.rb` records them as run, which makes these migrations skip themselves as designed. The `SchemaLoadMigrations.migration_paths` spec now expects `db/post_migrate` next to `db/migrate`.
+- Fixed order-dependent account suspension spec failures (403 in some random orders). The spec's moderator was only approved when an earlier example had set `Setting.registrations_mode = "open"`: Mastodon caches settings in `Rails.cache`, which the database rollback doesn't reset. Host mode now clears `Rails.cache` after each example, like Mastodon's own specs, and the suspension spec approves the app owners itself.
+- When `bin/rails newsmast_mastodon:install` runs outside a Mastodon host, its setup steps no longer tell you to add `gem 'newsmast_mastodon', '4.5.11'`. They now show the Gemfile line for the running gem version, pinned to its release tag (`git:` with `tag: "vX.Y.Z.N"`), since the gem is not published to RubyGems.
+- Users created through the app sign-up API (`AppSignUpServiceExtension`) now get `current_sign_in_at` and `last_sign_in_at` set, because issuing the access token is a sign-in. Without them `FeedManager` treated the new user as inactive and didn't merge followed accounts' posts into their home feed. Ported from `mastodon-4.7.6`.
+
+### Upgrade notes
+
+- Re-run `bin/rails newsmast_mastodon:install`, migrate as appropriate for the
+  database, and rebuild frontend assets. Validate on an isolated host first.
+
+## [4.7.6.0] - 2026-12-12
+
+First gem release for Mastodon 4.7.6.
+
+### Added
+
+- Compatibility coverage for Mastodon 4.7.6 runtime, auth, migration, Chewy,
+  frontend, and view behavior.
 
 ### Changed
 
-- `host-integration` runs on every pull request and push against upstream Mastodon at the target version, and the override drift check has its own `override-drift` job.
-- `changelog-policy` and `dependency-review` also run on pushes to `main`.
-- Host-mode specs load the engine correctly, and the previously skipped serializer/validator specs run against real records.
-- Release workflow no longer waits for RubyGems propagation.
-- Replaced the Markdown issue templates with YAML issue forms and added `.github/labels.yml`.
-- Rewrote `RELEASE.md` as the v4.6.5.0 release notes, with gem-pin upgrade steps.
-- Replaced the placeholder `4.6.4.0` versioning example in `CONTRIBUTING.md` with `4.6.5.0`.
+- Bumped compatibility contract to Mastodon 4.7.6.
+- Updated the gem CI host-integration default to
+  `patchwork-mastodon-4.7.6`.
+- Re-based vendored frontend and view overrides onto Mastodon 4.7.6 upstream
+  files while preserving Newsmast fork behavior.
 
-### Removed
+### Upgrade notes
 
-- Removed the commented-out Sidekiq scheduler registration block from `lib/newsmast_mastodon/engine.rb`.
-- Removed the empty `NewsmastMastodon::ApplicationHelper`.
-- Removed `.gitignore.copilot-snippet`. Its `plan.md`/`progress.md` entries are now in `.gitignore`.
+- Re-run `bin/rails newsmast_mastodon:install` after upgrading.
+- Run `bin/rails db:migrate` and rebuild frontend assets.
+- The gem now ships post-deployment migrations in `db/post_migrate`. Like Mastodon's own, they are skipped while `SKIP_POST_DEPLOYMENT_MIGRATIONS` is set.
+- Ruby 4.0.10 and Node 24.19 are the target Mastodon 4.7.6 runtimes.
+
+## [4.6.10.0] - 2026-12-12
+
+First gem release for Mastodon 4.6.10. Supersedes the `4.6.5.2`/`4.6.5.3`
+version strings that were set on the development branch but never tagged or
+published; their changes are listed here.
+
+### Upgrade notes
+
+- No new gem migrations. Mastodon 4.6.6–4.6.10 ship no core migrations.
+- Re-run `bin/rails newsmast_mastodon:install` after upgrading (no vendored
+  file changed upstream, but the install step is required on a fresh
+  4.6.10 snapshot).
+- Host Ruby is now 4.0.9 (within the supported `>= 3.3.0, < 4.1.0` range).
+
+### Added
+
+- Cross-instance push notification system and unread notification count in push payloads.
+- Auto-follow of default accounts, configurable via environment and dashboard (`newsmast_mastodon:auto_follow` task).
+- CiviCRM role assignment API/worker (`CSID_ROLE_ASSIGNMENT_ENABLED`), including the Fellows role.
+- Email branding task for header/footer logos (`newsmast_mastodon:email_branding`).
+- Task to remove CSID badge fields from accounts.
+- Direct-message attachment translations for multiple languages.
+- `spec/compatibility/override_manifest_spec.rb`: fails CI when a file installed by `newsmast_mastodon:install` is missing from `config/override_baselines.yml`.
+
+### Changed
+
+- Bumped compatibility contract to Mastodon 4.6.10 (`VERSION = "4.6.10.0"`, `mastodon_version_requirement = "4.6.10"`).
+- `NewsmastMastodon::Concerns::DraftStatusService` no longer copies `PostStatusService#call`; draft support is now a set of `super`-calling hooks (`preprocess_attributes!`, `process_status!`, `postprocess_status!`, `bump_potential_friendship!`, `idempotency_duplicate`). Upstream's idempotency lock and duplicate handling now apply to drafts and normal posts.
+- Gem CI host-integration default ref is now `patchwork-mastodon-4.6.10`, on Ruby 4.0.9.
+- Chewy index overrides (`accounts_index.rb`, `statuses_index.rb`, `public_statuses_index.rb`) are now tracked by the override drift manifest.
+
+### Fixed
+
+- Double-submitting a post with the same `Idempotency-Key` no longer bypasses upstream's redis lock (the gem's `#call` copy predated it), so concurrent requests can no longer create duplicate posts. Picks up upstream fix #40439.
+- Repeating a draft request with the same `Idempotency-Key` now returns the existing draft instead of raising `ActiveRecord::RecordNotFound`.
+- Drafts silently dropped by Antispam no longer raise `NoMethodError` (`patchwork_drafted_status` typo).
+- `bin/rails newsmast_mastodon:install` now runs on a fresh host. The installation guard didn't recognise the task under `bin/rails` because Rails has already consumed `ARGV` by then, so it blocked the very task it asks you to run. It now also checks `Rake.application.top_level_tasks`.
+- Admin dashboard/reports: anonymous visitors are redirected to sign-in again instead of getting a 403 from upstream's new admin permission check (GHSA-62j4-hvj7-px3f). Authentication now runs via `prepend_before_action`.
+- Long-post character limit handling and auto-update of the max characters in the web UI.
+- Signup reason handling in account creation; reblogs scope method name in account statuses filter.
+- Favourite/mention handling in `CustomNotificationService`; token management in `FirebaseNotificationService`.
+
+### Security (upstream, verified compatible)
+
+- GHSA-288h-6j8h-6x5j (ActivityPub identifier verification), GHSA-vx32-x96w-qq65 (2FA password bypass for LDAP/PAM/SSO), GHSA-vgm8-frgh-rh2v (JSON-LD DoS), GHSA-62j4-hvj7-px3f (disabled staff admin API access): no gem override shadows the fixed code. See `docs/internal/mastodon-upgrade/reports/report-4.6.10.md`.
+- `POST /api/v1/accounts` is now blocked when `SSO_ACCOUNT_SIGN_UP` is set (upstream #40681); the gem's `AccountsCreation#create` override sits behind upstream's `check_enabled_registrations` and inherits this.
+
+## [4.6.5.1] - 2026-08-21
+
+### Changed
+
+- Renamed `NewsmastMastodon::Concerns::MediaAttachmentConcern#local_or_reblogged_status?` to `#locally_authored?` to match its actual behaviour.
+
+### Fixed
+
+- Simplified the alt-text eligibility check in `NewsmastMastodon::Concerns::MediaAttachmentConcern`: removed the redundant `status.reply?` and `status.reblog? && status.account.domain.nil?` branches (both unreachable or already covered by `status.local?`) and made the status lookup nil-safe so alt-text generation no longer raises when the parent status has been deleted.
 
 ## [4.6.5.0] - 2026-08-10
 

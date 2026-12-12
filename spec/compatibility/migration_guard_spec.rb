@@ -22,7 +22,7 @@ RSpec.describe "Migration idempotency guards" do
     "add_index"     => %w[if_not_exists index_exists?]
   }.freeze
 
-  migration_files = Dir.glob(File.join(MIGRATION_DIR, "*.rb")).sort
+  migration_files = Dir.glob(File.join(MIGRATION_DIR, "{,../post_migrate/}*.rb")).sort
 
   it "finds migration files to check" do
     expect(migration_files).not_to be_empty

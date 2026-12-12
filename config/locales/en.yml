@@ -8,7 +8,8 @@ en:
       ended_you: Your poll has ended
       ended_voted: A poll you voted in has ended
     mention:
-      direct_message: "%{name} sends you a message"
+      direct_message: "%{name} sent you a message"
+      direct_message_attachment: "%{name} sent you an attachment"
       conversation_request: You have a new conversation request.
   custom_passwords_mailer:
     reset_password_confirmation:
@@ -71,12 +72,26 @@ en:
         username_taken: Username has already been taken
       messages:
         password_updated: The password has been updated
+        pending_badge_removed: 'The "Status: Pending" badge has been removed'
+        pending_badge_not_found: 'This user does not have the "Status: Pending" badge'
     domain:
       messages:
         dns_verified: DNS is correctly configured
     conversation:
       messages:
         marked_read: Marked %{updated_count} conversation(s) as read
+    client_credentials:
+      errors:
+        missing: Client ID and client secret are required
+        invalid: Invalid client ID or client secret
+        owner_not_permitted: This application must be owned by an active user to perform this action
+    account_suspension:
+      messages:
+        suspended: Account suspended
+        unsuspended: Account unsuspended
+      errors:
+        already_suspended: Account is already suspended
+        not_suspended: Account is not suspended
   patchwork_status_reactions:
     errors:
       unrecognized_reaction: Reaction not recognized

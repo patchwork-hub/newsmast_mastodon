@@ -10,9 +10,9 @@ module NewsmastMastodon::Concerns::AccountsCreation
     membership_result = NewsmastMastodon::CivicrmMembershipCheckService.new(account_params[:email]).call
     return render_membership_error(membership_result.error_message) unless membership_result.valid?
 
-    params_with_reason = account_params.merge(reason: "Signing up via #{ ENV.fetch('LOCAL_DOMAIN', nil) } App")
-    fields_attributes = membership_fields_attributes(membership_result.user_groups)
-    params_with_reason[:fields_attributes] = fields_attributes if fields_attributes.present?
+    params_with_reason = account_params
+    params_with_reason[:reason] = signup_reason(params_with_reason[:reason])
+    params_with_reason = add_pending_status_field(params_with_reason)
     token    = AppSignUpService.new.call(doorkeeper_token.application, request.remote_ip, params_with_reason)
     response = Doorkeeper::OAuth::TokenResponse.new(token)
 
@@ -29,6 +29,17 @@ module NewsmastMastodon::Concerns::AccountsCreation
   end
 
   private
+
+  def signup_reason(reason)
+    reason.presence || "Signing up via #{ ENV.fetch('LOCAL_DOMAIN', nil) } App"
+  end
+
+  def add_pending_status_field(params)
+    enabled = ActiveModel::Type::Boolean.new.cast(ENV.fetch("ACCOUNT_SIGNUP_PENDING_STATUS_FIELD_ENABLED", "false"))
+    return params unless enabled
+
+    params.merge(fields_attributes: [ NewsmastMastodon::RemovePendingBadgeService.badge_attributes ])
+  end
 
   def enqueue_role_assignment(token)
     enabled = ActiveModel::Type::Boolean.new.cast(ENV.fetch("CSID_ROLE_ASSIGNMENT_ENABLED", "false"))
@@ -56,18 +67,6 @@ module NewsmastMastodon::Concerns::AccountsCreation
     user.otp_secret = SecureRandom.random_number(10_000).to_s.rjust(4, "0")
     user.save!
     CustomPasswordsMailer.with(user: user).reset_password_confirmation.deliver_later
-  end
-
-  def membership_fields_attributes(user_groups)
-    filtered_groups = Array(user_groups)
-      .map { |group| group.to_s.strip }
-      .reject(&:blank?)
-      .reject { |group| group.casecmp?("Newsletter sign-up") }
-      .first(4)
-
-    filtered_groups.each_with_index.to_h do |group, index|
-      [ index.to_s, { name: "CSID Badge", value: group } ]
-    end
   end
 
   def create_community_admin

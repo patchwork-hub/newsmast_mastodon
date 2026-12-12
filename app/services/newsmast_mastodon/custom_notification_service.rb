@@ -7,7 +7,9 @@ module NewsmastMastodon
 
     def call(recipient, notification)
       notification_tokens = NewsmastMastodon::NotificationToken.where(account_id: recipient.id)
-      return nil if notification_tokens.empty? || notification_tokens.any? { |token| token.mute }
+      local_push_enabled = notification_tokens.present? && !notification_tokens.any? { |token| token.mute }
+      cross_instance_push_enabled = ENV["CROSS_INSTANCE_PUSH_TARGET_URL"].present? && ENV["CROSS_INSTANCE_PUSH_SECRET"].present?
+      return nil unless local_push_enabled || cross_instance_push_enabled
 
       body = ""
       destination_id = 0
@@ -33,25 +35,24 @@ module NewsmastMastodon
         destination_id = status.id
         reblogged_id = status.reblog_of_id
       when :favourite
-        body = I18n.t("notification_mailer.favourite.subject", name: from_account_username)
         favourite = Favourite.find(notification.activity_id)
-        destination_id = Status.find(favourite.status_id).id
+        status = Status.find(favourite.status_id)
+        return nil if visibility_key_for(status) == "direct"
+
+        body = I18n.t("notification_mailer.favourite.subject", name: from_account_username)
+        destination_id = status.id
       when :mention
         mention = Mention.find(notification.activity_id)
         status = Status.find(mention.status_id)
         notification_request = NotificationRequest.find_by(account_id: notification.account_id)
-        visibility_key = if status.visibility.is_a?(Integer)
-                           Status.visibilities.key(status.visibility)&.to_s
-        else
-                           status.visibility.to_s
-        end
+        visibility_key = visibility_key_for(status)
 
         body = if notification_request.present? && visibility_key == "direct"
                  I18n.t("notification.mention.conversation_request", name: from_account_username)
         elsif notification_request.present? && visibility_key == "public"
                  I18n.t("notification_mailer.mention.subject", name: from_account_username)
         elsif notification_request.blank? && visibility_key == "direct"
-                 I18n.t("notification.mention.direct_message", name: from_account_username)
+                 direct_message_body(status, from_account_username)
         else
                  I18n.t("notification_mailer.mention.subject", name: from_account_username)
         end
@@ -95,17 +96,63 @@ module NewsmastMastodon
       }
       data.merge!(conversation_request: "true") if notification_request.present?
 
+      # iOS app icon badge. Sent in `data` so it also travels through the
+      # cross-instance push; FirebaseNotificationService maps it to apns.payload.aps.badge.
+      # Controlled by IOS_NOTIFICATION_BADGE_ENABLED (disabled when unset).
+      if NewsmastMastodon::UnreadNotificationCountService.enabled?
+        badge = NewsmastMastodon::UnreadNotificationCountService.call(recipient)
+        data.merge!(badge: badge.to_s) unless badge.nil?
+      end
+
       # ios & android
       ios_android_devices = notification_tokens.where.not(platform_type: "huawei").pluck(:notification_token)
 
       app_title = ENV["NOTIFICATION_SENDER_NAME"] || "Development Patchwork"
 
-      ios_android_devices.each do |device|
-        NewsmastMastodon::FirebaseNotificationService.send_notification(device, app_title, body, data)
+      if cross_instance_push_enabled
+        Rails.logger.info "<<<< Cross-instance push enabled >>>>"
+        NewsmastMastodon::CrossInstancePushDeliveryWorker.perform_async(
+          recipient.username,
+          app_title,
+          body,
+          data.stringify_keys.transform_values(&:to_s)
+        )
+      end
+
+      if local_push_enabled
+        ios_android_devices.each do |device|
+          NewsmastMastodon::FirebaseNotificationService.send_notification(device, app_title, body, data)
+        end
       end
     end
 
     private
+
+    DIRECT_MESSAGE_BODY_LIMIT = 200
+
+    def visibility_key_for(status)
+      return Status.visibilities.key(status.visibility)&.to_s if status.visibility.is_a?(Integer)
+
+      status.visibility.to_s
+    end
+
+    def direct_message_body(status, from_account_username)
+      text = message_text(status)
+
+      return text if text.present?
+      return I18n.t("notification.mention.direct_message_attachment", name: from_account_username) if status.media_attachments.any?
+
+      I18n.t("notification.mention.direct_message", name: from_account_username)
+    end
+
+    # Mentions are stripped so the body reads as the message the sender typed.
+    def message_text(status)
+      raw = status.spoiler_text.presence || status.text.to_s
+      plain = ActionController::Base.helpers.strip_tags(raw).to_s
+      plain = CGI.unescapeHTML(plain).gsub(/@[\w.-]+(@[\w.-]+)?/, "").squish
+
+      plain.truncate(DIRECT_MESSAGE_BODY_LIMIT)
+    end
 
     def skip_local_only_notify?(notification)
       return false unless Status.column_names.include?("local_only")

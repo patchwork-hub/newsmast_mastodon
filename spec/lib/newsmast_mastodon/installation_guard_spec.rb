@@ -31,13 +31,12 @@ RSpec.describe NewsmastMastodon::InstallationGuard do
     ARGV.replace(original_argv)
   end
 
-  it "skips the guard when bin/rails runs the install task through Rake" do
-    require "rake"
+  it "skips the guard for `bin/rails newsmast_mastodon:install` (ARGV already consumed by Rake)" do
     original_program_name = $PROGRAM_NAME
     original_argv = ARGV.dup
     $PROGRAM_NAME = "bin/rails"
     ARGV.replace([])
-    allow(Rake.application).to receive(:top_level_tasks).and_return([ "newsmast_mastodon:install" ])
+    allow(described_class).to receive(:rake_top_level_tasks).and_return([ "newsmast_mastodon:install" ])
 
     expect do
       described_class.ensure_installed!(rails_root: @rails_root)
@@ -47,13 +46,12 @@ RSpec.describe NewsmastMastodon::InstallationGuard do
     ARGV.replace(original_argv)
   end
 
-  it "still raises when bin/rails runs a different task" do
-    require "rake"
+  it "still raises for other `bin/rails` tasks on an uninstalled host" do
     original_program_name = $PROGRAM_NAME
     original_argv = ARGV.dup
     $PROGRAM_NAME = "bin/rails"
     ARGV.replace([])
-    allow(Rake.application).to receive(:top_level_tasks).and_return([ "db:prepare" ])
+    allow(described_class).to receive(:rake_top_level_tasks).and_return([ "db:migrate" ])
 
     expect do
       described_class.ensure_installed!(rails_root: @rails_root)

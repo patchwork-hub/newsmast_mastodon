@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, "mastodon-*"]
   workflow_dispatch:
     inputs:
       host_mastodon_repo:
@@ -28,8 +28,9 @@ jobs:
   changelog-policy:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Runs on pull requests and on pushes to main (which compares the pushed
-    # range and honours the no-changelog label of the PR that was merged).
+    # Runs on pull requests and on pushes to main and the mastodon-* release
+    # branches. A push compares the pushed range and honours the no-changelog
+    # label of the PR that was merged.
     if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
     permissions:
       contents: read
@@ -89,6 +90,32 @@ jobs:
             exit 1
           fi
           echo "✅ Changelog policy passed"
+
+  release-flow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Pull requests only: checks the target branch, version bumps, release
+    # CHANGELOG entries and released history against docs/release-flow.md.
+    if: ${{ github.event_name == 'pull_request' }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the release flow
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
+        run: |
+          git fetch --force --tags origin
+          ruby script/ci/check_release_flow.rb "$BASE_REF" "$HEAD_REF" "$BASE_SHA" "$HEAD_SHA"
 
   lint:
     runs-on: ubuntu-latest
@@ -308,8 +335,21 @@ jobs:
           sparse-checkout: app
           persist-credentials: false
 
+      # bin/check-method-drift parses Ruby with Prism, a default gem from Ruby 3.3.
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+        with:
+          ruby-version: "3.4"
+          bundler-cache: false
+
       - name: Check vendored override drift
         run: ruby gem/bin/check-override-drift upstream
+
+      # Prepended methods that never call `super` replace the upstream method,
+      # so an upstream fix inside one never runs. Fails when upstream changed
+      # any of them since the recorded baseline (config/method_baselines.yml).
+      - name: Check replaced-method drift
+        run: ruby gem/bin/check-method-drift upstream
 
   # Installs this checkout of the gem into upstream Mastodon at the version the
   # gem targets (the host's Gemfile entry is rewritten to a local path), runs
@@ -440,6 +480,7 @@ jobs:
     timeout-minutes: 10
     needs:
       - changelog-policy
+      - release-flow
       - lint
       - api-contract
       - test

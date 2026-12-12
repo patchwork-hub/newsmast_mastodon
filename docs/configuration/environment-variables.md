@@ -22,6 +22,12 @@ This page lists runtime environment variables supported by newsmast_mastodon.
 | CIVICRM_AUTH_TOKEN | Yes (if enabled) | CiviCRM API authentication token. Include Bearer prefix or it will be added automatically. |
 | CSID_MEMBERSHIP_ALLOWLIST_EMAILS | No | Comma-separated email addresses that bypass the CiviCRM membership check. |
 
+## Account signup
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| ACCOUNT_SIGNUP_PENDING_STATUS_FIELD_ENABLED | No | Add the account profile metadata field `Status: Pending` for newly created accounts (`true`/`false`; default: false). |
+
 ## Firebase notifications
 
 | Variable | Required | Description |
@@ -83,6 +89,7 @@ This page lists runtime environment variables supported by newsmast_mastodon.
 | --- | --- | --- |
 | NOTIFICATION_SENDER_NAME | No | Sender name for push notifications (default: Development Patchwork). |
 | SKIP_SIGNUP_PUSH_NOTI | No | Skip sending push notifications on signup (set to true to skip). |
+| IOS_NOTIFICATION_BADGE_ENABLED | No | Set to `true` to show the unread notification count as the iOS app icon badge in push notifications. Disabled when unset or any other value; incoming cross-instance badges are also dropped. |
 | ARTICLE_NOTIFICATION_SENDER_NAME | No | Sender name for article-related notifications (default: Development Patchwork). |
 | DEFAULT_EMAIL_NOTIFICATIONS_ENABLED | No | Default email notification state for newly created users (`true`/`false`). |
 
@@ -104,8 +111,8 @@ The automatic alt text feature currently supports [alttext.ai](https://alttext.a
 | --- | --- | --- |
 | LOCAL_DOMAIN | No | Local domain for the Mastodon instance (for example: example.social). Used for deep links and channel detection. |
 | MAIN_CHANNEL | No | Enable main channel mode (affects login behavior). |
-| AUTO_FOLLOW_ENABLED | No | Enable/disable auto-follow behavior for newly registered users (`true`/`false`). |
-| AUTO_FOLLOW_ACCOUNTS | No | Comma-separated list of accounts to auto-follow on user registration. |
+| AUTO_FOLLOW_ENABLED | No | Enable/disable env-configured auto-follow for newly registered users (`true`/`false`). Used when no dashboard auto-follow list is configured for this instance. |
+| AUTO_FOLLOW_ACCOUNTS | No | Comma-separated list of accounts to auto-follow on registration when no dashboard list is configured. An enabled dashboard list takes precedence; a disabled list turns auto-follow off. |
 | WELCOME_EMAIL_DISABLED | No | Disable welcome email for newly registered users (`true` disables sending). |
 
 ## Custom relay and instances timeline

@@ -1,0 +1,98 @@
+---
+sw:
+  locale:
+    name: Swahili
+    native_name: Kiswahili
+  notification:
+    poll:
+      ended_you: Kura yako ya maoni imekwisha
+      ended_voted: Kura ya maoni uliyoshiriki imekwisha
+    mention:
+      direct_message: "%{name} amekutumia ujumbe"
+      direct_message_attachment: "%{name} amekutumia kiambatisho"
+      conversation_request: Una ombi jipya la mazungumzo.
+  custom_passwords_mailer:
+    reset_password_confirmation:
+      greeting: Mpendwa %{name},
+      instruction: 'Msimbo wako wa OTP wa kuthibitisha akaunti ni kama ifuatavyo:'
+      note: Ikiwa hukuomba hili, tafadhali puuza barua pepe hii
+  login_service:
+    errors:
+      invalid_credentials: Taarifa za kuingia si sahihi. Tafadhali jaribu tena
+      unauthorized_access: Huna ruhusa ya kuingia
+      channel_not_created: Taarifa za kuingia si sahihi. Tafadhali hakikisha umeunda
+        chaneli
+      account_deleted: Akaunti yako tayari imefutwa
+      invalid_role_access: "%{role} hairuhusiwi kuingia"
+      deactivated_channel: Chaneli yako imezimwa. Tafadhali wasiliana na msaada
+      two_factor_enabled: Uthibitishaji wa hatua mbili umewezeshwa. Tafadhali ingia
+        kupitia kiolesura cha wavuti
+  bristolcable_login_service:
+    errors:
+      invalid_credentials: Tafadhali jaribu tena. Taarifa za kuingia kutoka beebee.io si sahihi
+      registration_required: 'Tafadhali sajili akaunti hapa. data: %{data}'
+      connection_error: 'Hitilafu ya kuunganisha na huduma ya uanachama: %{error}'
+  api:
+    errors:
+      unauthorized: Huna idhini ya kufanya kitendo hiki
+      forbidden: Ufikiaji umekataliwa!
+      not_found: Rasilimali haikupatikana
+      unprocessable_entity: Ombi halikuweza kuchakatwa
+      internal_server_error: Hitilafu ya ndani ya seva imetokea
+      validation_failed: Uthibitishaji umeshindwa!
+      invalid_request: Ombi si sahihi!
+      rate_limit_exceeded: Kikomo cha maombi kimepitwa. Tafadhali jaribu tena baadaye
+      unknown_relay_domains: "Vikoa vya relay visivyojulikana: %{domains}"
+    messages:
+      success: Kitendo kimekamilika kwa mafanikio
+      created: Rasilimali imeundwa kwa mafanikio
+      updated: Rasilimali imesasishwa kwa mafanikio
+      deleted: Rasilimali imefutwa kwa mafanikio
+    notification:
+      messages:
+        token_already_exists: Tokeni ya arifa tayari ipo
+        token_saved: Tokeni ya arifa imehifadhiwa
+        token_deleted: Tokeni ya arifa imefutwa kwa mafanikio
+        token_not_found: Hakuna tokeni za arifa zilizopatikana
+        mute_updated: Hali ya kunyamazisha imesasishwa kwa mafanikio
+    account:
+      errors:
+        email_not_found: Barua pepe haikupatikana!
+        email_invalid: Muundo wa barua pepe si sahihi
+        email_taken: Barua pepe tayari imetumika
+        membership_not_eligible: Usajili uko wazi kwa wanachama wa Core, Timu ya CSIDNet,
+          na wanachama Wafadhili pekee
+        email_update_fail: Kusasisha barua pepe hakukufanikiwa
+        password_unmatch: Nenosiri halilingani
+        password_update_fail: Kusasisha nenosiri hakukufanikiwa
+        otp_invalid: OTP si sahihi!
+        register_not_allow: Huruhusiwi kujisajili!
+        missing_field: Sehemu zinazohitajika hazipo
+        password_incorrect: Nenosiri la sasa si sahihi
+        username_taken: Jina la mtumiaji tayari limetumika
+      messages:
+        password_updated: Nenosiri limesasishwa
+        pending_badge_removed: 'Beji ya "Hali: Inasubiri" imeondolewa'
+        pending_badge_not_found: 'Mtumiaji huyu hana beji ya "Hali: Inasubiri"'
+    domain:
+      messages:
+        dns_verified: DNS imesanidiwa ipasavyo
+    conversation:
+      messages:
+        marked_read: Mazungumzo %{updated_count} yamewekwa kuwa yamesomwa
+    client_credentials:
+      errors:
+        missing: Kitambulisho cha mteja na siri ya mteja vinahitajika
+        invalid: Kitambulisho cha mteja au siri ya mteja si sahihi
+        owner_not_permitted: Programu hii lazima imilikiwe na mtumiaji anayefanya kazi ili kufanya kitendo hiki
+    account_suspension:
+      messages:
+        suspended: Akaunti imesimamishwa
+        unsuspended: Usimamishaji wa akaunti umeondolewa
+      errors:
+        already_suspended: Akaunti tayari imesimamishwa
+        not_suspended: Akaunti haijasimamishwa
+  patchwork_status_reactions:
+    errors:
+      unrecognized_reaction: Mwitikio haujatambuliwa
+      emoji_limit_exceeded: Kikomo cha emoji kimepitwa

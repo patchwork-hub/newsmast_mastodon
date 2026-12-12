@@ -89,6 +89,7 @@ def bootstrap_standalone_test_database!
   ActiveRecord::Schema.verbose = false
   ActiveRecord::Schema.define do
     create_table :server_settings, force: true do |t|
+      t.string :key
       t.string :name
       t.string :optional_value
       t.boolean :value
@@ -182,13 +183,32 @@ RSpec.configure do |config|
 
   config.before(:suite) do
     DatabaseCleaner.strategy = standalone_sqlite_test_mode? ? :truncation : :transaction
-    DatabaseCleaner.clean_with(:truncation) if ActiveRecord::Base.connected?
+    if ActiveRecord::Base.connected?
+      DatabaseCleaner.clean_with(:truncation)
+      # The truncation also removes what Mastodon's db/seeds put in the host
+      # database (user roles, the instance actor, the web app). Mastodon's
+      # specs and fabricators expect it: :moderator_user looks up the
+      # "Moderator" role and gets no role at all without it. Each example runs
+      # in a transaction, so seeding once here is enough.
+      Rails.application.load_seed if HOST_ENVIRONMENT_LOADED
+    end
   rescue ActiveRecord::NoDatabaseError, ActiveRecord::ConnectionNotEstablished
     # DB may not exist yet; pending specs can still load.
   end
 
+  # Mastodon caches settings (and more) in Rails.cache, a memory store in the
+  # test environment. The database rollback doesn't reach it, so a setting
+  # changed in one example (e.g. Setting.registrations_mode = "open") would
+  # leak into every later one. Clear it after each example, like Mastodon's
+  # own rails_helper.
+  config.after do
+    Rails.cache.clear if HOST_ENVIRONMENT_LOADED
+  end
+
+  # Examples tagged `no_database_cleaner: true` manage their own data, e.g.
+  # migrations that need statements which can't run inside a transaction.
   config.around do |example|
-    if database_available?
+    if !example.metadata[:no_database_cleaner] && database_available?
       DatabaseCleaner.cleaning { example.run }
     else
       example.run

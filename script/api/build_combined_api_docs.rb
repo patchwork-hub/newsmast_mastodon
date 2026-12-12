@@ -46,6 +46,10 @@ def request_body_for(path)
     { allowed: true }
   when "/api/v1/delete_account"
     { password: "password" }
+  when "/api/v1/patchwork/accounts/:id/suspend"
+    { client_id: "{{client_id}}", client_secret: "{{client_secret}}", text: "Reason for suspension", send_email_notification: true }
+  when "/api/v1/patchwork/accounts/:id/unsuspend"
+    { client_id: "{{client_id}}", client_secret: "{{client_secret}}" }
   when "/api/v1/accounts/leicester_notification"
     { allowed: true, app_name: "{{app_name}}" }
   when "/api/v1/accounts/subscribe_leicester"

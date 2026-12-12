@@ -1,4 +1,10 @@
-name: Publish to RubyGems
+name: Verify release tag
+
+# The gem is not published to RubyGems. A release is a signed `vX.Y.Z.N` tag
+# on the `mastodon-X.Y.Z` branch, and hosts pin that tag as a git source.
+# This workflow checks that a pushed tag is a valid release and, once it is,
+# creates the GitHub Release for it with the version's CHANGELOG entry. When
+# the tag is the newest release, it then merges the release into main.
 
 on:
   push:
@@ -9,16 +15,13 @@ concurrency:
   group: release-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
-  publish:
+  verify:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    environment:
-      name: rubygems
-    permissions:
-      attestations: write
-      contents: read
-      id-token: write
     steps:
       - name: Checkout code
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
@@ -31,18 +34,68 @@ jobs:
         with:
           ruby-version: "3.4"
 
-      - name: Ensure release tag is on main
-        run: |
-          git fetch origin main
-          git merge-base --is-ancestor HEAD origin/main
-
       - name: Ensure tag matches gem version
         run: |
           TAG_VERSION="${GITHUB_REF_NAME#v}"
           GEM_VERSION="$(ruby -e 'require_relative "lib/newsmast_mastodon/version"; print NewsmastMastodon::VERSION')"
 
           if [ "$TAG_VERSION" != "$GEM_VERSION" ]; then
-            echo "Tag version ($TAG_VERSION) does not match gem version ($GEM_VERSION)."
+            echo "::error::Tag version ($TAG_VERSION) does not match gem version ($GEM_VERSION)."
+            exit 1
+          fi
+
+      - name: Ensure tag is on its release branch
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          LINE="$(echo "$VERSION" | cut -d. -f1-3)"
+          BRANCH="mastodon-${LINE}"
+
+          git fetch --no-tags origin "refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}"
+          if ! git merge-base --is-ancestor HEAD "refs/remotes/origin/${BRANCH}"; then
+            echo "::error::Tag ${GITHUB_REF_NAME} is not on branch ${BRANCH}."
+            exit 1
+          fi
+
+      - name: Ensure tag is annotated and signed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          read -r TYPE SHA < <(gh api "repos/${GH_REPO}/git/ref/tags/${GITHUB_REF_NAME}" --jq '"\(.object.type) \(.object.sha)"')
+          if [ "$TYPE" != "tag" ]; then
+            echo "::error::${GITHUB_REF_NAME} is a lightweight tag. Release tags must be signed annotated tags: git tag -s ${GITHUB_REF_NAME} -m \"Release ${GITHUB_REF_NAME}\"."
+            exit 1
+          fi
+          read -r VERIFIED REASON < <(gh api "repos/${GH_REPO}/git/tags/${SHA}" --jq '"\(.verification.verified) \(.verification.reason)"')
+          if [ "$VERIFIED" != "true" ]; then
+            echo "::error::GitHub cannot verify the signature on ${GITHUB_REF_NAME} (${REASON}). Sign it with a key added to your GitHub account."
+            exit 1
+          fi
+
+      - name: Ensure patch level follows the previous release
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          LINE="$(echo "$VERSION" | cut -d. -f1-3)"
+          N="$(echo "$VERSION" | cut -d. -f4)"
+
+          git fetch --force --tags origin
+          if [ "$N" -gt 0 ] && ! git rev-parse -q --verify "refs/tags/v${LINE}.$((N - 1))" >/dev/null; then
+            echo "::error::v${LINE}.$((N - 1)) does not exist. Patch levels on a line go up by one, without gaps."
+            exit 1
+          fi
+          HIGHER="$(git tag --list "v${LINE}.*" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | awk -F. -v n="$N" '$4 > n' || true)"
+          if [ -n "$HIGHER" ]; then
+            echo "::error::A later patch level is already released on ${LINE}: ${HIGHER//$'\n'/, }."
+            exit 1
+          fi
+
+      - name: Ensure CHANGELOG has a dated entry
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          PATTERN="^## \[${VERSION//./\\.}\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$"
+
+          if ! grep -Eq "$PATTERN" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## [${VERSION}] - YYYY-MM-DD' heading."
             exit 1
           fi
 
@@ -55,18 +108,80 @@ jobs:
       - name: Build gem
         run: bundle exec rake build
 
-      - name: Generate release checksums
+  github-release:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+
+      - name: Write release notes
+        run: ruby script/release/release_notes.rb "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/release-notes.md"
+
+      - name: Create or update the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          sha256sum pkg/*.gem > pkg/SHA256SUMS
+          # Only the highest release tag is marked Latest, so a patch release on
+          # an older mastodon-X.Y.Z line doesn't take Latest from a newer line.
+          HIGHEST="$(gh api --paginate "repos/${GH_REPO}/tags" --jq '.[].name' | grep -E '^v[0-9]+(\.[0-9]+)+$' | sort -V | tail -n 1)"
+          if [ "$HIGHEST" = "$GITHUB_REF_NAME" ]; then LATEST=true; else LATEST=false; fi
 
-      - name: Attest build provenance
-        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
-        with:
-          subject-path: |
-            pkg/*.gem
-            pkg/SHA256SUMS
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-notes.md" --latest="$LATEST"
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+              --notes-file "$RUNNER_TEMP/release-notes.md" --latest="$LATEST"
+          fi
 
-      - name: Release to RubyGems
-        uses: rubygems/release-gem@052cc82692552de3ef2b81fd670e41d13cba8092 # v1.4.0
-        with:
-          await-release: false
+  sync-main:
+    needs: github-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # main carries the newest release. The merge is made with MAIN_SYNC_TOKEN, a
+    # fine-grained token with Contents and Workflows write on this repository:
+    # GITHUB_TOKEN may not update workflow files, which releases often change.
+    permissions: {}
+    # One sync at a time across all tags, never cancelled: two releases pushed
+    # together must not interleave the newest-tag check and the merge.
+    concurrency:
+      group: sync-main-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - name: Merge the release into main
+        env:
+          GH_TOKEN: ${{ secrets.MAIN_SYNC_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::The MAIN_SYNC_TOKEN secret is not set, so ${GITHUB_REF_NAME} was not merged into main. See docs/internal/mastodon-upgrade/release.md."
+            exit 1
+          fi
+
+          # Only the newest release goes to main; a patch on an older line doesn't.
+          HIGHEST="$(gh api --paginate "repos/${GH_REPO}/tags" --jq '.[].name' | grep -E '^v[0-9]+(\.[0-9]+)+$' | sort -V | tail -n 1)"
+          if [ "$HIGHEST" != "$GITHUB_REF_NAME" ]; then
+            echo "::notice::${GITHUB_REF_NAME} is not the newest release (${HIGHEST}); main is left as it is."
+            exit 0
+          fi
+
+          STATUS="$(gh api "repos/${GH_REPO}/compare/main...${RELEASE_SHA}" --jq .status)"
+          if [ "$STATUS" = "identical" ] || [ "$STATUS" = "behind" ]; then
+            echo "main already contains ${GITHUB_REF_NAME}."
+            exit 0
+          fi
+
+          if ! OUT="$(gh api --method POST "repos/${GH_REPO}/merges" -f base=main -f head="$RELEASE_SHA" \
+                -f commit_message="Merge release ${GITHUB_REF_NAME} into main" 2>&1)"; then
+            echo "$OUT"
+            echo "::error::Could not merge ${GITHUB_REF_NAME} into main. On a merge conflict, merge the tag into main by pull request, keeping the release's version of each file (docs/internal/mastodon-upgrade/release.md)."
+            exit 1
+          fi
+          echo "Merged ${GITHUB_REF_NAME} into main."

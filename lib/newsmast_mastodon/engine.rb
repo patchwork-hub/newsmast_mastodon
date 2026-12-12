@@ -62,12 +62,52 @@ module NewsmastMastodon
       end
     end
 
+    # --- Extra UI locales not shipped by upstream Mastodon ---
+    # The host's config/initializers/i18n.rb assigns available_locales, so these
+    # are appended after I18n is initialized. Strings Mastodon doesn't translate
+    # fall back to English.
+    EXTRA_LOCALES = { sw: :en }.freeze
+
+    config.after_initialize do
+      NewsmastMastodon::Engine.register_extra_locales!
+    end
+
+    def self.register_extra_locales!
+      I18n.available_locales = I18n.available_locales | EXTRA_LOCALES.keys
+
+      unless I18n.backend.class.included_modules.include?(I18n::Backend::Fallbacks)
+        I18n.backend.class.include(I18n::Backend::Fallbacks)
+      end
+      I18n.fallbacks.map(EXTRA_LOCALES)
+
+      # With eager_load (production), translations were already loaded before
+      # these locales existed, and I18n drops data for unavailable locales.
+      I18n.reload!
+      I18n.eager_load! if Rails.application.config.eager_load
+    end
+
     # --- Append migrations ---
+    config.paths.add "db/post_migrate"
+
     initializer :append_migrations do |app|
       unless app.root.to_s == root.to_s
         config.paths["db/migrate"].expanded.each do |expanded_path|
           app.config.paths["db/migrate"] << expanded_path
         end
+        NewsmastMastodon::Engine.append_post_migrations(app)
+      end
+    end
+
+    # Post-deployment migrations follow Mastodon's convention
+    # (Mastodon::Database.add_post_migrate_path_to_rails): they're skipped when
+    # SKIP_POST_DEPLOYMENT_MIGRATIONS is set, unless forced.
+    def self.append_post_migrations(app, force: false)
+      return if ENV["SKIP_POST_DEPLOYMENT_MIGRATIONS"] && !force
+
+      paths["db/post_migrate"].existent.each do |path|
+        next if app.config.paths["db/migrate"].include?(path)
+
+        app.config.paths["db/migrate"] << path
       end
     end
 
@@ -124,6 +164,47 @@ module NewsmastMastodon
       config.paths.add "app/chewy", with: []
       config.paths.add "app/chewy/newsmast_mastodon", with: []
     end
+
+    # # --- Register custom relay sync in Sidekiq scheduler (without touching sidekiq.yml) ---
+    # config.after_initialize do
+    #   next unless defined?(Sidekiq)
+    #   next unless Sidekiq.server?
+    #   next unless defined?(SidekiqScheduler::Scheduler)
+
+    #   schedule_name = 'newsmast_custom_relay_sync_scheduler'
+    #   schedule_job = {
+    #     'every' => ['5m'],
+    #     'class' => 'NewsmastMastodon::RelayEnvSyncWorker',
+    #     'queue' => 'scheduler',
+    #   }
+
+    #   # Preserve all host-defined schedules from sidekiq.yml and any currently
+    #   # loaded runtime schedules, then layer in the gem schedule.
+    #   host_schedule = begin
+    #     config_path = Rails.root.join('config', 'sidekiq.yml')
+    #     if File.exist?(config_path)
+    #       raw = ERB.new(File.read(config_path)).result
+    #       parsed = YAML.safe_load(raw, aliases: true) || {}
+    #       parsed.fetch(':scheduler', {}).fetch(':schedule', {})
+    #     else
+    #       {}
+    #     end
+    #   rescue StandardError => e
+    #     Rails.logger&.warn("[newsmast_mastodon] Failed to read sidekiq.yml schedule: #{e.message}")
+    #     {}
+    #   end
+
+    #   runtime_schedule = Sidekiq.schedule || {}
+
+    #   merged_schedule = host_schedule.to_h.transform_keys(&:to_s)
+    #                                 .merge(runtime_schedule.to_h.transform_keys(&:to_s))
+    #   merged_schedule[schedule_name] = schedule_job
+
+    #   Sidekiq.schedule = merged_schedule
+    #   SidekiqScheduler::Scheduler.instance.reload_schedule!
+
+    #   Rails.logger&.info("[newsmast_mastodon] Sidekiq schedule registered: #{schedule_name}")
+    # end
 
     config.generators do |g|
       g.test_framework :rspec

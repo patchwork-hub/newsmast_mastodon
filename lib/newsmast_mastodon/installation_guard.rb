@@ -40,17 +40,23 @@ module NewsmastMastodon
 
     def install_task_running?
       return true if $PROGRAM_NAME.to_s.include?("rake")
-      # `bin/rails <task>` hands the task to Rake without leaving it in ARGV,
-      # so also check the tasks Rake was asked to run.
-      return true if rake_top_level_tasks.any? { |task| task.to_s.include?("newsmast_mastodon:install") }
+      return true if ARGV.any? { |arg| install_task?(arg) }
 
-      ARGV.any? { |arg| arg.include?("newsmast_mastodon:install") }
+      # `bin/rails <task>` hands ARGV to Rake before the environment loads, so
+      # ARGV no longer contains the task name; ask Rake directly.
+      rake_top_level_tasks.any? { |task| install_task?(task) }
     end
 
     def rake_top_level_tasks
       return [] unless defined?(Rake) && Rake.respond_to?(:application)
 
       Array(Rake.application.top_level_tasks)
+    rescue StandardError
+      []
+    end
+
+    def install_task?(name)
+      name.to_s.include?("newsmast_mastodon:install")
     end
   end
 end
