@@ -31,9 +31,14 @@ module NewsmastMastodon
 
       def create_user!(waitlist_entry)
         user_role = is_non_channel? ? nil : determine_user_role(waitlist_entry)
+        signed_in_at = Time.now.utc
         @user = User.create!(
           user_params.merge(
             role_id: user_role&.id,
+            # Issuing an access token is a sign-in. Without these, FeedManager treats the
+            # user as inactive and skips merging followed accounts' posts into the home feed.
+            current_sign_in_at: signed_in_at,
+            last_sign_in_at: signed_in_at,
             created_by_application: @app,
             sign_up_ip: @remote_ip,
             password_confirmation: user_params[:password],
