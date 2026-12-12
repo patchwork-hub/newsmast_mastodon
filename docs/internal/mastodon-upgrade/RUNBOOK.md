@@ -69,16 +69,19 @@ version** (`X.Y.Z.N` for Mastodon `X.Y.Z`), so any developer running Mastodon
 
 ## Dependency model (canonical)
 
-The host app pins an **exact, released gem version** — never a floating
-constraint and never a long-lived git branch in production:
+The gem is not published to RubyGems. The host app pins an **exact release
+tag** as a git source — never a floating constraint and never a long-lived git
+branch in production:
 
 ```ruby
 # patchwork-mastodon/Gemfile
-gem "newsmast_mastodon", "X.Y.Z.N"
+gem "newsmast_mastodon",
+    git: "https://github.com/patchwork-hub/newsmast_mastodon.git",
+    tag: "vX.Y.Z.N"
 ```
 
 A git `branch:` source is permitted **only** during active upgrade development
-(Phase C). It must be replaced with an exact version pin before staging
+(Phase C). It must be replaced with the release tag pin before staging
 (Phase F). This matches the gem `README.md` policy and avoids unplanned
 compatibility drift.
 
@@ -149,13 +152,13 @@ flowchart TD
     A[Phase A-B: host creates clean branch from upstream tag] --> A2[Phase B.5: hook-point impact analysis]
     A2 --> B[Phase C: gem dev branch + host points at branch]
     B --> C[Phase D-E: migrate, boot, verify, drift check]
-    C --> D[Phase RELEASE: tag & publish gem vX.Y.Z.N to RubyGems]
-    D --> E[Phase F: host swaps branch -> exact version pin, ship to staging]
+    C --> D[Phase RELEASE: signed tag vX.Y.Z.N on mastodon-X.Y.Z]
+    D --> E[Phase F: host swaps branch -> release tag pin, ship to staging]
     E --> F[Phase G: production]
 ```
 
-The gem is **released first**; the host then pins the released version. Never
-ship a host deploy that points at a git branch.
+The gem is **released first**; the host then pins the release tag. Never ship
+a host deploy that points at a git branch.
 
 ---
 
@@ -503,7 +506,7 @@ Every **Needs fix** row becomes a Phase C task.
    - [ ] Regression in patched gem behavior
    - [ ] Vendored-override drift
 
-## Phase RELEASE — Publish the gem
+## Phase RELEASE — Tag the gem
 
 Only after all Phase E gates pass on the gem dev branch:
 
@@ -514,10 +517,12 @@ Only after all Phase E gates pass on the gem dev branch:
          (checked by `version_sync_spec`).
    - [ ] `CHANGELOG.md` section for `<GEM_VERSION>` lists upstream-driven fixes
          and any new migrations / install steps.
-   - [ ] README install snippet is still accurate:
+   - [ ] Host install snippet is still accurate:
 
      ```ruby
-     gem "newsmast_mastodon", "<GEM_VERSION>"
+     gem "newsmast_mastodon",
+         git: "<GEM_REPO>",
+         tag: "v<GEM_VERSION>"
      ```
 
      ```bash
@@ -527,24 +532,27 @@ Only after all Phase E gates pass on the gem dev branch:
      yarn build:production
      ```
 
-2. Open a PR `<GEM_DEV_BRANCH>` → `main`; require green CI.
-3. Merge, then release per [`release.md`](./release.md):
+2. Date the `<GEM_VERSION>` entry in `CHANGELOG.md` through a PR into
+   `<GEM_DEV_BRANCH>`; require green CI.
+3. Merge, then tag the merged commit per [`release.md`](./release.md):
 
    ```bash
-   git checkout main && git pull --ff-only
+   git checkout <GEM_DEV_BRANCH> && git pull --ff-only
    git tag -s v<GEM_VERSION> -m "Release v<GEM_VERSION>"
    git push origin v<GEM_VERSION>
    ```
 
-4. Confirm the version is live on RubyGems
-   (`gem install newsmast_mastodon --version <GEM_VERSION>`).
+4. Confirm the `Verify release tag` workflow passed for `v<GEM_VERSION>`. The
+   gem is not published to RubyGems.
 
 ## Phase F — Pin & ship to staging (host)
 
-1. Replace the temporary branch source with the released, exact pin:
+1. Replace the temporary branch source with the release tag pin:
 
    ```ruby
-   gem "newsmast_mastodon", "<GEM_VERSION>"
+   gem "newsmast_mastodon",
+       git: "<GEM_REPO>",
+       tag: "v<GEM_VERSION>"
    ```
 
    ```bash
@@ -602,6 +610,6 @@ reverting merged code.
 
 - [ ] Abandon `<UPGRADE_BRANCH>` if the release is blocked.
 - [ ] Restore the database from the pre-migration backup snapshot.
-- [ ] Re-pin the host Gemfile to the last known-good gem version and `bundle install`.
+- [ ] Re-pin the host Gemfile to the last known-good release tag and `bundle install`.
 - [ ] Re-point deploy configuration to the last known-good branch/tag.
 - [ ] Record the rollback reason and remediation tasks in the report.

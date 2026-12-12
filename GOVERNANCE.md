@@ -24,7 +24,8 @@ This document defines how project decisions are made and how changes are merged.
 ## Release policy
 
 - Release tags use `v<version>` and must match `lib/newsmast_mastodon/version.rb`.
-- Release automation publishes to RubyGems from tagged commits.
+- The gem is not published to RubyGems. Hosts pin a signed release tag on the
+  `mastodon-X.Y.Z` branch; CI verifies each pushed tag.
 - Release notes are tracked in `CHANGELOG.md`.
 
 ## Communication
