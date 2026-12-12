@@ -2,7 +2,8 @@ name: Verify release tag
 
 # The gem is not published to RubyGems. A release is a signed `vX.Y.Z.N` tag
 # on the `mastodon-X.Y.Z` branch, and hosts pin that tag as a git source.
-# This workflow only checks that a pushed tag is a valid release.
+# This workflow checks that a pushed tag is a valid release and, once it is,
+# creates the GitHub Release for it with the version's CHANGELOG entry.
 
 on:
   push:
@@ -72,3 +73,35 @@ jobs:
 
       - name: Build gem
         run: bundle exec rake build
+
+  github-release:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+
+      - name: Write release notes
+        run: ruby script/release/release_notes.rb "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/release-notes.md"
+
+      - name: Create or update the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # Only the highest release tag is marked Latest, so a patch release on
+          # an older mastodon-X.Y.Z line doesn't take Latest from a newer line.
+          HIGHEST="$(gh api --paginate "repos/${GH_REPO}/tags" --jq '.[].name' | grep -E '^v[0-9]+(\.[0-9]+)+$' | sort -V | tail -n 1)"
+          if [ "$HIGHEST" = "$GITHUB_REF_NAME" ]; then LATEST=true; else LATEST=false; fi
+
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-notes.md" --latest="$LATEST"
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+              --notes-file "$RUNNER_TEMP/release-notes.md" --latest="$LATEST"
+          fi
