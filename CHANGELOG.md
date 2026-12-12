@@ -8,6 +8,10 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ## [Unreleased]
 
+### Added
+
+- The `Verify release tag` workflow (`release.yml`) creates the GitHub Release for a tag once its checks pass, so releases appear on the repository's Releases page. The notes are the Gemfile pin for the tag followed by the version's CHANGELOG entry (`script/release/release_notes.rb`). Only the highest release tag is marked Latest, and re-running the workflow updates an existing release's notes. The new `github-release` job is the only one with `contents: write`.
+
 ## [4.7.7.0] - 2026-12-12
 
 Ported the hardening from TheNewsmastFoundation/newsmast-mastodon (4.6.5.1 and later).
