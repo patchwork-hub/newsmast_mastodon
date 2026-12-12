@@ -15,7 +15,7 @@ namespace :newsmast_mastodon do
         "\n" \
         "Setup steps:\n" \
         "  1. Add to your Mastodon app's Gemfile:\n" \
-        "       gem 'newsmast_mastodon', '4.5.11'\n" \
+        "       #{NewsmastMastodon::InstallInstructions.gemfile_pin}\n" \
         "  2. Run: bundle install\n" \
         "  3. Run: bin/rails newsmast_mastodon:install\n" \
         "  4. Run: bin/rails db:migrate\n"

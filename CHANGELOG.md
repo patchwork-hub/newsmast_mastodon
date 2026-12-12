@@ -8,6 +8,10 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ## [Unreleased]
 
+### Fixed
+
+- When `bin/rails newsmast_mastodon:install` runs outside a Mastodon host, its setup steps no longer tell you to add `gem 'newsmast_mastodon', '4.5.11'`. They now show the Gemfile line for the running gem version, pinned to its release tag (`git:` with `tag: "vX.Y.Z.N"`), since the gem is not published to RubyGems.
+
 ## [4.7.7.0] - 2026-12-12
 
 Ported the hardening from TheNewsmastFoundation/newsmast-mastodon (4.6.5.1 and later).
