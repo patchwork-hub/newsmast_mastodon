@@ -148,6 +148,11 @@ jobs:
     # fine-grained token with Contents and Workflows write on this repository:
     # GITHUB_TOKEN may not update workflow files, which releases often change.
     permissions: {}
+    # One sync at a time across all tags, never cancelled: two releases pushed
+    # together must not interleave the newest-tag check and the merge.
+    concurrency:
+      group: sync-main-${{ github.repository }}
+      cancel-in-progress: false
     steps:
       - name: Merge the release into main
         env:
