@@ -542,8 +542,8 @@ Only after all Phase E gates pass on the gem dev branch:
    git push origin v<GEM_VERSION>
    ```
 
-4. Confirm the `Verify release tag` workflow passed for `v<GEM_VERSION>`. The
-   gem is not published to RubyGems.
+4. Confirm the `Verify release tag` workflow passed for `v<GEM_VERSION>` and
+   created its GitHub Release. The gem is not published to RubyGems.
 
 ## Phase F — Pin & ship to staging (host)
 
