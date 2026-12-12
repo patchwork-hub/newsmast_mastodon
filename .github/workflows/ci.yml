@@ -91,6 +91,32 @@ jobs:
           fi
           echo "✅ Changelog policy passed"
 
+  release-flow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Pull requests only: checks the target branch, version bumps, release
+    # CHANGELOG entries and released history against docs/release-flow.md.
+    if: ${{ github.event_name == 'pull_request' }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the release flow
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
+        run: |
+          git fetch --force --tags origin
+          ruby script/ci/check_release_flow.rb "$BASE_REF" "$HEAD_REF" "$BASE_SHA" "$HEAD_SHA"
+
   lint:
     runs-on: ubuntu-latest
     strategy:
@@ -454,6 +480,7 @@ jobs:
     timeout-minutes: 10
     needs:
       - changelog-policy
+      - release-flow
       - lint
       - api-contract
       - test
