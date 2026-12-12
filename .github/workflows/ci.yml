@@ -308,8 +308,21 @@ jobs:
           sparse-checkout: app
           persist-credentials: false
 
+      # bin/check-method-drift parses Ruby with Prism, a default gem from Ruby 3.3.
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+        with:
+          ruby-version: "3.4"
+          bundler-cache: false
+
       - name: Check vendored override drift
         run: ruby gem/bin/check-override-drift upstream
+
+      # Prepended methods that never call `super` replace the upstream method,
+      # so an upstream fix inside one never runs. Fails when upstream changed
+      # any of them since the recorded baseline (config/method_baselines.yml).
+      - name: Check replaced-method drift
+        run: ruby gem/bin/check-method-drift upstream
 
   # Installs this checkout of the gem into upstream Mastodon at the version the
   # gem targets (the host's Gemfile entry is rewritten to a local path), runs
