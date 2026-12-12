@@ -203,6 +203,7 @@ end
 
 RSpec.describe NewsmastMastodon::SchemaLoadMigrations, ".migration_paths" do
   let(:gem_migrate_dir) { File.expand_path("../../../db/migrate", __dir__) }
+  let(:gem_post_migrate_dir) { File.expand_path("../../../db/post_migrate", __dir__) }
 
   it "is empty when the app is not Mastodon, even though the engine appends its paths" do
     skip "runs only outside a Mastodon host" if defined?(HOST_ENVIRONMENT_LOADED) && HOST_ENVIRONMENT_LOADED
@@ -217,10 +218,14 @@ RSpec.describe NewsmastMastodon::SchemaLoadMigrations, ".migration_paths" do
   it "discovers every gem migration in a Mastodon host" do
     require_host!
 
-    expect(described_class.migration_paths).to eq([ gem_migrate_dir ])
+    # db/post_migrate is replayed too, unless SKIP_POST_DEPLOYMENT_MIGRATIONS
+    # is set: then the engine doesn't append it, like Mastodon's own.
+    expected_dirs = [ gem_migrate_dir ]
+    expected_dirs << gem_post_migrate_dir unless ENV["SKIP_POST_DEPLOYMENT_MIGRATIONS"]
+    expect(described_class.migration_paths).to eq(expected_dirs)
 
     context = ActiveRecord::MigrationContext.new(described_class.migration_paths)
-    expected = Dir[File.join(gem_migrate_dir, "*.rb")].map { |file| File.basename(file)[/\A\d+/].to_i }
+    expected = Dir[*expected_dirs.map { |dir| File.join(dir, "*.rb") }].map { |file| File.basename(file)[/\A\d+/].to_i }
     expect(context.migrations.map(&:version)).to match_array(expected)
   end
 
