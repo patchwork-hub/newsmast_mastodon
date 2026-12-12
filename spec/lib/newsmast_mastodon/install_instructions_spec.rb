@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "newsmast_mastodon/version"
 require "newsmast_mastodon/install_instructions"
 
 RSpec.describe NewsmastMastodon::InstallInstructions do
