@@ -34,13 +34,21 @@ changed = git(repo, "diff", "--name-only", from_tag, to_tag).lines.map(&:strip).
 # Classes the gem prepends/includes into, or reopens with class_eval.
 prepend_source = File.read(File.join(GEM_ROOT, "config/initializers/prepend_concerns.rb"))
 hooks = Hash.new { |hash, key| hash[key] = [] }
+# Classes hooked through a block variable, as in
+# `[ Admin::DashboardController, Admin::ReportsController ].each do |controller|`.
+block_targets = {}
 prepend_source.each_line do |line|
   next if line.strip.start_with?("#")
 
-  if (match = line.match(/^\s*([A-Z][\w:]*)\.(prepend|include)\(\s*([\w:]+)/))
+  if (match = line.match(/^\s*\[\s*([A-Z][\w:]*(?:\s*,\s*[A-Z][\w:]*)*)\s*\]\.each\s+(?:do|\{)\s*\|(\w+)\|/))
+    block_targets[match[2]] = match[1].split(/\s*,\s*/)
+  elsif (match = line.match(/^\s*([A-Z][\w:]*)\.(prepend|include)\(\s*([\w:]+)/))
     hooks[match[1]] << "#{match[2]} #{match[3]}"
   elsif (match = line.match(/^\s*([A-Z][\w:]*)\.class_eval\b/))
     hooks[match[1]] << "class_eval"
+  elsif (match = line.match(/^\s*(\w+)\.(class_eval\b|prepend\(\s*[\w:]+|include\(\s*[\w:]+)/)) && block_targets.key?(match[1])
+    hook = match[2].sub(/\(\s*/, " ")
+    block_targets[match[1]].each { |const| hooks[const] << hook }
   end
 end
 

@@ -34,6 +34,7 @@ RSpec.describe "script/upgrade/intake.rb" do
       write(repo, "app/services/post_status_service.rb", "class PostStatusService; end\n")
       write(repo, "app/controllers/oauth/tokens_controller.rb", "class OAuth::TokensController; end\n")
       write(repo, "app/models/unhooked.rb", "class Unhooked; end\n")
+      write(repo, "app/controllers/admin/reports_controller.rb", "class Admin::ReportsController; end\n")
       git(repo, "add", "-A")
       git(repo, "commit", "-qm", "base")
       git(repo, "tag", "v4.0.0")
@@ -42,6 +43,7 @@ RSpec.describe "script/upgrade/intake.rb" do
       write(repo, "app/services/post_status_service.rb", "class PostStatusService; def call; end; end\n")
       write(repo, "app/controllers/oauth/tokens_controller.rb", "class OAuth::TokensController; def create; end; end\n")
       write(repo, "app/models/unhooked.rb", "class Unhooked; def x; end; end\n")
+      write(repo, "app/controllers/admin/reports_controller.rb", "class Admin::ReportsController; def index; end; end\n")
       write(repo, "db/migrate/20260101000000_add_thing.rb", "class AddThing; end\n")
       write(repo, "app/views/admin/shared/_status.html.haml", "%p changed\n")
       git(repo, "add", "-A")
@@ -57,6 +59,12 @@ RSpec.describe "script/upgrade/intake.rb" do
     expect(output).to include("`app/services/post_status_service.rb` | PostStatusService: prepend")
     expect(output).to include("`app/controllers/oauth/tokens_controller.rb` | OAuth::TokensController: prepend")
     expect(output).not_to include("app/models/unhooked.rb` |")
+  end
+
+  it "lists classes hooked through a block variable, such as the admin authentication callbacks" do
+    output = intake(@repo)
+
+    expect(output).to include("`app/controllers/admin/reports_controller.rb` | Admin::ReportsController: class_eval")
   end
 
   it "reports migrations, runtime versions, vendored overrides and security commits" do
