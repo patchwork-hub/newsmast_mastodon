@@ -83,9 +83,9 @@ then run gem standalone, strict host-mode and relevant upstream security and
 behavior tests. Run host tests and manual smoke checks as applicable.
 
 Maintainers can run these local checks in one command with
-`script/upgrade/local_host_check.sh`, and Claude Code users can follow the
-whole cycle with the `/upgrade-mastodon` skill; see the internal runbook's
-Automation section.
+`script/upgrade/local_host_check.sh`, and follow the whole cycle with Claude
+Code, GitHub Copilot or another agent using the internal
+[AI upgrade guide](internal/mastodon-upgrade/ai-upgrade-guide.md).
 
 Record exact commands, target commit, counts, failures, **pending/skipped**
 examples and infrastructure limitations. A command with zero failures but

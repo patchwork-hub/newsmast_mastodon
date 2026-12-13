@@ -1,7 +1,14 @@
 # Mastodon FROM to TO upgrade report
 
+<!--
+Copy to report-TO.md and replace FROM and TO. Used by the AI upgrade procedure
+(../ai-upgrade-procedure.md); fill it in by hand the same way without one.
+-->
+
 **Status: in progress. Nothing has been released or deployed.**
 <!-- Final states: "ready for review", "blocked: <reason>", "released as vTO.0". -->
+
+Prepared with: <AI tool and model, or "by hand">, operated by <developer>.
 
 ## Intake
 
@@ -82,6 +89,15 @@ API (`rake api:full_check` against localhost): <requests, failures>
 | Admin dashboard; disabled moderator denied | | |
 | Deep links (`apple-app-site-association`, `assetlinks.json`) | | |
 | <one row per security entry> | | |
+
+## Developer verification
+
+Checked by <developer>, not by the assistant (see the AI upgrade guide):
+
+- [ ] Re-ran `script/upgrade/local_host_check.sh --from FROM --to TO` myself; the summary matches the table above.
+- [ ] Read every Needs fix / Unknown row and its evidence.
+- [ ] Read the diff of the gem branch.
+- [ ] Spot-checked the feature table on the local host.
 
 ## Outstanding gates
 

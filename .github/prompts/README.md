@@ -17,6 +17,7 @@ In Copilot Chat, type the slash command and add your goal:
 - `/review-security` — focused security review (injection, auth, secrets)
 - `/review-tests` — check whether the tests really prove the change is correct
 - `/document` — generate or refresh docs for one file, module, or API
+- `/upgrade-mastodon` — upgrade the gem to a new Mastodon version and prove it works (see `docs/internal/mastodon-upgrade/ai-upgrade-guide.md`)
 
 Attach the files you want the model to use (with `#file` or the `+` button) **before** running the command. The model uses those first. If it needs more and you have not attached it, the prompts let it search a specific folder or symbol — see "About search" below.
 
@@ -33,6 +34,7 @@ Each prompt sets a default model that fits its phase. The default handles the no
 | `/review-pr` | GPT 5.3-Codex | Opus 4.8 | High-risk or high-blast-radius merge. |
 | `/review-security` | Opus 4.8 | + a 2nd family (Codex) | Always on for auth/input/data changes; add a cross-check for critical paths. |
 | `/review-tests` | GPT 5.3-Codex | Sonnet 5 | Complex behavior where test-vs-intent is subtle. |
+| `/upgrade-mastodon` | Sonnet 5 | Opus 4.8 | A security entry or Needs fix row touches a gem override, auth or federation. |
 
 Two rules that sit on top of the table:
 

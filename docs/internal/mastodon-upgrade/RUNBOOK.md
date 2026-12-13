@@ -86,12 +86,15 @@ Two tools do most of the local work. Neither pushes, tags or deploys.
   single steps. With `--prepare-dev`, `start-dev.sh` in the same folder
   starts the upgraded host on `http://localhost:3000` for the Phase E.8
   smoke checks.
-- **The `/upgrade-mastodon` Claude Code skill** (`.claude/skills/upgrade-mastodon/`)
-  works through this runbook with an AI assistant: intake, impact analysis,
-  gem changes, the script above, API and browser smoke checks, and the
-  report. It stops for a human after intake, after the impact table, before
-  opening the pull request, and leaves review, tagging and deployment to
-  maintainers.
+- **An AI assistant** can work through this runbook with
+  [`ai-upgrade-procedure.md`](./ai-upgrade-procedure.md): intake, impact
+  analysis, gem changes, the script above, API and smoke checks, and the
+  report ([template](./reports/report-template.md)). It stops for a human
+  after intake, after the impact table and before opening the pull request,
+  and leaves review, tagging and deployment to maintainers. The
+  [AI upgrade guide](./ai-upgrade-guide.md) says how to start it from Claude
+  Code (`/upgrade-mastodon`), GitHub Copilot (`/upgrade-mastodon` prompt) or
+  any other agent, and how to check its work.
 
 The script does not cover reading release notes and advisories, manual
 review of `include`d concerns and callbacks, Chewy with Elasticsearch, or the

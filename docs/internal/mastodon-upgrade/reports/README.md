@@ -1,8 +1,9 @@
 # Upgrade reports
 
-One file per upgrade cycle, named `report-<TO_VERSION>.md`, created by copying
-the **Release intake** block from [`../RUNBOOK.md`](../RUNBOOK.md)
-and filling it in as you work.
+One file per upgrade cycle, named `report-<TO_VERSION>.md`, created from
+[`report-template.md`](./report-template.md) (its intake block matches the
+**Release intake** block in [`../RUNBOOK.md`](../RUNBOOK.md)) and filled in
+as you work, with or without an AI assistant.
 
 These are the historical record of each Mastodon → `newsmast_mastodon` upgrade:
 what was merged, which migrations ran, test results, and the go/no-go decision.
