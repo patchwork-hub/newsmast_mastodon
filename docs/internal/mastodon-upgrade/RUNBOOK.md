@@ -65,6 +65,38 @@ version** (`X.Y.Z.N` for Mastodon `X.Y.Z`), so any developer running Mastodon
 4. If a cycle reveals a missing or wrong step, fix it here so the next cycle
    benefits.
 
+### Automation
+
+Two tools do most of the local work. Neither pushes, tags or deploys.
+
+- **`script/upgrade/local_host_check.sh`** runs the local gates of Phases
+  B.5, C (version sync, migration guard), D and E.1 to E.4 against a fresh
+  `v<TO_VERSION>` checkout:
+
+  ```bash
+  script/upgrade/local_host_check.sh --from <FROM_VERSION> --to <TO_VERSION> --prepare-dev
+  ```
+
+  It installs this gem checkout into the host with a `path:` source and uses
+  its own PostgreSQL and Redis on Unix sockets, so no shared database is
+  touched. Results go to `~/.cache/newsmast-upgrade/<TO_VERSION>/summary.md`
+  (step table for the report) with a log per step. It needs the host's Ruby
+  (`.ruby-version`), PostgreSQL and Redis binaries, and for `--prepare-dev`
+  the host's Node. `--help` lists the options; `--only` and `--skip` re-run
+  single steps. With `--prepare-dev`, `start-dev.sh` in the same folder
+  starts the upgraded host on `http://localhost:3000` for the Phase E.8
+  smoke checks.
+- **The `/upgrade-mastodon` Claude Code skill** (`.claude/skills/upgrade-mastodon/`)
+  works through this runbook with an AI assistant: intake, impact analysis,
+  gem changes, the script above, API and browser smoke checks, and the
+  report. It stops for a human after intake, after the impact table, before
+  opening the pull request, and leaves review, tagging and deployment to
+  maintainers.
+
+The script does not cover reading release notes and advisories, manual
+review of `include`d concerns and callbacks, Chewy with Elasticsearch, or the
+smoke checklist. Those remain part of the cycle.
+
 ---
 
 ## Dependency model (canonical)
