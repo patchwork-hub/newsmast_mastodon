@@ -288,7 +288,13 @@ RSpec.describe "script/ci/check_spec_results.rb" do
     File.write(File.join(dir, "console.log"), "token=abcd1234\n")
     args = [ "--suite", "standalone", "--results", File.join(dir, "results.json"), "--identity", File.join(dir, "identity.json"),
              "--exit-code", exit_code, "--log", File.join(dir, "console.log"), "--evidence-dir", File.join(dir, "evidence"), *extra ]
-    Open3.capture2e(env, RbConfig.ruby, script, *args)
+    Open3.capture2e(clean_env.merge(env), RbConfig.ruby, script, *args)
+  end
+
+  # The script must not see the runner's secrets (CI sets DB_PASS) or write
+  # these fixtures' failures into the real Actions step summary.
+  def clean_env
+    ENV.keys.select { |name| name.match?(CheckSpecResults::SECRET_NAME) || name == "GITHUB_STEP_SUMMARY" }.to_h { |name| [ name, nil ] }
   end
 
   it "exits 0 for valid evidence and writes the summary" do
@@ -322,6 +328,21 @@ RSpec.describe "script/ci/check_spec_results.rb" do
     end
   end
 
+  describe ".redact" do
+    it "removes URL userinfo, including a password with an empty username" do
+      text = "redis://:hunter22@cache:6379/0 and postgres://app:pw@db/app and https://example.org/path"
+      expect(CheckSpecResults.redact(text, {}))
+        .to eq("redis://[REDACTED]@cache:6379/0 and postgres://[REDACTED]@db/app and https://example.org/path")
+    end
+
+    it "removes secret values as written and as escaped inside JSON" do
+      secret = "p\"a\\ss\nword"
+      text = "raw: #{secret}\njson: #{JSON.generate('message' => "failed with #{secret}")}"
+      redacted = CheckSpecResults.redact(text, { "DB_PASS" => secret, "HOME" => "/home/runner" })
+      expect(redacted).to eq("raw: [REDACTED]\njson: {\"message\":\"failed with [REDACTED]\"}")
+    end
+  end
+
   it "exits 2 for an invalid policy" do
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, "policy.yml"), "version: 2\nsuites: {}\n")
@@ -332,7 +353,7 @@ RSpec.describe "script/ci/check_spec_results.rb" do
   end
 
   it "exits 2 without a suite" do
-    _output, status = Open3.capture2e(RbConfig.ruby, script, "--results", "x", "--identity", "y")
+    _output, status = Open3.capture2e(clean_env, RbConfig.ruby, script, "--results", "x", "--identity", "y")
     expect(status.exitstatus).to eq(2)
   end
 end

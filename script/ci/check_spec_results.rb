@@ -22,7 +22,9 @@ require_relative "spec_results"
 module CheckSpecResults
   # Environment variables whose values never belong in uploaded evidence.
   SECRET_NAME = /PASS|SECRET|TOKEN|KEY|CREDENTIAL|PRIVATE/i
-  URL_USERINFO = %r{(\b[a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@}i
+  # Any userinfo in a URL, including a password with an empty username
+  # (redis://:password@host).
+  URL_USERINFO = %r{(\b[a-z][a-z0-9+.-]*://)[^/\s@]+@}i
 
   module_function
 
@@ -89,14 +91,15 @@ module CheckSpecResults
     end
   end
 
-  # Removes credentials from text before it is uploaded: the password part of
-  # URLs and the values of secret-looking environment variables.
+  # Removes credentials from text before it is uploaded: URL userinfo and the
+  # values of secret-looking environment variables, both as written and as
+  # they appear inside JSON strings (quotes, backslashes and newlines escaped).
   def redact(text, env = ENV)
     redacted = text.gsub(URL_USERINFO, '\1[REDACTED]@')
     env.each do |name, value|
       next unless name.match?(SECRET_NAME) && value.to_s.length >= 4
 
-      redacted = redacted.gsub(value, "[REDACTED]")
+      [ value, JSON.generate(value)[1..-2] ].uniq.each { |form| redacted = redacted.gsub(form, "[REDACTED]") }
     end
     redacted
   end
