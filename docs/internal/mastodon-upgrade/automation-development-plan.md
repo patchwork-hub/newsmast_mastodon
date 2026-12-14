@@ -38,9 +38,9 @@ Phase 4 can start alongside phase 3. Re-estimate after the first migration rehea
 
 ### A2 · Bind release checks to the signed commit
 
-- [ ] In [release.yml](../../../.github/workflows/release.yml), resolve the signed tag to its commit. Require a successful trusted CI push run for the matching release branch and exact commit before the GitHub Release job. Grant read access to Actions only where needed.
-- [ ] Check the required upgrade jobs and evidence for that commit. Reject a PR merge ref, a manual run against an alternate host, stale results and an incomplete or superseded run. Provide a retry path when CI is still running.
-- [ ] Keep existing signature, version, ancestry, patch sequence, changelog, build and main synchronization checks. Document how to verify readiness before signing.
+- [x] In [release.yml](../../../.github/workflows/release.yml), resolve the signed tag to its commit. Require a successful trusted CI push run for the matching release branch and exact commit before the GitHub Release job. Grant read access to Actions only where needed.
+- [x] Check the required upgrade jobs and evidence for that commit. Reject a PR merge ref, a manual run against an alternate host, stale results and an incomplete or superseded run. Provide a retry path when CI is still running.
+- [x] Keep existing signature, version, ancestry, patch sequence, changelog, build and main synchronization checks. Document how to verify readiness before signing.
 
 **Acceptance** Mock the run lookup. A green previous commit, a cancelled rerun and a matching SHA from an unapproved workflow all block publication. A successful matching run passes. Exercise the check without pushing a real tag.
 

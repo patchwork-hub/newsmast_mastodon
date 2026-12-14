@@ -113,18 +113,29 @@ git add lib/newsmast_mastodon/version.rb CHANGELOG.md
 git commit -S -m "chore(release): vX.Y.Z.N"
 ```
 
-5. Tag the merged commit on `mastodon-X.Y.Z` and push the tag.
+5. Before signing, check that CI passed on the exact commit you will tag. The
+   merge's push to `mastodon-X.Y.Z` runs CI; this needs its newest run for that
+   commit to have passed every required job with valid spec evidence. A green
+   run on an earlier commit, the pull request run or a manual run doesn't
+   count. Add `--wait 2700` to wait for a run in progress.
 
 ```bash
 git checkout mastodon-X.Y.Z
 git pull --ff-only origin mastodon-X.Y.Z
+ruby script/release/check_ci_evidence.rb --repo patchwork-hub/newsmast_mastodon \
+  --sha "$(git rev-parse HEAD)" --version X.Y.Z.N
+```
+
+6. Tag that commit and push the tag.
+
+```bash
 git tag -s vX.Y.Z.N -m "Release vX.Y.Z.N"
 git push origin vX.Y.Z.N
 ```
 
 If signing is not yet configured in your environment, set it up before release.
 
-6. Check the `Verify release tag` run.
+7. Check the `Verify release tag` run.
 
 ```bash
 gh run list --workflow "Verify release tag" --limit 5
@@ -133,8 +144,12 @@ gh run watch
 
 It fails when the tag doesn't match `lib/newsmast_mastodon/version.rb`, the
 tagged commit isn't on `mastodon-X.Y.Z`, `CHANGELOG.md` has no dated
-`## [X.Y.Z.N]` heading, or the specs, RuboCop or the gem build fail. No GitHub
-Release is created for a tag that fails.
+`## [X.Y.Z.N]` heading, or the specs, RuboCop or the gem build fail. Its
+`ci-evidence` job also runs the check from step 5 on the tag's commit
+(`script/release/check_ci_evidence.rb`). That job waits up to 45 minutes for a
+CI run that hasn't finished, then fails with the command to re-run it:
+`gh run rerun <run id> --failed`. No GitHub Release is created for a tag that
+fails.
 
 When it passes, its `github-release` job creates the GitHub Release `vX.Y.Z.N`.
 The notes are the Gemfile pin for the tag followed by the version's CHANGELOG
@@ -228,5 +243,6 @@ Use this checklist for each release:
 3. Dated changelog entry in `CHANGELOG.md`.
 4. Tests/lint/build pass.
 5. Release commit merged to `mastodon-X.Y.Z`.
-6. Signed tag `vX.Y.Z.N` created on that branch and pushed.
-7. `Verify release tag` workflow passed and the GitHub Release exists.
+6. `script/release/check_ci_evidence.rb` reports the merged commit ready.
+7. Signed tag `vX.Y.Z.N` created on that branch and pushed.
+8. `Verify release tag` workflow passed and the GitHub Release exists.
