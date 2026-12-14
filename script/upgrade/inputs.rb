@@ -57,8 +57,9 @@ module NewsmastUpgrade
       }
     end
 
+    # Versions of the tools on PATH; they don't change within one command.
     def runtimes
-      {
+      @runtimes ||= {
         "ruby" => RUBY_VERSION,
         "bundler" => command_version("bundle", "--version"),
         "node" => command_version("node", "--version")

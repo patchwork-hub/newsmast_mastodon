@@ -101,6 +101,20 @@ Three tools do most of the local work. None of them pushes, tags or deploys.
     strings.
 
   A result whose inputs have changed since is stale and has to be run again.
+  A step runs only after the steps it needs have passed on the current
+  inputs; otherwise it is recorded as blocked. Both pristine drift checks
+  (`method-drift`, `override-drift`) must pass before anything is installed
+  into the host, and `host-diff` must pass before migrations run.
+
+  A run uses only the PostgreSQL and Redis it starts itself. `prepare`,
+  `analyze` and `verify` refuse to start while `DATABASE_URL`, `DB_HOST`,
+  `REDIS_URL` or similar variables are set.
+
+  `prepare` reuses the run's `work/` trees only when this run created them
+  and the pristine checkout still fetches from upstream Mastodon unchanged.
+  It resets the host only when its changes are ones the installer
+  generates; anything else stops it, so hand edits are never discarded. No
+  command deletes branches, pushes, publishes or deploys.
   `publishable` is true only when every step passed on current inputs from
   clean trees. A result from a dirty tree never counts as evidence for a
   release.
@@ -175,9 +189,9 @@ Mastodon target always resets to `.0`.
 
 | Repo                 | Purpose            | Pattern                       | Example                          |
 | -------------------- | ------------------ | ----------------------------- | -------------------------------- |
-| `newsmast_mastodon`  | upgrade dev branch | `mastodon-X.Y.Z`              | `mastodon-4.6.10`                |
-| `newsmast_mastodon`  | gem patch branch   | `mastodon-X.Y.Z.N`            | `mastodon-4.6.5.3`               |
-| `newsmast_mastodon`  | release tag        | `vX.Y.Z.N`                    | `v4.6.10.0`                      |
+| `newsmast_mastodon`  | release line       | `mastodon-X.Y.Z`              | `mastodon-4.6.10`                |
+| `newsmast_mastodon`  | work branch        | short-lived, merged by PR     | `akp/upgrade-host-diff-check`    |
+| `newsmast_mastodon`  | release tag        | `vX.Y.Z.N` (signed, annotated)| `v4.6.10.0`, patch `v4.6.10.1`   |
 | `patchwork-mastodon` | upgrade branch     | `patchwork-mastodon-X.Y.Z`    | `patchwork-mastodon-4.6.10`      |
 | `patchwork-mastodon` | deploy branch      | `csidnet-X.Y.Z-<stage>`       | `csidnet-4.6.10-production`      |
 
@@ -185,8 +199,12 @@ The `patchwork-mastodon` upgrade branch is a **clean upstream snapshot**
 created from `v<TO_VERSION>` plus only the generated artifacts listed in the
 host modification policy.
 
-Do not introduce ad-hoc suffixes (e.g. `mastodon-4512-signup`); feature work
-belongs on short-lived branches that merge into `mastodon-X.Y.Z` before release.
+Do not introduce ad-hoc suffixes (e.g. `mastodon-4512-signup`). Upgrade work,
+features and patch fixes are made on short-lived branches and merge into
+`mastodon-X.Y.Z` through pull requests, and nothing is pushed directly to a
+release line. A gem patch is another tag on the same line (`vX.Y.Z.N`); there
+are no `mastodon-X.Y.Z.N` branches. See
+[`docs/release-flow.md`](../../release-flow.md).
 
 ---
 

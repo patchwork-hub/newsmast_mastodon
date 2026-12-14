@@ -28,6 +28,25 @@ module NewsmastUpgrade
     }.freeze
     STEPS = PHASES.values.flatten.uniq.freeze
 
+    # Steps that may run only after these passed on the current inputs. Both
+    # pristine drift checks come before the installer writes to the host,
+    # and the host diff policy before migrations.
+    DEPENDS = {
+      "intake" => %w[fetch],
+      "method-drift" => %w[fetch],
+      "override-drift" => %w[fetch],
+      "host-bundle" => %w[fetch services method-drift override-drift],
+      "host-install" => %w[host-bundle],
+      "host-diff" => %w[host-install],
+      "host-db" => %w[services host-diff],
+      "host-boot" => %w[host-db],
+      "host-specs" => %w[host-db]
+    }.freeze
+
+    # A run uses only services it starts itself, so endpoints inherited from
+    # the shell are refused rather than risk migrating a shared database.
+    INHERITED_ENDPOINT = /\A(?:[A-Z_]*DATABASE_URL|DB_HOST|DB_PORT|DB_USER|DB_PASS|DB_NAME|REDIS_URL|REDIS_HOST|ES_HOST)\z/
+
     COMMANDS = {
       "plan" => "Inspect the gem, the host pin and prerequisites, and start a run. Writes only the run's state.",
       "prepare" => "Fetch the pristine upstream tag and the host, and start services. --dry-run shows what it would do.",
@@ -39,11 +58,12 @@ module NewsmastUpgrade
 
     def self.start(argv, **options) = new(**options).run(argv)
 
-    # runner: ->(step, context) { { "status" => "passed"|"failed"|"skipped", "detail" => "..." } }
+    # runner: ->(step, context) { { "status" => "passed"|"failed"|"blocked", "detail" => "..." } }
     # inputs: ->(gem_root:, host_root:) { Inputs hash }
     def initialize(gem_root: File.expand_path("../..", __dir__), out: $stdout, err: $stderr, runner: nil, inputs: nil,
-                   clock: -> { Time.now.utc })
+                   clock: -> { Time.now.utc }, env: ENV)
       @gem_root = gem_root
+      @env = env
       @out = out
       @err = err
       @runner = runner || ShellRunner.new(gem_root)
@@ -219,11 +239,19 @@ module NewsmastUpgrade
     def run_phase(phase, options)
       run = store(options).select(options[:run])
       steps = options[:only] || PHASES.fetch(phase)
+      inherited = @env.keys.grep(INHERITED_ENDPOINT).sort
+      if inherited.any?
+        raise Blocked, "#{inherited.join(', ')} #{inherited.size == 1 ? 'is' : 'are'} set. A run uses only the services " \
+                       "it starts; unset them first."
+      end
+
       run.locked do
         state = load_state(run)
         steps.each do |step|
           inputs = @inputs.call(gem_root: @gem_root, host_root: state["host_path"])
-          result = @runner.call(step, { "run_dir" => run.dir, "target" => state["target"], "from" => state["from"] })
+          result = unmet_dependency(state, step, Inputs.fingerprint(inputs)) ||
+                   @runner.call(step, { "run_dir" => run.dir, "target" => state["target"], "from" => state["from"],
+                                        "run_id" => run.id })
           state["results"][step] = result.slice("status", "detail").merge(
             "phase" => phase,
             "recorded_at" => @clock.call.iso8601,
@@ -237,10 +265,26 @@ module NewsmastUpgrade
         @runner.finish(phase, { "run_dir" => run.dir, "target" => state["target"] }) if @runner.respond_to?(:finish)
         statuses = steps.map { |step| state["results"][step]["status"] }
         if statuses.include?("failed") then FAILED
-        elsif statuses.include?("skipped") then BLOCKED
+        elsif statuses.include?("blocked") then BLOCKED
         else OK
         end
       end
+    end
+
+    def unmet_dependency(state, step, fingerprint)
+      DEPENDS.fetch(step, []).each do |dependency|
+        result = state["results"][dependency]
+        reason = dependency_problem(result, fingerprint)
+        return { "status" => "blocked", "detail" => "needs #{dependency} (#{reason})" } if reason
+      end
+      nil
+    end
+
+    def dependency_problem(result, fingerprint)
+      return "not run" if result.nil?
+      return result["status"] if result["status"] != "passed"
+
+      "stale" if result["inputs_fingerprint"] != fingerprint
     end
 
     def load_state(run)
@@ -293,7 +337,7 @@ module NewsmastUpgrade
       failed = steps.select { |s| s["status"] == "failed" }
       stale = steps.select { |s| s["stale"] }
       missing = steps.select { |s| s["status"] == "not run" }
-      incomplete = stale.any? || missing.any? || steps.any? { |s| s["status"] == "skipped" }
+      incomplete = stale.any? || missing.any? || steps.any? { |s| s["status"] == "blocked" }
       verdict = "passed"
       verdict = "incomplete" if incomplete
       verdict = "failed" if failed.any? || blockers.any?
@@ -341,10 +385,76 @@ module NewsmastUpgrade
     end
   end
 
+  # Variables a step must not inherit: the script starts its own services.
+  CLEAN_ENV = %w[DATABASE_URL DB_HOST DB_PORT DB_USER DB_PASS DB_NAME REDIS_URL REDIS_HOST ES_HOST].to_h { |k| [ k, nil ] }.freeze
+
+  # Decides whether `prepare` may (re)create a run's work trees. It may reuse
+  # them only when this run created them from the expected upstream, and may
+  # reset the host only when its changes are what the installer generates;
+  # anything else may be someone's work and is left alone.
+  class WorkGuard
+    def self.record(work, run_id, target)
+      File.write(File.join(work, ShellRunner::OWNER), "#{JSON.generate('run_id' => run_id, 'target' => target)}\n")
+    end
+
+    def initialize(work, run_id, target, gem_root)
+      @work = work
+      @run_id = run_id
+      @target = target
+      @gem_root = gem_root
+    end
+
+    def problem
+      pristine = File.join(@work, "pristine")
+      host = File.join(@work, "host")
+      return nil unless File.exist?(pristine) || File.exist?(host)
+
+      owner = begin
+        JSON.parse(File.read(File.join(@work, ShellRunner::OWNER)))
+      rescue Errno::ENOENT, JSON::ParserError
+        nil
+      end
+      unless owner && owner["run_id"] == @run_id && owner["target"] == @target
+        return "#{@work} holds trees this run did not create; use a new run"
+      end
+
+      if File.directory?(File.join(pristine, ".git"))
+        origin = git(pristine, "remote", "get-url", "origin")
+        return "#{pristine} fetches from #{origin.inspect}, not #{ShellRunner::UPSTREAM}" unless origin == ShellRunner::UPSTREAM
+        return "#{pristine} has local changes; the drift checks need it pristine" unless git(pristine, "status", "--porcelain").empty?
+      end
+      host_problem(host)
+    end
+
+    private
+
+    def host_problem(host)
+      return nil unless File.exist?(File.join(host, ".git"))
+      return nil if git(host, "status", "--porcelain").empty?
+
+      out, status = Open3.capture2e(File.join(@gem_root, "bin/check-host-diff"), host, "--upstream", "v#{@target}",
+                                    "--gem-root", @gem_root)
+      # A partial install (missing copies, no marker) is fine to reset;
+      # changes outside the generated files are not.
+      foreign = out.lines.grep(/^  - /).grep(/not a generated artifact|changes model code|deletes an upstream|symlinks|mode is/)
+      return nil if status.success? || foreign.empty?
+
+      "#{host} has changes beyond what the installer generates, which prepare would discard: " \
+        "#{foreign.first(3).map(&:strip).join(' ')}"
+    end
+
+    def git(dir, *args)
+      out, _status = Open3.capture2e({ "GIT_OPTIONAL_LOCKS" => "0" }, "git", "-C", dir, *args)
+      out.strip
+    end
+  end
+
   # Runs one step of script/upgrade/local_host_check.sh in the run's work
   # directory, and host-diff with bin/check-host-diff.
   class ShellRunner
     SCRIPT = "script/upgrade/local_host_check.sh"
+    UPSTREAM = "https://github.com/mastodon/mastodon.git"
+    OWNER = "owner.json"
 
     def initialize(gem_root)
       @gem_root = gem_root
@@ -354,14 +464,20 @@ module NewsmastUpgrade
       work = File.join(context["run_dir"], "work")
       return host_diff(work, context) if step == "host-diff"
 
+      if step == "fetch"
+        problem = WorkGuard.new(work, context["run_id"], context["target"], @gem_root).problem
+        return { "status" => "blocked", "detail" => problem } if problem
+      end
+
       args = [ File.join(@gem_root, SCRIPT), "--to", context["target"], "--workdir", work, "--only", step, "--keep-services" ]
       args += [ "--from", context["from"] ] if context["from"]
-      _out, status = Open3.capture2e(*args)
+      _out, status = Open3.capture2e(CLEAN_ENV, *args)
+      WorkGuard.record(work, context["run_id"], context["target"]) if step == "fetch" && status.success?
       summary = JSON.parse(File.read(File.join(work, "summary.json")))
       row = summary.fetch("steps").find { |s| s["step"] == step }
       return { "status" => "failed", "detail" => "no result (exit #{status.exitstatus}); see #{work}/logs" } unless row
 
-      status_name = { "PASS" => "passed", "WARN" => "passed", "FAIL" => "failed", "SKIP" => "skipped" }.fetch(row["status"], "failed")
+      status_name = { "PASS" => "passed", "WARN" => "passed", "FAIL" => "failed", "SKIP" => "blocked" }.fetch(row["status"], "failed")
       detail = row["status"] == "WARN" ? "warning: #{row['detail']}" : row["detail"]
       { "status" => status_name, "detail" => detail }
     rescue Errno::ENOENT, JSON::ParserError => e
@@ -379,7 +495,7 @@ module NewsmastUpgrade
 
     def host_diff(work, context)
       host = File.join(work, "host")
-      return { "status" => "skipped", "detail" => "needs host-install" } unless File.directory?(host)
+      return { "status" => "blocked", "detail" => "needs host-install" } unless File.directory?(host)
 
       out, status = Open3.capture2e(File.join(@gem_root, "bin/check-host-diff"), host, "--upstream", "v#{context['target']}")
       File.write(File.join(work, "logs", "host-diff.log"), out) if File.directory?(File.join(work, "logs"))

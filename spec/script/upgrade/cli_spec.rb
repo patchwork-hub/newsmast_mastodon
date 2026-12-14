@@ -22,7 +22,7 @@ RSpec.describe NewsmastUpgrade::CLI do
   end
 
   def cli(**options)
-    described_class.new(gem_root: @gem, out: out, err: err, runner: runner, clock: clock, **options)
+    described_class.new(gem_root: @gem, out: out, err: err, runner: runner, clock: clock, env: {}, **options)
   end
 
   def upgrade(*argv, **options) = cli(**options).run(argv)
@@ -129,10 +129,10 @@ RSpec.describe NewsmastUpgrade::CLI do
       upgrade("plan", "--to", "4.7.8")
       store = NewsmastUpgrade::RunStore.new(@gem, "4.7.8")
       store.select(nil).locked do
-        expect(upgrade("verify", "--to", "4.7.8")).to eq(3)
+        expect(upgrade("prepare", "--to", "4.7.8")).to eq(3)
         expect(err.string).to include("is in use by another bin/upgrade command")
       end
-      expect(upgrade("verify", "--to", "4.7.8")).to eq(0)
+      expect(upgrade("prepare", "--to", "4.7.8")).to eq(0)
     end
 
     it "keeps the previous state when a write is interrupted" do
@@ -147,6 +147,12 @@ RSpec.describe NewsmastUpgrade::CLI do
 
     it "keeps the steps that finished when a phase is interrupted, and resumes from the rest" do
       upgrade("plan", "--to", "4.7.8")
+      out.truncate(0)
+      upgrade("status", "--to", "4.7.8")
+      expect(out.string).to include("Next: bin/upgrade prepare --to 4.7.8 --run #{run_id}")
+      upgrade("prepare", "--to", "4.7.8")
+      upgrade("analyze", "--to", "4.7.8")
+
       calls = 0
       interrupting = lambda do |step, _context|
         raise Interrupt if (calls += 1) == 3
@@ -154,16 +160,13 @@ RSpec.describe NewsmastUpgrade::CLI do
         { "status" => "passed", "detail" => step }
       end
       expect { upgrade("verify", "--to", "4.7.8", runner: interrupting) }.to raise_error(Interrupt)
-      expect(state["results"].keys).to eq(%w[gem-specs services])
+      expect(state["results"].keys).to include("gem-specs", "services")
+      expect(state["results"]).not_to have_key("host-bundle")
 
       out.truncate(0)
       upgrade("status", "--to", "4.7.8")
-      expect(out.string).to include("Next: bin/upgrade prepare --to 4.7.8 --run #{run_id}")
-      upgrade("prepare", "--to", "4.7.8")
-      upgrade("analyze", "--to", "4.7.8")
-      out.truncate(0)
-      upgrade("status", "--to", "4.7.8")
       expect(out.string).to include("--only host-bundle,host-install,host-diff,host-db,host-boot,host-specs")
+      expect(upgrade("verify", "--to", "4.7.8", "--only", "host-bundle,host-install,host-diff,host-db,host-boot,host-specs")).to eq(0)
     end
 
     it "rejects state written by another schema version" do
@@ -178,12 +181,48 @@ RSpec.describe NewsmastUpgrade::CLI do
   describe "results" do
     before { upgrade("plan", "--from", "4.7.7", "--to", "4.7.8") }
 
-    it "exits 1 on a failed check and 3 when a step was skipped" do
+    it "exits 1 on a failed check and 3 when a step was blocked" do
+      upgrade("prepare", "--to", "4.7.8")
+      upgrade("analyze", "--to", "4.7.8")
       outcomes["host-boot"] = { "status" => "failed", "detail" => "boot error" }
       expect(upgrade("verify", "--to", "4.7.8")).to eq(1)
       outcomes.delete("host-boot")
-      outcomes["intake"] = { "status" => "skipped", "detail" => "needs fetch" }
+      outcomes["intake"] = { "status" => "blocked", "detail" => "needs fetch" }
       expect(upgrade("analyze", "--to", "4.7.8")).to eq(3)
+    end
+
+    it "runs nothing on the host until both pristine drift checks pass, and no migration before the host diff" do
+      upgrade("prepare", "--to", "4.7.8")
+      outcomes["override-drift"] = { "status" => "failed", "detail" => "drift" }
+      upgrade("analyze", "--to", "4.7.8")
+      ran = []
+      recording = ->(step, _context) { ran << step && outcomes[step] }
+      expect(upgrade("verify", "--to", "4.7.8", runner: recording)).to eq(3)
+      expect(ran).to eq(%w[gem-specs services])
+      expect(state.dig("results", "host-bundle")).to include("status" => "blocked", "detail" => "needs override-drift (failed)")
+
+      outcomes.delete("override-drift")
+      upgrade("analyze", "--to", "4.7.8", "--only", "override-drift")
+      outcomes["host-diff"] = { "status" => "failed", "detail" => "extra file" }
+      ran.clear
+      upgrade("verify", "--to", "4.7.8", runner: recording)
+      expect(ran).not_to include("host-db", "host-boot", "host-specs")
+      expect(state.dig("results", "host-db", "detail")).to eq("needs host-diff (failed)")
+    end
+
+    it "blocks a step whose prerequisite is stale" do
+      pass_everything
+      File.write(File.join(@gem, "lib.rb"), "# new\n")
+      git(@gem, "add", "lib.rb")
+      git(@gem, "commit", "-qm", "change")
+      expect(upgrade("verify", "--to", "4.7.8", "--only", "host-install")).to eq(3)
+      expect(state.dig("results", "host-install", "detail")).to eq("needs host-bundle (stale)")
+    end
+
+    it "refuses inherited service endpoints" do
+      expect(upgrade("prepare", "--to", "4.7.8", env: { "DATABASE_URL" => "postgres://shared/prod", "REDIS_URL" => "x" })).to eq(3)
+      expect(err.string).to include("DATABASE_URL, REDIS_URL are set")
+      expect(err.string).not_to include("shared/prod")
     end
 
     it "reports a complete clean run as publishable, without rerunning checks" do
