@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require "json"
 require "open3"
 require "optparse"
@@ -48,7 +49,20 @@ module NewsmastUpgrade
     # the shell are refused rather than risk migrating a shared database.
     SERVICE_TOOLS = %w[initdb pg_ctl psql redis-server redis-cli].freeze
 
-    INHERITED_ENDPOINT = /\A(?:[A-Z_]*DATABASE_URL|DB_HOST|DB_PORT|DB_USER|DB_PASS|DB_NAME|REDIS_URL|REDIS_HOST|ES_HOST)\z/
+    # Mastodon reads separate cache and Sidekiq Redis endpoints
+    # (lib/mastodon/redis_configuration.rb), so those are refused too.
+    ENDPOINT_VARIABLES = (%w[DB_HOST DB_PORT DB_USER DB_PASS DB_NAME ES_HOST ES_PORT] +
+                          [ "", "CACHE_", "SIDEKIQ_" ].product(%w[URL HOST PORT NAMESPACE SENTINELS SENTINEL_SERVICE])
+                                                     .map { |prefix, part| "#{prefix}REDIS_#{part}" }).freeze
+    INHERITED_ENDPOINT = /\A(?:[A-Z_]*DATABASE_URL|#{ENDPOINT_VARIABLES.join('|')})\z/
+
+    # Steps that need the run's PostgreSQL and Redis running. verify stops
+    # them when it finishes, so a retry of these starts them again.
+    SERVICE_STEPS = %w[host-bundle host-db host-boot host-specs].freeze
+
+    # Steps that rewrite a work tree or database that later steps build on:
+    # rerunning one invalidates the results of the steps that depend on it.
+    TREE_WRITERS = %w[fetch host-bundle host-install host-db].freeze
 
     COMMANDS = {
       "plan" => "Inspect the gem, the host pin and prerequisites, and start a run. Writes only the run's state.",
@@ -65,7 +79,7 @@ module NewsmastUpgrade
     # runner: ->(step, context) { { "status" => "passed"|"failed"|"blocked", "detail" => "..." } }
     # inputs: ->(gem_root:, host_root:) { Inputs hash }
     def initialize(gem_root: File.expand_path("../..", __dir__), out: $stdout, err: $stderr, runner: nil, inputs: nil,
-                   clock: -> { Time.now.utc }, env: ENV, tool: nil)
+                   clock: -> { Time.now.utc }, env: ENV, tool: nil, work_trees: nil)
       @gem_root = gem_root
       @env = env
       @tool = tool || method(:on_path?)
@@ -74,6 +88,7 @@ module NewsmastUpgrade
       @runner = runner || ShellRunner.new(gem_root)
       @inputs = inputs || ->(gem_root:, host_root:) { Inputs.collect(gem_root: gem_root, host_root: host_root) }
       @clock = clock
+      @work_trees = work_trees || ->(work) { Inputs.work_trees(work) }
     end
 
     def run(argv)
@@ -174,7 +189,8 @@ module NewsmastUpgrade
 
     def plan_findings(options)
       findings = []
-      add = ->(level, message) { findings << { "level" => level, "message" => message } }
+      # A host pin can hold an authenticated Git URL.
+      add = ->(level, message) { findings << { "level" => level, "message" => Evidence.redact(message, @env) } }
 
       %w[git ruby bundle].each { |tool| add.call("blocker", "#{tool} is not on PATH") unless @tool.call(tool) }
       missing = SERVICE_TOOLS.reject { |tool| @tool.call(tool) }
@@ -305,6 +321,7 @@ module NewsmastUpgrade
       not_applicable = Evidence.not_applicable(Evidence.load_policy(@gem_root))
       run.locked do
         state = load_state(run)
+        invalidate_drifted(state, run)
         steps.each do |step|
           if not_applicable.key?(step)
             @out.puts format("%-7s %-15s %s", "N/A", step, not_applicable[step])
@@ -313,9 +330,11 @@ module NewsmastUpgrade
 
           inputs = @inputs.call(gem_root: @gem_root, host_root: state["host_path"])
           started = @clock.call.iso8601
-          result = unmet_dependency(state, step, Inputs.fingerprint(inputs), not_applicable) ||
+          blocked = unmet_dependency(state, step, Inputs.fingerprint(inputs), not_applicable)
+          result = blocked ||
                    @runner.call(step, { "run_dir" => run.dir, "target" => state["target"], "from" => state["from"],
                                         "run_id" => run.id })
+          invalidate_dependents(state, step) if blocked.nil? && (TREE_WRITERS.include?(step) || result["status"] != "passed")
           record = result.slice("status", "command", "exit_code", "counts", "seed", "evidence")
           record["detail"] = Evidence.redact(result["detail"], @env)
           record["command"] = Evidence.redact(record["command"], @env) if record["command"]
@@ -327,6 +346,7 @@ module NewsmastUpgrade
             "dirty" => inputs.dig("gem", "dirty") || inputs.dig("host", "dirty") || false
           )
           state["inputs"] = inputs
+          state["work_trees"] = @work_trees.call(work_dir(run)) # what bin/upgrade itself left in work/
           run.write_state(state) # persisted after every step, so an interruption keeps what finished
           @out.puts format("%-7s %-15s %s", result["status"].upcase, step, record["detail"])
         end
@@ -339,21 +359,61 @@ module NewsmastUpgrade
       end
     end
 
+    # Checks every prerequisite of the step, direct or not, nearest first.
     def unmet_dependency(state, step, fingerprint, not_applicable)
-      (DEPENDS.fetch(step, []) - not_applicable.keys).each do |dependency|
-        result = state["results"][dependency]
-        reason = dependency_problem(result, fingerprint)
+      prerequisites(step).each do |dependency|
+        next if not_applicable.key?(dependency)
+
+        reason = dependency_problem(state["results"][dependency], fingerprint)
         return { "status" => "blocked", "detail" => "needs #{dependency} (#{reason})" } if reason
       end
       nil
     end
 
+    def prerequisites(step, seen = [])
+      DEPENDS.fetch(step, []).each do |dependency|
+        next if seen.include?(dependency)
+
+        seen << dependency
+        prerequisites(dependency, seen)
+      end
+      seen
+    end
+
+    def dependents(step) = DEPENDS.keys.select { |other| prerequisites(other).include?(step) }
+
     def dependency_problem(result, fingerprint)
       return "not run" if result.nil?
       return result["status"] if result["status"] != "passed"
+      return "stale: #{result['invalidated_by']}" if result["invalidated_by"]
 
       "stale" if result["inputs_fingerprint"] != fingerprint
     end
+
+    # A rerun prerequisite may have reset what its dependents checked (fetch
+    # resets the host), so their results no longer count.
+    def invalidate_dependents(state, step)
+      dependents(step).each do |dependent|
+        result = state["results"][dependent]
+        result["invalidated_by"] ||= "#{step} reran" if result
+      end
+    end
+
+    # Results that depend on a work tree changed outside bin/upgrade since
+    # its last step (an edit, a reset) no longer count.
+    def invalidate_drifted(state, run)
+      drifted = Evidence.drifted_trees(state["work_trees"], @work_trees.call(work_dir(run)))
+      return if drifted.empty?
+
+      state["results"].each do |step, result|
+        tree = (drifted & Evidence::TREES.fetch(step, [])).first
+        result["invalidated_by"] ||= "work/#{tree} changed outside bin/upgrade" if tree
+      end
+      state["work_trees"] = @work_trees.call(work_dir(run))
+      run.write_state(state)
+    end
+
+    def work_dir(run) = File.join(run.dir, "work")
 
     def load_state(run)
       state = run.state or raise Error, "run #{run.id} has no state"
@@ -399,9 +459,13 @@ module NewsmastUpgrade
       run = store(options).select(options[:run])
       run.locked do
         state = load_state(run)
+        inputs = @inputs.call(gem_root: @gem_root, host_root: state["host_path"])
         (state["decisions"] ||= []) << {
           "gate" => options[:gate], "decision" => options[:decision], "by" => options[:by],
-          "note" => Evidence.redact(options[:note], @env), "at" => @clock.call.iso8601
+          "note" => Evidence.redact(options[:note], @env), "at" => @clock.call.iso8601,
+          # The decision is about these inputs; changing them needs a new one.
+          "inputs_fingerprint" => Evidence.decision_fingerprint(inputs, @work_trees.call(work_dir(run))),
+          "gem_commit" => inputs.dig("gem", "commit")
         }
         run.write_state(state)
       end
@@ -412,16 +476,25 @@ module NewsmastUpgrade
     def build_report(run, state)
       inputs = @inputs.call(gem_root: @gem_root, host_root: state["host_path"])
       not_applicable = Evidence.not_applicable(Evidence.load_policy(@gem_root))
-      report = Evidence.build(run_id: run.id, state: state, inputs: inputs, not_applicable: not_applicable)
-      report.merge("next" => next_command(state, report["checks"], run))
+      # Planning blockers (a missing tool, an unknown previous release) are
+      # checked again: one fixed since `plan` no longer vetoes the verdict.
+      plan = plan_findings({ to: state["target"], from: state["from"], host: state["host_path"] })
+      report = Evidence.build(run_id: run.id, state: state, inputs: inputs, not_applicable: not_applicable, plan: plan,
+                              work_trees: @work_trees.call(work_dir(run)))
+      report.merge("next" => next_command(state, report["checks"], run, not_applicable))
     end
 
-    def next_command(state, checks, run)
+    def next_command(state, checks, run, not_applicable = {})
       by_id = checks.to_h { |c| [ c["id"], c ] }
       PHASES.each do |phase, phase_steps|
         todo = phase_steps.reject { |step| %w[passed not_applicable].include?(by_id[step]["status"]) }
         next if todo.empty?
 
+        # verify stops the services when it ends, so a retry that needs them
+        # starts them again.
+        if phase_steps.include?("services") && !not_applicable.key?("services") && todo.intersect?(SERVICE_STEPS)
+          todo = phase_steps & (todo + [ "services" ])
+        end
         only = todo.size == phase_steps.size ? "" : " --only #{todo.join(',')}"
         return "bin/upgrade #{phase} --to #{state['target']} --run #{run.id}#{only}"
       end
@@ -430,7 +503,7 @@ module NewsmastUpgrade
   end
 
   # Variables a step must not inherit: the script starts its own services.
-  CLEAN_ENV = %w[DATABASE_URL DB_HOST DB_PORT DB_USER DB_PASS DB_NAME REDIS_URL REDIS_HOST ES_HOST].to_h { |k| [ k, nil ] }.freeze
+  CLEAN_ENV = ([ "DATABASE_URL" ] + CLI::ENDPOINT_VARIABLES).to_h { |k| [ k, nil ] }.freeze
 
   # Confirms, before a step writes to a database, that the PostgreSQL and
   # Redis on the run's sockets are the ones this run started: PostgreSQL's
@@ -497,6 +570,23 @@ module NewsmastUpgrade
       File.write(File.join(work, ShellRunner::OWNER), "#{JSON.generate(owner)}\n")
     end
 
+    # Claims the work directory for the run before fetch creates anything in
+    # it, so an interrupted fetch can resume. Commits recorded by an earlier
+    # complete fetch are kept; a new claim has none yet.
+    def self.claim(work, run_id, target)
+      FileUtils.mkdir_p(work)
+      path = File.join(work, ShellRunner::OWNER)
+      owner = begin
+        JSON.parse(File.read(path))
+      rescue Errno::ENOENT, JSON::ParserError
+        {}
+      end
+      owner = {} unless owner["run_id"] == run_id && owner["target"] == target
+      claim = { "run_id" => run_id, "target" => target, "pristine_commit" => owner["pristine_commit"],
+                "host_commit" => owner["host_commit"] }
+      File.write(path, "#{JSON.generate(claim)}\n")
+    end
+
     def initialize(work, run_id, target, gem_root)
       @work = work
       @run_id = run_id
@@ -521,7 +611,11 @@ module NewsmastUpgrade
       if File.directory?(File.join(pristine, ".git"))
         origin = git(pristine, "remote", "get-url", "origin")
         return "#{pristine} fetches from #{origin.inspect}, not #{ShellRunner::UPSTREAM}" unless origin == ShellRunner::UPSTREAM
-        return "#{pristine} has local changes; the drift checks need it pristine" unless git(pristine, "status", "--porcelain").empty?
+        # Before a fetch completes (no commit recorded) the clone may have no
+        # checkout yet; fetch checks out the tag and cleans it.
+        if owner["pristine_commit"] && !git(pristine, "status", "--porcelain").empty?
+          return "#{pristine} has local changes; the drift checks need it pristine"
+        end
         moved = moved(pristine, owner["pristine_commit"])
         return "#{pristine} is at #{moved}, not the v#{@target} commit #{owner['pristine_commit']} it was made from" if moved
       end
@@ -541,19 +635,34 @@ module NewsmastUpgrade
       head == recorded ? nil : head
     end
 
+    # What the host diff checker says of an install that is missing or
+    # incomplete, and nothing else: those are fine to reset.
+    INCOMPLETE_INSTALL = [
+      /\A[^:]+: is not what newsmast_mastodon:install writes; run the installer\z/,
+      /\A[^:]+: is missing: run bin\/rails newsmast_mastodon:install\z/,
+      /\AGemfile: does not add newsmast_mastodon\z/
+    ].freeze
+
     def host_problem(host)
       return nil unless File.exist?(File.join(host, ".git"))
       return nil if git(host, "status", "--porcelain").empty?
 
       out, status = Open3.capture2e(File.join(@gem_root, "bin/check-host-diff"), host, "--upstream", "v#{@target}",
                                     "--gem-root", @gem_root)
-      # A partial install (missing copies, no marker) is fine to reset;
-      # changes outside the generated files are not.
-      foreign = out.lines.grep(/^  - /).grep(/not a generated artifact|changes model code|deletes an upstream|symlinks|mode is/)
-      return nil if status.success? || foreign.empty?
+      return nil if status.success?
+
+      # Reset only a partial install. An edited copy, a Gemfile edit, any
+      # other violation or a checker error may be someone's work.
+      violations = out.lines.grep(/^  - /).map { |line| line.strip.delete_prefix("- ") }
+      if status.exitstatus != 1 || violations.empty?
+        return "#{host} has changes and bin/check-host-diff could not check them (exit #{status.exitstatus}: " \
+               "#{out.strip.lines.last.to_s.strip}); prepare would discard them"
+      end
+      foreign = violations.reject { |v| INCOMPLETE_INSTALL.any? { |pattern| v.match?(pattern) } }
+      return nil if foreign.empty?
 
       "#{host} has changes beyond what the installer generates, which prepare would discard: " \
-        "#{foreign.first(3).map(&:strip).join(' ')}"
+        "#{foreign.first(3).join('; ')}"
     end
 
     def git(dir, *args)
@@ -580,6 +689,8 @@ module NewsmastUpgrade
       if step == "fetch"
         problem = WorkGuard.new(work, context["run_id"], context["target"], @gem_root).problem
         return { "status" => "blocked", "detail" => problem } if problem
+
+        WorkGuard.claim(work, context["run_id"], context["target"])
       end
       if ServiceIdentity::MUTATING_STEPS.include?(step) && (problem = ServiceIdentity.new(work).problem)
         return { "status" => "blocked", "detail" => "#{problem}; nothing was written" }
@@ -588,6 +699,8 @@ module NewsmastUpgrade
       args = [ File.join(@gem_root, SCRIPT), "--to", context["target"], "--workdir", work, "--only", step, "--keep-services" ]
       args += [ "--from", context["from"] ] if context["from"]
       started = Time.now.utc.iso8601
+      # A summary left by an earlier invocation must not stand in for this one.
+      FileUtils.rm_f(File.join(work, "summary.json"))
       _out, status = Open3.capture2e(CLEAN_ENV, *args)
       base = { "command" => "#{SCRIPT} #{args.drop(1).join(' ')}", "exit_code" => status.exitstatus,
                "started_at" => started, "finished_at" => Time.now.utc.iso8601, "evidence" => "work/logs/#{step}.log" }
@@ -598,6 +711,10 @@ module NewsmastUpgrade
 
       status_name = { "PASS" => "passed", "WARN" => "passed", "FAIL" => "failed", "SKIP" => "blocked" }.fetch(row["status"], "failed")
       detail = row["status"] == "WARN" ? "warning: #{row['detail']}" : row["detail"]
+      if step == "host-specs" && status_name == "passed" && (problem = host_specs_problem(work, context["target"]))
+        status_name = "failed"
+        detail = "#{row['detail']}; not valid evidence: #{problem}"
+      end
       base.merge("status" => status_name, "detail" => detail).merge(rspec_facts(work, step, row["detail"]))
     rescue Errno::ENOENT, JSON::ParserError => e
       { "status" => "failed", "detail" => "no summary from #{SCRIPT}: #{e.message}" }
@@ -615,6 +732,25 @@ module NewsmastUpgrade
       facts
     rescue JSON::ParserError
       facts
+    end
+
+    # The host suite counts only when script/ci/check_spec_results.rb accepts
+    # its report and boot identity under config/upgrade_policy.yml: every
+    # pending example approved, every required regression passed, and the
+    # suite booted in strict host mode on the target. nil when it does.
+    def host_specs_problem(work, target)
+      logs = File.join(work, "logs")
+      out, status = Open3.capture2e(
+        RbConfig.ruby, File.join(@gem_root, "script/ci/check_spec_results.rb"), "--suite", "host",
+        "--results", File.join(logs, "host-specs.json"), "--identity", File.join(logs, "host-specs.identity.json"),
+        "--exit-code", "0", "--policy", File.join(@gem_root, "config/upgrade_policy.yml"),
+        "--expect-mastodon-version", target
+      )
+      File.write(File.join(logs, "host-specs.check.log"), out) if File.directory?(logs)
+      return nil if status.success?
+
+      errors = out.lines.grep(/^::error::/).map { |line| line.delete_prefix("::error::").strip }
+      errors.empty? ? "check_spec_results.rb exited #{status.exitstatus}" : errors.first(3).join("; ")
     end
 
     def finish(phase, context)

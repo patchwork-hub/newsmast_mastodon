@@ -43,6 +43,17 @@ module NewsmastUpgrade
       end
     end
 
+    # Digests of the run-owned trees under work/ (pristine and host): commit,
+    # uncommitted changes and lockfiles. A missing tree is nil.
+    def work_trees(work)
+      %w[pristine host].to_h do |name|
+        dir = File.join(work, name)
+        [ name, File.exist?(File.join(dir, ".git")) ? tree(dir, lockfiles: %w[Gemfile.lock yarn.lock]) : nil ]
+      end
+    rescue Error
+      %w[pristine host].to_h { |name| [ name, "unreadable" ] }
+    end
+
     def tree(root, lockfiles:)
       commit, = git(root, "rev-parse", "HEAD")
       status, = git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
