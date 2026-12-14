@@ -264,13 +264,16 @@ end
 RSpec.describe "script/ci/check_spec_results.rb" do
   let(:script) { File.expand_path("../../../script/ci/check_spec_results.rb", __dir__) }
 
+  # The script also redacts secret-looking variables it inherits, such as
+  # DB_PASS=postgres in the host-integration job, so the fixture's URL uses a
+  # scheme no CI secret contains.
   def results(status: "passed")
     examples = [
       { "id" => "./spec/a_spec.rb[1:1]", "full_description" => "A works", "status" => "passed",
         "file_path" => "./spec/a_spec.rb", "line_number" => 1 },
       { "id" => "./spec/b_spec.rb[1:1]", "full_description" => "B works", "status" => status,
         "file_path" => "./spec/b_spec.rb", "line_number" => 2,
-        "exception" => { "message" => "could not connect to postgres://app:s3cr3t-pw@db:5432/app" } }
+        "exception" => { "message" => "could not connect to amqp://app:s3cr3t-pw@broker:5672/app" } }
     ]
     {
       "seed" => 1, "examples" => examples,
@@ -306,7 +309,7 @@ RSpec.describe "script/ci/check_spec_results.rb" do
       evidence = Dir[File.join(dir, "evidence", "*")].to_h { |path| [ File.basename(path), File.read(path) ] }
       expect(evidence.keys).to contain_exactly("summary.json", "results.json", "identity.json", "console.log")
       expect(evidence.values.join).not_to include("s3cr3t-pw", "abcd1234")
-      expect(evidence["results.json"]).to include("postgres://[REDACTED]@db:5432/app")
+      expect(evidence["results.json"]).to include("amqp://[REDACTED]@broker:5672/app")
       expect(evidence["console.log"]).to include("token=[REDACTED]")
     end
   end
