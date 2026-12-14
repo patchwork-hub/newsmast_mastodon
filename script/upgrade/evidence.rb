@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "date"
 require "json"
 require "yaml"
 require_relative "inputs"
@@ -14,7 +15,7 @@ module NewsmastUpgrade
 
     SCOPES = {
       "preflight" => "gem", "fetch" => "upstream", "intake" => "upstream", "method-drift" => "gem",
-      "override-drift" => "gem", "compat-specs" => "gem", "gem-specs" => "gem", "services" => "run",
+      "override-drift" => "gem", "compat-specs" => "gem", "gem-specs" => "gem", "services" => "run", "search" => "run",
       "host-bundle" => "host", "host-install" => "host", "host-diff" => "host", "host-db" => "host",
       "host-boot" => "host", "host-specs" => "host"
     }.freeze
@@ -26,7 +27,7 @@ module NewsmastUpgrade
       { "id" => "gem_release", "title" => "Gem release readiness",
         "checks" => %w[preflight fetch intake method-drift override-drift compat-specs gem-specs] },
       { "id" => "host_readiness", "title" => "Host readiness",
-        "checks" => %w[services host-bundle host-install host-diff host-db host-boot host-specs] },
+        "checks" => %w[services search host-bundle host-install host-diff host-db host-boot host-specs] },
       { "id" => "staging_acceptance", "title" => "Staging acceptance", "decision" => true },
       { "id" => "production_approval", "title" => "Production approval", "decision" => true }
     ].freeze
@@ -57,10 +58,10 @@ module NewsmastUpgrade
 
     def load_policy(gem_root)
       path = File.join(gem_root, "config/upgrade_policy.yml")
-      File.file?(path) ? YAML.safe_load_file(path) : {}
+      File.file?(path) ? YAML.safe_load_file(path, permitted_classes: [ Date ]) : {}
     end
 
-    def build(run_id:, state:, inputs:, not_applicable: {})
+    def build(run_id:, state:, inputs:, not_applicable: {}, policy: {})
       fingerprint = Inputs.fingerprint(inputs)
       changed = Inputs.changed(state["inputs"], inputs)
       checks = SCOPES.keys.map { |id| check(id, state["results"][id], fingerprint, changed, not_applicable[id]) }
@@ -69,6 +70,9 @@ module NewsmastUpgrade
       gates = gates(by_id, decisions)
       blockers = Array(state["plan"]).select { |f| f["level"] == "blocker" }.map { |f| f["message"] }
       blockers += checks.select { |c| c["status"] == "failed" }.map { |c| "#{c['id']} failed: #{c['detail']}" }
+      security(policy, state.dig("results", "host-specs")).each do |r|
+        blockers << "#{r['file']} (required regression) #{r['status']}" if [ "failed", "no examples passed" ].include?(r["status"])
+      end
       verdict = verdict(checks, blockers)
 
       {
@@ -86,7 +90,10 @@ module NewsmastUpgrade
         "gates" => gates,
         "decisions" => decisions,
         "blockers" => blockers,
-        "outstanding" => outstanding(checks, gates)
+        "outstanding" => outstanding(checks, gates),
+        "migrations" => state.dig("results", "intake", "facts", "migrations"),
+        "security" => security(policy, state.dig("results", "host-specs")),
+        "exceptions" => exceptions(policy)
       }
     end
 
@@ -141,6 +148,38 @@ module NewsmastUpgrade
         gates.select { |g| g["status"] == "pending" }.map { |g| "#{g['title']}: needs a decision" }
     end
 
+    # The host suite's required regressions (config/upgrade_policy.yml) and
+    # how each ran in the recorded host-specs step.
+    def security(policy, result)
+      Array(policy.is_a?(Hash) ? policy.dig("suites", "host", "required") : nil).map do |entry|
+        counts = result&.dig("facts", "examples", entry["file"])
+        { "file" => entry["file"], "reason" => entry["reason"], "status" => regression_status(counts), "counts" => counts }
+      end
+    end
+
+    def regression_status(counts)
+      return "not run" if counts.nil?
+      return "failed" if counts["failed"].positive?
+      return "no examples passed" if counts["passed"].zero?
+
+      "passed"
+    end
+
+    def migrations_markdown(migrations)
+      return "Not recorded: run `intake` with `--from`.\n" if migrations.nil?
+      return "None added upstream in this range.\n" if migrations.empty?
+
+      migrations.map { |m| "- `#{m}`\n" }.join
+    end
+
+    # Pending host examples the policy allows, with who owns each and when
+    # the exception must be reviewed again.
+    def exceptions(policy)
+      Array(policy.is_a?(Hash) ? policy.dig("suites", "host", "pending_exceptions") : nil).map do |entry|
+        entry.slice("file", "description", "reason", "owner").merge("expires" => entry["expires"].to_s)
+      end
+    end
+
     def upstream(state)
       target = "v#{state['target']}"
       links = { "release" => "https://github.com/mastodon/mastodon/releases/tag/#{target}" }
@@ -189,7 +228,19 @@ module NewsmastUpgrade
         status = c["status"] + (c["dirty"] ? " (dirty tree)" : "")
         md << "| #{c['id']} | #{c['scope']} | #{status} | #{counts} | #{c['finished_at']} | #{c['evidence']} | #{cell(c['detail'])} |\n"
       end
-      md << "\nMigrations and upstream security coverage are in the `intake` and `host-specs` evidence.\n"
+      md << "\n## Upstream migrations\n\n"
+      md << migrations_markdown(report["migrations"])
+      md << "\n## Security coverage\n\nRequired regressions in the host suite (`config/upgrade_policy.yml`):\n\n"
+      md << "| Spec | Why | Status | Passed / failed / pending |\n| --- | --- | --- | --- |\n"
+      report["security"].each do |r|
+        counts = r["counts"]&.then { |c| "#{c['passed']} / #{c['failed']} / #{c['pending']}" }
+        md << "| `#{r['file']}` | #{cell(r['reason'])} | #{r['status']} | #{counts} |\n"
+      end
+      md << "\n## Policy exceptions and owners\n\n"
+      md << (report["exceptions"].empty? ? "None.\n" : "| Spec | Example | Owner | Review by |\n| --- | --- | --- | --- |\n")
+      report["exceptions"].each do |e|
+        md << "| `#{e['file']}` | #{cell(e['description'])} | #{e['owner']} | #{e['expires']} |\n"
+      end
       md << "\n## Outstanding\n\n#{list(report['outstanding'] + report['blockers'])}"
       md << "\n## Decisions\n\n"
       md << (report["decisions"].empty? ? "None recorded. Record one with `bin/upgrade decide`.\n" : "")

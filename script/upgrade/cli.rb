@@ -7,6 +7,7 @@ require "time"
 require_relative "run_store"
 require_relative "inputs"
 require_relative "evidence"
+require_relative "search_service"
 
 module NewsmastUpgrade
   # bin/upgrade: one command for a Mastodon upgrade cycle, with its state in
@@ -25,7 +26,7 @@ module NewsmastUpgrade
     PHASES = {
       "prepare" => %w[preflight fetch services],
       "analyze" => %w[preflight fetch intake method-drift override-drift compat-specs],
-      "verify" => %w[gem-specs services host-bundle host-install host-diff host-db host-boot host-specs]
+      "verify" => %w[gem-specs services search host-bundle host-install host-diff host-db host-boot host-specs]
     }.freeze
     STEPS = PHASES.values.flatten.uniq.freeze
 
@@ -39,7 +40,8 @@ module NewsmastUpgrade
       "host-bundle" => %w[fetch services method-drift override-drift],
       "host-install" => %w[host-bundle],
       "host-diff" => %w[host-install],
-      "host-db" => %w[services host-diff],
+      "search" => %w[services],
+      "host-db" => %w[services search host-diff],
       "host-boot" => %w[host-db],
       "host-specs" => %w[host-db]
     }.freeze
@@ -316,7 +318,7 @@ module NewsmastUpgrade
           result = unmet_dependency(state, step, Inputs.fingerprint(inputs), not_applicable) ||
                    @runner.call(step, { "run_dir" => run.dir, "target" => state["target"], "from" => state["from"],
                                         "run_id" => run.id })
-          record = result.slice("status", "command", "exit_code", "counts", "seed", "evidence")
+          record = result.slice("status", "command", "exit_code", "counts", "seed", "evidence", "facts")
           record["detail"] = Evidence.redact(result["detail"], @env)
           record["command"] = Evidence.redact(record["command"], @env) if record["command"]
           state["results"][step] = record.merge(
@@ -330,7 +332,7 @@ module NewsmastUpgrade
           run.write_state(state) # persisted after every step, so an interruption keeps what finished
           @out.puts format("%-7s %-15s %s", result["status"].upcase, step, record["detail"])
         end
-        @runner.finish(phase, { "run_dir" => run.dir, "target" => state["target"] }) if @runner.respond_to?(:finish)
+        @runner.finish(phase, { "run_dir" => run.dir, "target" => state["target"], "run_id" => run.id }) if @runner.respond_to?(:finish)
         statuses = (steps - not_applicable.keys).map { |step| state["results"][step]["status"] }
         if statuses.include?("failed") then FAILED
         elsif statuses.include?("blocked") then BLOCKED
@@ -411,8 +413,9 @@ module NewsmastUpgrade
 
     def build_report(run, state)
       inputs = @inputs.call(gem_root: @gem_root, host_root: state["host_path"])
-      not_applicable = Evidence.not_applicable(Evidence.load_policy(@gem_root))
-      report = Evidence.build(run_id: run.id, state: state, inputs: inputs, not_applicable: not_applicable)
+      policy = Evidence.load_policy(@gem_root)
+      report = Evidence.build(run_id: run.id, state: state, inputs: inputs, not_applicable: Evidence.not_applicable(policy),
+                              policy: policy)
       report.merge("next" => next_command(state, report["checks"], run))
     end
 
@@ -581,14 +584,17 @@ module NewsmastUpgrade
         problem = WorkGuard.new(work, context["run_id"], context["target"], @gem_root).problem
         return { "status" => "blocked", "detail" => problem } if problem
       end
-      if ServiceIdentity::MUTATING_STEPS.include?(step) && (problem = ServiceIdentity.new(work).problem)
+      search = SearchService.new(work, context["run_id"])
+      return search.start if step == "search"
+
+      if ServiceIdentity::MUTATING_STEPS.include?(step) && (problem = ServiceIdentity.new(work).problem || search.problem)
         return { "status" => "blocked", "detail" => "#{problem}; nothing was written" }
       end
 
       args = [ File.join(@gem_root, SCRIPT), "--to", context["target"], "--workdir", work, "--only", step, "--keep-services" ]
       args += [ "--from", context["from"] ] if context["from"]
       started = Time.now.utc.iso8601
-      _out, status = Open3.capture2e(CLEAN_ENV, *args)
+      _out, status = Open3.capture2e(CLEAN_ENV.merge(search.host_env), *args)
       base = { "command" => "#{SCRIPT} #{args.drop(1).join(' ')}", "exit_code" => status.exitstatus,
                "started_at" => started, "finished_at" => Time.now.utc.iso8601, "evidence" => "work/logs/#{step}.log" }
       WorkGuard.record(work, context["run_id"], context["target"]) if step == "fetch" && status.success?
@@ -598,9 +604,40 @@ module NewsmastUpgrade
 
       status_name = { "PASS" => "passed", "WARN" => "passed", "FAIL" => "failed", "SKIP" => "blocked" }.fetch(row["status"], "failed")
       detail = row["status"] == "WARN" ? "warning: #{row['detail']}" : row["detail"]
-      base.merge("status" => status_name, "detail" => detail).merge(rspec_facts(work, step, row["detail"]))
+      result = base.merge("status" => status_name, "detail" => detail).merge(rspec_facts(work, step, row["detail"]))
+      facts = step_facts(work, step, context)
+      facts ? result.merge("facts" => facts) : result
     rescue Errno::ENOENT, JSON::ParserError => e
       { "status" => "failed", "detail" => "no summary from #{SCRIPT}: #{e.message}" }
+    end
+
+    # What the report lists from a step: the migrations upstream added
+    # (intake), and how the policy's required regressions ran (host-specs).
+    def step_facts(work, step, context)
+      case step
+      when "intake"
+        return nil unless context["from"]
+
+        out, status = Open3.capture2e("git", "-C", File.join(work, "pristine"), "diff", "--name-only", "--diff-filter=A",
+                                      "v#{context['from']}", "v#{context['target']}", "--", "db/migrate", "db/post_migrate")
+        status.success? ? { "migrations" => out.split("\n").sort } : nil
+      when "host-specs"
+        json = File.join(work, "logs", "host-specs.json")
+        File.file?(json) ? { "examples" => required_examples(JSON.parse(File.read(json))) } : nil
+      end
+    rescue JSON::ParserError
+      nil
+    end
+
+    # Per spec file the policy requires in the host suite: how many of its
+    # examples ran, failed and were pending.
+    def required_examples(report)
+      policy = Evidence.load_policy(@gem_root)
+      Array(policy.dig("suites", "host", "required")).to_h do |entry|
+        file = entry["file"]
+        examples = Array(report["examples"]).select { |e| e["file_path"].to_s.delete_prefix("./") == file }
+        [ file, %w[passed failed pending].to_h { |st| [ st, examples.count { |e| e["status"] == st } ] } ]
+      end
     end
 
     # Counts from the step's detail ("N examples, F failures, P pending, L
@@ -620,6 +657,7 @@ module NewsmastUpgrade
     def finish(phase, context)
       return unless phase == "verify"
 
+      SearchService.new(File.join(context["run_dir"], "work"), context["run_id"]).stop
       Open3.capture2e(File.join(@gem_root, SCRIPT), "--to", context["target"], "--workdir",
                       File.join(context["run_dir"], "work"), "--stop-services")
     end

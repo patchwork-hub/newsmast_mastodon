@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "date"
 require "fileutils"
 require "stringio"
 require "tmpdir"
@@ -92,6 +93,52 @@ RSpec.describe NewsmastUpgrade::Evidence do
   it "escapes backslashes and pipes in table cells" do
     results = state["results"].merge("intake" => result(detail: "a|b \\| c\\\nnext"))
     expect(described_class.markdown(build(state(results)))).to include("| a\\|b \\\\\\| c\\\\ next |")
+  end
+
+  describe "report contents" do
+    let(:policy) do
+      { "suites" => { "host" => {
+        "required" => [ { "file" => "spec/integration/upstream_security_spec.rb", "reason" => "LD-signature fix" } ],
+        "pending_exceptions" => [ { "file" => "spec/a_spec.rb", "description" => "A skips in a host", "reason" => "standalone only",
+                                    "owner" => "@team", "expires" => Date.new(2027, 6, 30) } ]
+      } } }
+    end
+
+    def with_host_specs(counts)
+      results = state["results"].merge(
+        "intake" => result(facts: { "migrations" => [ "db/migrate/20261201000000_add_x.rb" ] }),
+        "host-specs" => result(facts: { "examples" => { "spec/integration/upstream_security_spec.rb" => counts } })
+      )
+      build(state(results), policy: policy)
+    end
+
+    it "lists upstream migrations, required regressions and exception owners" do
+      report = with_host_specs({ "passed" => 3, "failed" => 0, "pending" => 0 })
+      expect(report["security"]).to eq([ { "file" => "spec/integration/upstream_security_spec.rb", "reason" => "LD-signature fix",
+                                            "status" => "passed", "counts" => { "passed" => 3, "failed" => 0, "pending" => 0 } } ])
+      md = described_class.markdown(report)
+      expect(md).to include("## Upstream migrations\n\n- `db/migrate/20261201000000_add_x.rb`",
+                            "| `spec/integration/upstream_security_spec.rb` | LD-signature fix | passed | 3 / 0 / 0 |",
+                            "| `spec/a_spec.rb` | A skips in a host | @team | 2027-06-30 |")
+      expect(report).to include("verdict" => "passed")
+    end
+
+    it "blocks on a required regression that failed or never passed" do
+      expect(with_host_specs({ "passed" => 2, "failed" => 1, "pending" => 0 })["blockers"])
+        .to include("spec/integration/upstream_security_spec.rb (required regression) failed")
+      expect(with_host_specs({ "passed" => 0, "failed" => 0, "pending" => 2 })["verdict"]).to eq("failed")
+    end
+
+    it "says what is missing before the steps ran" do
+      report = build(state({}), policy: policy)
+      expect(report["security"].first["status"]).to eq("not run")
+      expect(described_class.markdown(report)).to include("Not recorded: run `intake` with `--from`.")
+    end
+  end
+
+  it "loads the repository's real policy, dates included" do
+    policy = described_class.load_policy(File.expand_path("../../..", __dir__))
+    expect(described_class.exceptions(policy)).to all(include("owner" => a_string_starting_with("@"), "expires" => /\A\d{4}-\d{2}-\d{2}\z/))
   end
 
   it "keeps reviewer notes when the report is rendered again" do

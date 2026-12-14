@@ -194,12 +194,12 @@ RSpec.describe NewsmastUpgrade::CLI do
       end
       expect { upgrade("verify", "--to", "4.7.8", runner: interrupting) }.to raise_error(Interrupt)
       expect(state["results"].keys).to include("gem-specs", "services")
-      expect(state["results"]).not_to have_key("host-bundle")
+      expect(state["results"]).not_to have_key("search")
 
       out.truncate(0)
       upgrade("status", "--to", "4.7.8")
-      expect(out.string).to include("--only host-bundle,host-install,host-diff,host-db,host-boot,host-specs")
-      expect(upgrade("verify", "--to", "4.7.8", "--only", "host-bundle,host-install,host-diff,host-db,host-boot,host-specs")).to eq(0)
+      expect(out.string).to include("--only search,host-bundle,host-install,host-diff,host-db,host-boot,host-specs")
+      expect(upgrade("verify", "--to", "4.7.8", "--only", "search,host-bundle,host-install,host-diff,host-db,host-boot,host-specs")).to eq(0)
     end
 
     it "rejects state written by another schema version" do
@@ -231,7 +231,7 @@ RSpec.describe NewsmastUpgrade::CLI do
       ran = []
       recording = ->(step, _context) { ran << step && outcomes[step] }
       expect(upgrade("verify", "--to", "4.7.8", runner: recording)).to eq(3)
-      expect(ran).to eq(%w[gem-specs services])
+      expect(ran).to eq(%w[gem-specs services search])
       expect(state.dig("results", "host-bundle")).to include("status" => "blocked", "detail" => "needs override-drift (failed)")
 
       outcomes.delete("override-drift")
