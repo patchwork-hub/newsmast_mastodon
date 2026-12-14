@@ -165,6 +165,11 @@ module HostDiff
     end
     violations << [ manifest::MARKER, "is missing: run bin/rails newsmast_mastodon:install" ] unless changed.key?(manifest::MARKER)
     violations << [ "Gemfile", "does not add newsmast_mastodon" ] unless changed.key?("Gemfile")
+    # A release host must resolve the engine from the tag even if the
+    # lockfile happens to equal upstream's.
+    if mode == :release && !changed.key?("Gemfile.lock")
+      violations.concat(check_lockfile(candidate.call("Gemfile.lock").to_s, gem, mode, notices))
+    end
 
     if reference
       violations.concat(compare_reference(changes, reference, candidate))
@@ -228,12 +233,18 @@ module HostDiff
     calls = gem_calls(result.value)
     return [ [ "Gemfile", "has #{calls.size} newsmast_mastodon entries, expected one" ] ] unless calls.size == 1
 
-    call, depth = calls.first
-    return [ [ "Gemfile", "the newsmast_mastodon entry must be top level, not inside a block" ] ] unless depth.zero?
+    # Only a statement of its own in the file's body is sure to run: not one
+    # in a block, a condition or an expression such as `false && gem ...`.
+    call = calls.first
+    unless result.value.statements.body.include?(call)
+      return [ [ "Gemfile", "the newsmast_mastodon entry must be a top-level statement of its own" ] ]
+    end
 
-    lines = text.lines
-    rest = lines[0...(call.location.start_line - 1)] + lines[call.location.end_line..]
-    unless significant(rest) == significant(upstream_text.lines)
+    # Remove only the call itself, so anything else on its line still counts
+    # as a change.
+    bytes = text.b
+    rest = bytes.byteslice(0, call.location.start_offset) + bytes.byteslice(call.location.end_offset..)
+    unless significant(rest.force_encoding(text.encoding).lines) == significant(upstream_text.lines)
       return [ [ "Gemfile", "changes more than the newsmast_mastodon entry" ] ]
     end
 
@@ -301,13 +312,12 @@ module HostDiff
     end
   end
 
-  def gem_calls(node, depth = 0, found = [])
+  def gem_calls(node, found = [])
     if node.is_a?(Prism::CallNode) && node.receiver.nil? && node.name == :gem
       first = node.arguments&.arguments&.first
-      found << [ node, depth ] if first.is_a?(Prism::StringNode) && first.unescaped == GEM_NAME
+      found << node if first.is_a?(Prism::StringNode) && first.unescaped == GEM_NAME
     end
-    nested = node.is_a?(Prism::BlockNode) || node.is_a?(Prism::IfNode) || node.is_a?(Prism::UnlessNode)
-    node.compact_child_nodes.each { |child| gem_calls(child, depth + (nested ? 1 : 0), found) }
+    node.compact_child_nodes.each { |child| gem_calls(child, found) }
     found
   end
 

@@ -162,12 +162,38 @@ RSpec.describe "bin/check-host-diff" do
     expect(release_check.last).to include("Gemfile: release pins must be exactly")
   end
 
+  it "rejects a pin that may never run, and other dependencies on the pin's line" do
+    generate(@host, pin: %(false && gem("newsmast_mastodon", path: "/gem")))
+    expect(check.last).to include("Gemfile: the newsmast_mastodon entry must be a top-level statement of its own")
+
+    generate(@host, pin: %(gem "newsmast_mastodon", path: "/gem" if ENV["X"]))
+    expect(check.last).to include("Gemfile: the newsmast_mastodon entry must be a top-level statement of its own")
+
+    generate(@host, pin: %(gem "newsmast_mastodon", path: "/gem"; gem "unexpected"))
+    status, output = check
+    expect(status).to eq(1)
+    expect(output).to include("Gemfile: changes more than the newsmast_mastodon entry")
+  end
+
+  it "validates the lockfile in release mode even when it equals upstream's" do
+    [ @host, @reference ].each { |dir| File.write(File.join(dir, "Gemfile.lock"), upstream_lockfile) }
+    status, output = release_check
+    expect(status).to eq(1)
+    expect(output).to include("Gemfile.lock: has no GIT source for newsmast_mastodon")
+  end
+
+  it "refuses the candidate as its own reference" do
+    status, output = check("--release", "v4.7.7.1", "--reference", @host)
+    expect(status).to eq(2)
+    expect(output).to include("--reference must be a separate clean generation")
+  end
+
   it "rejects other Gemfile changes and a pin inside a group" do
     File.write(File.join(@host, "Gemfile"), "#{upstream_gemfile}gem \"sidekiq-extra\"\n#{release_pin}\n")
     expect(release_check.last).to include("Gemfile: changes more than the newsmast_mastodon entry")
 
     File.write(File.join(@host, "Gemfile"), "#{upstream_gemfile}group :production do\n  #{release_pin}\nend\n")
-    expect(release_check.last).to include("Gemfile: the newsmast_mastodon entry must be top level")
+    expect(release_check.last).to include("Gemfile: the newsmast_mastodon entry must be a top-level statement of its own")
   end
 
   it "rejects deletions, mode changes and symlinks" do

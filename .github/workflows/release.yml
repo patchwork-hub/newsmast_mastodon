@@ -2,7 +2,8 @@ name: Verify release tag
 
 # The gem is not published to RubyGems. A release is a signed `vX.Y.Z.N` tag
 # on the `mastodon-X.Y.Z` branch, and hosts pin that tag as a git source.
-# This workflow checks that a pushed tag is a valid release and, once it is,
+# This workflow checks that a pushed tag is a valid release, and that CI
+# passed on its exact commit on the release branch. Once both hold, it
 # creates the GitHub Release for it with the version's CHANGELOG entry. When
 # the tag is the newest release, it then merges the release into main.
 
@@ -108,8 +109,33 @@ jobs:
       - name: Build gem
         run: bundle exec rake build
 
+  # The tag's commit must already have passed CI on its release branch: the
+  # newest push run of ci.yml for exactly that commit, every required job
+  # green, and valid spec evidence for this version. Runs in parallel with
+  # `verify` and waits up to 45 minutes if that CI run hasn't finished.
+  ci-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: script
+
+      - name: Require a passing CI run for the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ruby script/release/check_ci_evidence.rb --tag "$GITHUB_REF_NAME" \
+            --expect-sha "$GITHUB_SHA" --wait 2700 --interval 60
+
   github-release:
-    needs: verify
+    needs: [verify, ci-evidence]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
