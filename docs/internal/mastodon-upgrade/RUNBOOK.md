@@ -68,7 +68,53 @@ version** (`X.Y.Z.N` for Mastodon `X.Y.Z`), so any developer running Mastodon
 
 ### Automation
 
-Two tools do most of the local work. Neither pushes, tags or deploys.
+Three tools do most of the local work. None of them pushes, tags or deploys.
+
+- **`bin/upgrade`** runs a cycle as a resumable run, with recorded state.
+  `plan` checks the gem, an optional host checkout and the prerequisites,
+  then starts a run. `prepare`, `analyze` and `verify` run the steps of the
+  script below in the run's own work directory. `verify` also runs
+  `bin/check-host-diff` against the installed host. `status` shows what
+  passed, failed or went stale, and the next command. `report` writes
+  `report.json` and `report.md` from the recorded results, without rerunning
+  anything:
+
+  ```bash
+  bin/upgrade plan --from <FROM_VERSION> --to <TO_VERSION> [--host PATH]
+  bin/upgrade prepare --to <TO_VERSION> --dry-run
+  bin/upgrade prepare --to <TO_VERSION>
+  bin/upgrade analyze --to <TO_VERSION>
+  bin/upgrade verify --to <TO_VERSION>
+  bin/upgrade status --to <TO_VERSION>
+  bin/upgrade report --to <TO_VERSION>
+  ```
+
+  Each run lives in `tmp/upgrade/<TO_VERSION>/<run-id>/`, which Git ignores.
+  `state.json` is written atomically after every step, so an interrupted
+  phase keeps the steps that finished. A lock stops two commands from using
+  one run at once. When more than one run exists, pass `--run <run-id>`; the
+  command refuses to guess. Each result records what it depended on:
+  - gem and host commits, and a digest of uncommitted changes;
+  - lockfile and policy hashes;
+  - the Ruby, Bundler and Node versions;
+  - the host and port of the services. Never credentials or connection
+    strings.
+
+  A result whose inputs have changed since is stale and has to be run again.
+  `publishable` is true only when every step passed on current inputs from
+  clean trees. A result from a dirty tree never counts as evidence for a
+  release.
+
+  | Command | Writes | Network |
+  | --- | --- | --- |
+  | `plan` | the new run's `state.json` | no |
+  | `prepare --dry-run`, `status` | nothing | no |
+  | `prepare`, `analyze`, `verify` | the run's `state.json` and `work/` | `prepare` and `analyze` fetch upstream; `verify` runs `bundle install` |
+  | `report` | the run's `report.json` and `report.md` | no |
+
+  Exit status: 0 success, 1 a check failed, 2 invalid invocation, 3 blocked.
+  Blocked covers a prerequisite missing, a step skipped because one it needs
+  didn't pass, no run to resume, or the run in use.
 
 - **`script/upgrade/local_host_check.sh`** runs the local gates of Phases
   B.5, C (version sync, migration guard), D and E.1 to E.4 against a fresh

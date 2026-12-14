@@ -1,0 +1,228 @@
+# frozen_string_literal: true
+
+require "fileutils"
+require "open3"
+require "stringio"
+require "tmpdir"
+require_relative "../../../script/upgrade/cli"
+
+RSpec.describe NewsmastUpgrade::CLI do
+  let(:out) { StringIO.new }
+  let(:err) { StringIO.new }
+  let(:outcomes) { Hash.new { |_h, step| { "status" => "passed", "detail" => "#{step} ok" } } }
+  let(:runner) { ->(step, _context) { outcomes[step] } }
+  let(:clock) { -> { Time.utc(2026, 12, 14, 12, 0, 0) } }
+
+  def git(repo, *args)
+    output, error, status = Open3.capture3("git", "-C", repo, "-c", "user.name=spec", "-c", "user.email=spec@example.test",
+                                           "-c", "commit.gpgsign=false", *args)
+    raise "git #{args.join(' ')} failed: #{error}" unless status.success?
+
+    output
+  end
+
+  def cli(**options)
+    described_class.new(gem_root: @gem, out: out, err: err, runner: runner, clock: clock, **options)
+  end
+
+  def upgrade(*argv, **options) = cli(**options).run(argv)
+
+  def run_id = Dir.children(File.join(@gem, "tmp/upgrade/4.7.8")).first
+
+  def state = JSON.parse(File.read(File.join(@gem, "tmp/upgrade/4.7.8", run_id, "state.json")))
+
+  def pass_everything
+    expect(upgrade("prepare", "--to", "4.7.8")).to eq(0)
+    expect(upgrade("analyze", "--to", "4.7.8")).to eq(0)
+    expect(upgrade("verify", "--to", "4.7.8")).to eq(0)
+  end
+
+  around do |example|
+    Dir.mktmpdir do |gem|
+      @gem = gem
+      git(gem, "init", "-q")
+      File.write(File.join(gem, ".gitignore"), "/tmp/\n")
+      File.write(File.join(gem, "newsmast_mastodon.gemspec"), <<~RUBY)
+        Gem::Specification.new do |s|
+          s.name = "newsmast_mastodon"
+          s.version = "4.7.7.1"
+          s.summary = "spec"
+          s.authors = [ "spec" ]
+          s.metadata["mastodon_version_requirement"] = "4.7.7"
+        end
+      RUBY
+      FileUtils.mkdir_p(File.join(gem, "config"))
+      File.write(File.join(gem, "config/upgrade_policy.yml"), "version: 1\n")
+      git(gem, "add", "-A")
+      git(gem, "commit", "-qm", "gem")
+      example.run
+    end
+  end
+
+  describe "parsing" do
+    it "rejects unknown commands, invalid versions, a backwards range and unknown steps" do
+      expect(upgrade("deploy", "--to", "4.7.8")).to eq(2)
+      expect(upgrade("plan", "--to", "4.7")).to eq(2)
+      expect(err.string).to include("--to 4.7 is not a Mastodon version")
+      expect(upgrade("plan", "--from", "4.7.8", "--to", "4.7.7")).to eq(2)
+      expect(upgrade("plan")).to eq(2)
+      expect(upgrade("analyze", "--to", "4.7.8", "--only", "host-specs")).to eq(2)
+      expect(err.string).to include("analyze has no step host-specs")
+      expect(upgrade("status", "--to", "4.7.8", "extra")).to eq(2)
+    end
+
+    it "accepts a leading v" do
+      expect(upgrade("plan", "--from", "v4.7.7", "--to", "v4.7.8")).to eq(0)
+      expect(state).to include("from" => "4.7.7", "target" => "4.7.8")
+    end
+  end
+
+  describe "plan" do
+    it "records inputs without credentials, and proposes the next command" do
+      ENV["DB_HOST"] = "db.internal"
+      ENV["REDIS_URL"] = "redis://user:hunter2@cache.internal:6380/1"
+      expect(upgrade("plan", "--from", "4.7.7", "--to", "4.7.8")).to eq(0)
+      raw = File.read(File.join(@gem, "tmp/upgrade/4.7.8", run_id, "state.json"))
+      expect(raw).not_to include("hunter2")
+      expect(state.dig("inputs", "services")).to eq("postgres" => "db.internal:5432", "redis" => "cache.internal:6380")
+      expect(state.dig("inputs", "gem")).to include("commit" => git(@gem, "rev-parse", "HEAD").strip, "dirty" => false)
+      expect(state.dig("inputs", "policy_sha256", "config/upgrade_policy.yml")).to match(/\A\h{64}\z/)
+      expect(state["schema_version"]).to eq(1)
+      expect(out.string).to include("ACTION: The gemspec targets Mastodon 4.7.7", "Next: bin/upgrade prepare --to 4.7.8 --run #{run_id}")
+    ensure
+      ENV.delete("DB_HOST")
+      ENV.delete("REDIS_URL")
+    end
+
+    it "leaves the gem and host trees unchanged, and blocks on a host at another version" do
+      Dir.mktmpdir do |host|
+        git(host, "init", "-q")
+        FileUtils.mkdir_p(File.join(host, "lib/mastodon"))
+        File.write(File.join(host, "lib/mastodon/version.rb"), "def major\n  4\nend\ndef minor\n  7\nend\ndef patch\n  6\nend\n")
+        File.write(File.join(host, "Gemfile"), %(gem "newsmast_mastodon", git: "x", tag: "v4.7.6.1"\n))
+        git(host, "add", "-A")
+        git(host, "commit", "-qm", "host")
+        before = [ git(@gem, "status", "--porcelain"), git(host, "status", "--porcelain") ]
+
+        expect(upgrade("plan", "--from", "4.7.7", "--to", "4.7.8", "--host", host)).to eq(3)
+        expect(out.string).to include("BLOCKER: The host runs Mastodon 4.7.6, not --from 4.7.7",
+                                      %(The host pins gem "newsmast_mastodon", git: "x", tag: "v4.7.6.1"))
+        expect([ git(@gem, "status", "--porcelain"), git(host, "status", "--porcelain") ]).to eq(before)
+        expect(state.dig("inputs", "host", "commit")).to eq(git(host, "rev-parse", "HEAD").strip)
+      end
+    end
+  end
+
+  describe "runs" do
+    it "refuses to resume when there is no run, or more than one without --run" do
+      expect(upgrade("status", "--to", "4.7.8")).to eq(3)
+      upgrade("plan", "--to", "4.7.8")
+      upgrade("plan", "--to", "4.7.8", clock: -> { Time.utc(2026, 12, 14, 13) })
+      expect(upgrade("status", "--to", "4.7.8")).to eq(2)
+      expect(err.string).to include("2 runs exist")
+      ids = Dir.children(File.join(@gem, "tmp/upgrade/4.7.8")).sort
+      expect(upgrade("status", "--to", "4.7.8", "--run", ids.last)).to eq(0)
+      expect(upgrade("status", "--to", "4.7.8", "--run", "../4.7.7")).to eq(2)
+    end
+
+    it "fails fast when another command holds the run" do
+      upgrade("plan", "--to", "4.7.8")
+      store = NewsmastUpgrade::RunStore.new(@gem, "4.7.8")
+      store.select(nil).locked do
+        expect(upgrade("verify", "--to", "4.7.8")).to eq(3)
+        expect(err.string).to include("is in use by another bin/upgrade command")
+      end
+      expect(upgrade("verify", "--to", "4.7.8")).to eq(0)
+    end
+
+    it "keeps the previous state when a write is interrupted" do
+      upgrade("plan", "--to", "4.7.8")
+      run = NewsmastUpgrade::RunStore.new(@gem, "4.7.8").select(nil)
+      before = File.read(run.state_path)
+      allow(File).to receive(:rename).and_raise(Errno::ENOSPC)
+      expect { run.write_state(state.merge("results" => { "x" => 1 })) }.to raise_error(Errno::ENOSPC)
+      expect(File.read(run.state_path)).to eq(before)
+      expect(Dir.children(run.dir)).to contain_exactly("state.json", "lock")
+    end
+
+    it "keeps the steps that finished when a phase is interrupted, and resumes from the rest" do
+      upgrade("plan", "--to", "4.7.8")
+      calls = 0
+      interrupting = lambda do |step, _context|
+        raise Interrupt if (calls += 1) == 3
+
+        { "status" => "passed", "detail" => step }
+      end
+      expect { upgrade("verify", "--to", "4.7.8", runner: interrupting) }.to raise_error(Interrupt)
+      expect(state["results"].keys).to eq(%w[gem-specs services])
+
+      out.truncate(0)
+      upgrade("status", "--to", "4.7.8")
+      expect(out.string).to include("Next: bin/upgrade prepare --to 4.7.8 --run #{run_id}")
+      upgrade("prepare", "--to", "4.7.8")
+      upgrade("analyze", "--to", "4.7.8")
+      out.truncate(0)
+      upgrade("status", "--to", "4.7.8")
+      expect(out.string).to include("--only host-bundle,host-install,host-diff,host-db,host-boot,host-specs")
+    end
+
+    it "rejects state written by another schema version" do
+      upgrade("plan", "--to", "4.7.8")
+      run = NewsmastUpgrade::RunStore.new(@gem, "4.7.8").select(nil)
+      run.write_state(state.merge("schema_version" => 99))
+      expect(upgrade("status", "--to", "4.7.8")).to eq(2)
+      expect(err.string).to include("state schema 99")
+    end
+  end
+
+  describe "results" do
+    before { upgrade("plan", "--from", "4.7.7", "--to", "4.7.8") }
+
+    it "exits 1 on a failed check and 3 when a step was skipped" do
+      outcomes["host-boot"] = { "status" => "failed", "detail" => "boot error" }
+      expect(upgrade("verify", "--to", "4.7.8")).to eq(1)
+      outcomes.delete("host-boot")
+      outcomes["intake"] = { "status" => "skipped", "detail" => "needs fetch" }
+      expect(upgrade("analyze", "--to", "4.7.8")).to eq(3)
+    end
+
+    it "reports a complete clean run as publishable, without rerunning checks" do
+      pass_everything
+      calls = []
+      expect(upgrade("report", "--to", "4.7.8", runner: ->(step, _c) { calls << step })).to eq(0)
+      expect(calls).to be_empty
+      report = JSON.parse(File.read(File.join(@gem, "tmp/upgrade/4.7.8", run_id, "report.json")))
+      expect(report).to include("verdict" => "passed", "publishable" => true, "next" => "bin/upgrade report --to 4.7.8 --run #{run_id}")
+      expect(File.read(File.join(@gem, "tmp/upgrade/4.7.8", run_id, "report.md"))).to include("**Verdict: passed** (publishable: yes)")
+    end
+
+    it "marks every result stale when an input changes" do
+      pass_everything
+      File.write(File.join(@gem, "config/upgrade_policy.yml"), "version: 1\n# changed\n")
+      git(@gem, "commit", "-qam", "policy")
+      upgrade("report", "--to", "4.7.8")
+      report = JSON.parse(File.read(File.join(@gem, "tmp/upgrade/4.7.8", run_id, "report.json")))
+      expect(report).to include("verdict" => "incomplete", "publishable" => false)
+      expect(report["steps"]).to all(include("stale" => true))
+      expect(report["steps"].first["stale_inputs"]).to include("gem.commit", "policy_sha256.config/upgrade_policy.yml")
+      expect(report["next"]).to eq("bin/upgrade prepare --to 4.7.8 --run #{run_id}")
+    end
+
+    it "never lets a result from a dirty tree authorize publication" do
+      File.write(File.join(@gem, "scratch.rb"), "# work in progress\n")
+      pass_everything
+      upgrade("report", "--to", "4.7.8")
+      report = JSON.parse(File.read(File.join(@gem, "tmp/upgrade/4.7.8", run_id, "report.json")))
+      expect(report).to include("verdict" => "passed", "publishable" => false)
+      expect(report["steps"]).to all(include("dirty" => true))
+    end
+  end
+
+  it "prepare --dry-run describes the writes and changes nothing" do
+    upgrade("plan", "--to", "4.7.8")
+    before = Dir.glob(File.join(@gem, "**/*"), File::FNM_DOTMATCH).sort
+    expect(upgrade("prepare", "--to", "4.7.8", "--dry-run", runner: ->(*) { raise "ran a step" })).to eq(0)
+    expect(out.string).to include("clone upstream v4.7.8", "network: github.com", "It changes nothing in #{@gem}")
+    expect(Dir.glob(File.join(@gem, "**/*"), File::FNM_DOTMATCH).sort).to eq(before)
+  end
+end
