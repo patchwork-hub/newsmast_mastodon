@@ -77,7 +77,7 @@ Implement `bin/upgrade` in Ruby with small modules under `script/upgrade/`. Reus
 
 - [ ] Resolve the official host tag and create a separate host snapshot from that commit. Preserve the pristine reference for drift checks. Use the approved gem release line and a short-lived work branch for changes.
 - [x] Reconcile the runbook's gem patch branch example with [release flow](../../release-flow.md) and [the CI policy](../../../script/ci/check_release_flow.rb) before coding branch creation. Use `mastodon-X.Y.Z` for the release line and `vX.Y.Z.N` for the signed tag. Never push directly to the release line.
-- [ ] Detect dirty or conflicting worktrees, incorrect remotes, missing tools and unknown previous distribution status. Preserve user changes. Reuse only worktrees whose recorded ownership and resolved refs match.
+- [x] Detect dirty or conflicting worktrees, incorrect remotes, missing tools and unknown previous distribution status. Preserve user changes. Reuse only worktrees whose recorded ownership and resolved refs match.
 - [ ] Provision disposable PostgreSQL, Redis/Valkey and search services per run. Verify actual connected identities against the run inventory before any database mutation. Reject inherited shared endpoints and ambiguous environments.
 - [x] Run both pristine drift checks before installer writes. Wire the local gem, install host files before migrations and keep cleanup limited to explicitly authorized run-owned resources.
 

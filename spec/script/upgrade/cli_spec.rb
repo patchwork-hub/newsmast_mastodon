@@ -22,7 +22,7 @@ RSpec.describe NewsmastUpgrade::CLI do
   end
 
   def cli(**options)
-    described_class.new(gem_root: @gem, out: out, err: err, runner: runner, clock: clock, env: {}, **options)
+    described_class.new(gem_root: @gem, out: out, err: err, runner: runner, clock: clock, env: {}, tool: ->(_) { true }, **options)
   end
 
   def upgrade(*argv, **options) = cli(**options).run(argv)
@@ -55,6 +55,9 @@ RSpec.describe NewsmastUpgrade::CLI do
       File.write(File.join(gem, "config/upgrade_policy.yml"), "version: 1\n")
       git(gem, "add", "-A")
       git(gem, "commit", "-qm", "gem")
+      git(gem, "tag", "v4.7.7.0")
+      git(gem, "tag", "v4.7.7.1")
+      git(gem, "switch", "-qc", "akp/upgrade-4.7.8")
       example.run
     end
   end
@@ -92,6 +95,36 @@ RSpec.describe NewsmastUpgrade::CLI do
     ensure
       ENV.delete("DB_HOST")
       ENV.delete("REDIS_URL")
+    end
+
+    it "reports the gem branch and the latest release on --from's line" do
+      expect(upgrade("plan", "--from", "4.7.7", "--to", "4.7.8")).to eq(0)
+      expect(out.string).to include("INFO: The gem checkout is on akp/upgrade-4.7.8.",
+                                    "INFO: The latest gem release for Mastodon 4.7.7 here is v4.7.7.1.")
+    end
+
+    it "finds tools on PATH without a shell" do
+      Dir.mktmpdir do |bin|
+        File.write(File.join(bin, "redis-server"), "#!/bin/sh\n")
+        File.chmod(0o755, File.join(bin, "redis-server"))
+        File.write(File.join(bin, "psql"), "not executable")
+        tool = described_class.new(gem_root: @gem, env: { "PATH" => bin }).method(:on_path?)
+        expect(tool.call("redis-server")).to be(true)
+        expect(tool.call("psql")).to be(false)
+        expect(tool.call("x; touch #{bin}/pwned")).to be(false)
+        expect(File).not_to exist(File.join(bin, "pwned"))
+      end
+    end
+
+    it "flags work on the release line itself" do
+      git(@gem, "switch", "-qc", "mastodon-4.7.8")
+      upgrade("plan", "--to", "4.7.8")
+      expect(out.string).to include("ACTION: The gem checkout is on the release line mastodon-4.7.8.")
+    end
+
+    it "blocks when the previous release is unknown or service tools are missing" do
+      expect(upgrade("plan", "--from", "4.7.6", "--to", "4.7.8", tool: ->(name) { name != "redis-server" })).to eq(3)
+      expect(out.string).to include("BLOCKER: No v4.7.6.N tag in this checkout", "BLOCKER: redis-server not on PATH")
     end
 
     it "leaves the gem and host trees unchanged, and blocks on a host at another version" do

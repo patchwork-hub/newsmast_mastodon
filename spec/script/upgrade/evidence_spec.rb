@@ -105,7 +105,7 @@ RSpec.describe NewsmastUpgrade::Evidence do
 
     def upgrade(*argv, clock: -> { Time.utc(2026, 12, 14, 12) }, env: {})
       NewsmastUpgrade::CLI.new(gem_root: @gem, out: out, err: err, runner: ->(step, _c) { outcomes[step] }, inputs: fixed_inputs,
-                               clock: clock, env: env).run(argv)
+                               clock: clock, env: env, tool: ->(_) { true }).run(argv)
     end
 
     def run_dir = Dir.glob(File.join(@gem, "tmp/upgrade/4.7.8/*")).first

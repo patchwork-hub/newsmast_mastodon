@@ -110,8 +110,21 @@ Three tools do most of the local work. None of them pushes, tags or deploys.
   `analyze` and `verify` refuse to start while `DATABASE_URL`, `DB_HOST`,
   `REDIS_URL` or similar variables are set.
 
+  `plan` blocks on missing tools: `git`, `ruby`, `bundle`, and the
+  PostgreSQL and Redis binaries. It also blocks when this checkout has no
+  `v<FROM_VERSION>.N` tag, since then what the host runs now is unknown. It
+  flags a gem checkout that is on a release line itself.
+
+  Before `host-db` and `host-specs` write anything, the run checks that the
+  PostgreSQL and Redis on its sockets keep their data in its own
+  `work/services`. If they don't, the step is blocked. Search is not
+  provisioned: hosts run with `ES_ENABLED=false`, so Chewy indexing stays a
+  manual check.
+
   `prepare` reuses the run's `work/` trees only when this run created them
-  and the pristine checkout still fetches from upstream Mastodon unchanged.
+  and they are still at the commits recorded when they were made. That is
+  the upstream tag's commit for `pristine`, which must also still fetch from
+  upstream Mastodon unchanged, and the snapshot's commit for `host`.
   It resets the host only when its changes are ones the installer
   generates; anything else stops it, so hand edits are never discarded. No
   command deletes branches, pushes, publishes or deploys.

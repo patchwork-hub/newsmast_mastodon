@@ -2,6 +2,7 @@
 
 require "fileutils"
 require "open3"
+require "json"
 require "tmpdir"
 require_relative "../../../script/upgrade/cli"
 
@@ -54,6 +55,19 @@ RSpec.describe NewsmastUpgrade::WorkGuard do
     git(@pristine, "remote", "set-url", "origin", NewsmastUpgrade::ShellRunner::UPSTREAM)
     File.write(File.join(@pristine, "Gemfile"), "edited\n")
     expect(guard).to include("has local changes")
+  end
+
+  it "records the commits the trees were made from, and refuses trees moved since" do
+    owner = JSON.parse(File.read(File.join(@work, "owner.json")))
+    expect(owner).to include("pristine_commit" => git(@pristine, "rev-parse", "HEAD").strip,
+                             "host_commit" => git(@host, "rev-parse", "HEAD").strip)
+
+    git(@host, "commit", "-q", "--allow-empty", "-m", "someone's work")
+    expect(guard).to include("is at #{git(@host, 'rev-parse', 'HEAD').strip}, not the snapshot #{owner['host_commit']}")
+
+    git(@host, "reset", "-q", "--hard", owner["host_commit"])
+    git(@pristine, "commit", "-q", "--allow-empty", "-m", "moved")
+    expect(guard).to include("not the v4.7.8 commit #{owner['pristine_commit']}")
   end
 
   it "resets a partly installed host, but keeps edits outside the generated files" do

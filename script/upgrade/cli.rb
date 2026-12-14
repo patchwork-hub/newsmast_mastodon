@@ -46,6 +46,8 @@ module NewsmastUpgrade
 
     # A run uses only services it starts itself, so endpoints inherited from
     # the shell are refused rather than risk migrating a shared database.
+    SERVICE_TOOLS = %w[initdb pg_ctl psql redis-server redis-cli].freeze
+
     INHERITED_ENDPOINT = /\A(?:[A-Z_]*DATABASE_URL|DB_HOST|DB_PORT|DB_USER|DB_PASS|DB_NAME|REDIS_URL|REDIS_HOST|ES_HOST)\z/
 
     COMMANDS = {
@@ -63,9 +65,10 @@ module NewsmastUpgrade
     # runner: ->(step, context) { { "status" => "passed"|"failed"|"blocked", "detail" => "..." } }
     # inputs: ->(gem_root:, host_root:) { Inputs hash }
     def initialize(gem_root: File.expand_path("../..", __dir__), out: $stdout, err: $stderr, runner: nil, inputs: nil,
-                   clock: -> { Time.now.utc }, env: ENV)
+                   clock: -> { Time.now.utc }, env: ENV, tool: nil)
       @gem_root = gem_root
       @env = env
+      @tool = tool || method(:on_path?)
       @out = out
       @err = err
       @runner = runner || ShellRunner.new(gem_root)
@@ -173,9 +176,13 @@ module NewsmastUpgrade
       findings = []
       add = ->(level, message) { findings << { "level" => level, "message" => message } }
 
-      %w[git ruby bundle].each do |tool|
-        add.call("blocker", "#{tool} is not on PATH") unless system("command -v #{tool} > /dev/null 2>&1")
+      %w[git ruby bundle].each { |tool| add.call("blocker", "#{tool} is not on PATH") unless @tool.call(tool) }
+      missing = SERVICE_TOOLS.reject { |tool| @tool.call(tool) }
+      if missing.any?
+        add.call("blocker", "#{missing.join(', ')} not on PATH: prepare and verify start their own PostgreSQL and Redis " \
+                            "and check who they are connected to (install PostgreSQL and Redis).")
       end
+      release_line_findings(options).each { |level, message| add.call(level, message) }
 
       target = gemspec_target
       if target == options[:to]
@@ -198,6 +205,45 @@ module NewsmastUpgrade
       previous = previous_runs(options[:to])
       add.call("info", "Earlier runs for #{options[:to]}: #{previous.join(', ')}. Use --run to resume one.") if previous.any?
       findings
+    end
+
+    # The gem checkout should be on a short-lived branch, never the release
+    # line itself, and the previous release on --from's line must be known.
+    def release_line_findings(options)
+      findings = []
+      branch = git_out("rev-parse", "--abbrev-ref", "HEAD")
+      if branch.match?(/\Amastodon-\d+\.\d+\.\d+\z/)
+        findings << [ "action", "The gem checkout is on the release line #{branch}. Make upgrade changes on a short-lived " \
+                                "branch and merge them by pull request; nothing is pushed to a release line directly." ]
+      elsif branch == "HEAD"
+        findings << [ "info", "The gem checkout is on a detached HEAD." ]
+      else
+        findings << [ "info", "The gem checkout is on #{branch}." ]
+      end
+      return findings unless options[:from]
+
+      tags = git_out("tag", "--list", "v#{options[:from]}.*").split("\n").grep(/\Av\d+\.\d+\.\d+\.\d+\z/)
+      latest = tags.max_by { |tag| Gem::Version.new(tag.delete_prefix("v")) }
+      findings << if latest
+                    [ "info", "The latest gem release for Mastodon #{options[:from]} here is #{latest}." ]
+      else
+                    [ "blocker", "No v#{options[:from]}.N tag in this checkout, so what the host runs now is unknown. " \
+                                 "Fetch tags (git fetch --tags) or check --from." ]
+      end
+      findings
+    end
+
+    # Whether an executable of this name is on PATH (no shell involved).
+    def on_path?(name)
+      @env.fetch("PATH", ENV.fetch("PATH", "")).split(File::PATH_SEPARATOR).any? do |dir|
+        path = File.join(dir, name)
+        File.file?(path) && File.executable?(path)
+      end
+    end
+
+    def git_out(*args)
+      out, _status = Open3.capture2e({ "GIT_OPTIONAL_LOCKS" => "0" }, "git", "-C", @gem_root, *args)
+      out.strip
     end
 
     def gemspec_target
@@ -386,13 +432,69 @@ module NewsmastUpgrade
   # Variables a step must not inherit: the script starts its own services.
   CLEAN_ENV = %w[DATABASE_URL DB_HOST DB_PORT DB_USER DB_PASS DB_NAME REDIS_URL REDIS_HOST ES_HOST].to_h { |k| [ k, nil ] }.freeze
 
+  # Confirms, before a step writes to a database, that the PostgreSQL and
+  # Redis on the run's sockets are the ones this run started: PostgreSQL's
+  # data directory and Redis's working directory must be inside the run's
+  # work/services. Mirrors the socket directory of local_host_check.sh.
+  class ServiceIdentity
+    MUTATING_STEPS = %w[host-db host-specs].freeze
+
+    def self.socket_dir(work, env: ENV, uid: Process.uid)
+      require "digest"
+      base = env.fetch("TMPDIR", "/tmp").to_s
+      base = "/tmp" if base.empty?
+      File.join(base.chomp("/"), "nmup-#{Digest::SHA256.hexdigest("#{uid}:#{work}")[0, 12]}")
+    end
+
+    # capture: ->(*command) { [output, success] }
+    def initialize(work, capture: nil, env: ENV)
+      @work = work
+      @sockets = self.class.socket_dir(work, env: env)
+      @capture = capture || lambda do |*command|
+        Open3.capture2e(*command).then { |out, st| [ out, st.success? ] }
+      rescue SystemCallError => e
+        [ "#{command.first}: #{e.message}", false ]
+      end
+    end
+
+    def problem
+      services = File.join(@work, "services")
+      pg_out, pg_ok = @capture.call("psql", "-h", @sockets, "-p", "5432", "-U", "postgres", "-d", "postgres", "-Atc",
+                                    "SHOW data_directory")
+      return "cannot reach the run's PostgreSQL on #{@sockets}: #{pg_out.strip.lines.first}" unless pg_ok
+      return "the PostgreSQL on #{@sockets} serves #{pg_out.strip}, not this run's" unless inside?(pg_out.strip, File.join(services, "postgres"))
+
+      redis_out, redis_ok = @capture.call("redis-cli", "-s", File.join(@sockets, "redis.sock"), "CONFIG", "GET", "dir")
+      return "cannot reach the run's Redis on #{@sockets}: #{redis_out.strip.lines.first}" unless redis_ok
+
+      dir = redis_out.lines.map(&:strip)[1].to_s
+      return "the Redis on #{@sockets} works in #{dir.inspect}, not this run's" unless inside?(dir, services)
+
+      nil
+    end
+
+    private
+
+    def inside?(path, expected)
+      return false if path.empty?
+
+      File.realpath(path) == File.realpath(expected)
+    rescue Errno::ENOENT
+      false
+    end
+  end
+
   # Decides whether `prepare` may (re)create a run's work trees. It may reuse
   # them only when this run created them from the expected upstream, and may
   # reset the host only when its changes are what the installer generates;
   # anything else may be someone's work and is left alone.
   class WorkGuard
+    # Records who owns the work trees and the commits they were made from:
+    # the upstream tag's commit (pristine) and the host snapshot's.
     def self.record(work, run_id, target)
-      File.write(File.join(work, ShellRunner::OWNER), "#{JSON.generate('run_id' => run_id, 'target' => target)}\n")
+      head = ->(dir) { Open3.capture2e("git", "-C", File.join(work, dir), "rev-parse", "HEAD").then { |out, st| st.success? ? out.strip : nil } }
+      owner = { "run_id" => run_id, "target" => target, "pristine_commit" => head.call("pristine"), "host_commit" => head.call("host") }
+      File.write(File.join(work, ShellRunner::OWNER), "#{JSON.generate(owner)}\n")
     end
 
     def initialize(work, run_id, target, gem_root)
@@ -420,11 +522,24 @@ module NewsmastUpgrade
         origin = git(pristine, "remote", "get-url", "origin")
         return "#{pristine} fetches from #{origin.inspect}, not #{ShellRunner::UPSTREAM}" unless origin == ShellRunner::UPSTREAM
         return "#{pristine} has local changes; the drift checks need it pristine" unless git(pristine, "status", "--porcelain").empty?
+        moved = moved(pristine, owner["pristine_commit"])
+        return "#{pristine} is at #{moved}, not the v#{@target} commit #{owner['pristine_commit']} it was made from" if moved
+      end
+      if File.exist?(File.join(host, ".git")) && (moved = moved(host, owner["host_commit"]))
+        return "#{host} is at #{moved}, not the snapshot #{owner['host_commit']} it was made from; someone else is using it"
       end
       host_problem(host)
     end
 
     private
+
+    # The commit dir is at, when it differs from the recorded one.
+    def moved(dir, recorded)
+      return nil unless recorded
+
+      head = git(dir, "rev-parse", "HEAD")
+      head == recorded ? nil : head
+    end
 
     def host_problem(host)
       return nil unless File.exist?(File.join(host, ".git"))
@@ -465,6 +580,9 @@ module NewsmastUpgrade
       if step == "fetch"
         problem = WorkGuard.new(work, context["run_id"], context["target"], @gem_root).problem
         return { "status" => "blocked", "detail" => problem } if problem
+      end
+      if ServiceIdentity::MUTATING_STEPS.include?(step) && (problem = ServiceIdentity.new(work).problem)
+        return { "status" => "blocked", "detail" => "#{problem}; nothing was written" }
       end
 
       args = [ File.join(@gem_root, SCRIPT), "--to", context["target"], "--workdir", work, "--only", step, "--keep-services" ]
