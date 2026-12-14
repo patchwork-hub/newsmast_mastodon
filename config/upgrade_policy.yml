@@ -1,0 +1,43 @@
+# Which pending examples a spec run may contain and still count as evidence.
+# Read by script/ci/check_spec_results.rb in CI (`test` and `host-integration`
+# jobs) and by the upgrade runbook (docs/internal/mastodon-upgrade/RUNBOOK.md,
+# Phase E). Any pending example not listed here fails the run.
+#
+# Changing this file is a maintainer decision: review it like code.
+version: 1
+
+suites:
+  # The gem's own bundle and dummy app, without Mastodon. Most host-dependent
+  # examples are pending here, so reasons are listed by message. These reasons
+  # never apply to the host suite.
+  standalone:
+    allowed_pending_messages:
+      - message: Mastodon host integration required
+        reason: Needs Mastodon's models, Fabricators and routes; runs in the host suite.
+      - message: requires PostgreSQL
+        reason: Migration specs that need PostgreSQL; the standalone suite uses SQLite and they run in the host suite.
+      - message: the database has no advisory locks
+        reason: SQLite has no advisory locks; runs in the host suite on PostgreSQL.
+      - message: the database adapter has no current_database
+        reason: SQLite has no current_database; runs in the host suite on PostgreSQL.
+
+  # The gem's specs inside a Mastodon host with NEWSMAST_STRICT_HOST_BOOT=1.
+  # Each pending example is listed by file and full description (stable when
+  # lines move), with an owner and an expiry date that forces a new review.
+  host:
+    pending_exceptions:
+      - file: spec/lib/newsmast_mastodon/schema_load_migrations_spec.rb
+        description: NewsmastMastodon::SchemaLoadMigrations.migration_paths is empty when the app is not Mastodon, even though the engine appends its paths
+        reason: Checks the dummy app (no Mastodon), so it skips itself in a host. It runs in the standalone suite.
+        owner: "@TheNewsmastFoundation/newsmast"
+        expires: 2027-06-30
+      - file: spec/lib/newsmast_mastodon/schema_load_migrations_spec.rb
+        description: NewsmastMastodon::SchemaLoadMigrations ActiveRecord::Tasks::DatabaseTasks.load_schema runs the gem's migrations in the database the schema was loaded into
+        reason: Loads a schema into a second SQLite database, and Mastodon's bundle has no sqlite3. It runs in the standalone suite.
+        owner: "@TheNewsmastFoundation/newsmast"
+        expires: 2027-06-30
+
+    # Regressions that must pass in the host suite. They can't be excused.
+    required:
+      - file: spec/integration/upstream_security_spec.rb
+        reason: Mastodon 4.7.7 LD-signature fix (signed ambiguous JSON-LD documents are rejected).

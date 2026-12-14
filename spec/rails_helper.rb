@@ -66,6 +66,27 @@ abort("The Rails environment is running in production mode!") if Rails.env.produ
 NEWSMAST_GEM_ROOT = File.expand_path("..", __dir__) unless defined?(NEWSMAST_GEM_ROOT)
 HOST_ENVIRONMENT_LOADED = host_environment_loaded unless defined?(HOST_ENVIRONMENT_LOADED)
 
+# Records which environment actually booted, so script/ci/check_spec_results.rb
+# can tell a host run from one that fell back to the dummy app. Written before
+# the standalone stubs below define Mastodon constants.
+if (spec_identity_path = ENV["NEWSMAST_SPEC_IDENTITY_PATH"].to_s) != "" && !defined?(NEWSMAST_SPEC_IDENTITY_WRITTEN)
+  require "fileutils"
+  require "json"
+  FileUtils.mkdir_p(File.dirname(spec_identity_path))
+  File.write(spec_identity_path, JSON.pretty_generate(
+    "schema_version" => 1,
+    "mode" => HOST_ENVIRONMENT_LOADED ? "host" : "standalone",
+    "host_environment_loaded" => HOST_ENVIRONMENT_LOADED,
+    "strict_host_boot" => strict_host_boot,
+    "engine_loaded" => defined?(NewsmastMastodon::Engine) ? true : false,
+    "gem_version" => (NewsmastMastodon::VERSION if defined?(NewsmastMastodon::VERSION)),
+    "mastodon_version" => (Mastodon::Version.to_s if HOST_ENVIRONMENT_LOADED && defined?(Mastodon::Version)),
+    "rails_version" => Rails.version,
+    "ruby_version" => RUBY_VERSION
+  ))
+  NEWSMAST_SPEC_IDENTITY_WRITTEN = true
+end
+
 def standalone_sqlite_test_mode?
   !HOST_ENVIRONMENT_LOADED && ENV["DATABASE_URL"].blank? && ENV["DATABASE_HOST"].blank? && ENV["DATABASE_ADAPTER"].blank?
 end

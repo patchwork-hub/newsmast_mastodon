@@ -454,17 +454,52 @@ Every **Needs fix** row becomes a Phase C task.
 
 ## Phase E — Verification gates
 
+Steps 1 and 2 run the same way as the CI `test` and `host-integration` jobs. A
+run only counts when
+[`script/ci/check_spec_results.rb`](../../../script/ci/check_spec_results.rb)
+accepts it. It fails on a nonzero RSpec exit, a suite where no example ran or
+every example was pending, a host run that didn't boot Mastodon in strict
+mode, a failed required regression, and any pending example that
+[`config/upgrade_policy.yml`](../../../config/upgrade_policy.yml) doesn't
+list. Pending host examples need an exception with a reason, owner and expiry
+date, reviewed like code. Standalone pending reasons never excuse a host
+example.
+
 1. Gem suite (standalone):
 
    ```bash
-   cd newsmast_mastodon && bundle exec rspec
+   cd newsmast_mastodon
+   mkdir -p tmp/spec-evidence
+   NEWSMAST_SPEC_IDENTITY_PATH=tmp/spec-evidence/identity.json \
+     bundle exec rspec --format progress --format json --out tmp/spec-evidence/results.json
+   ruby script/ci/check_spec_results.rb --suite standalone --exit-code $? \
+     --results tmp/spec-evidence/results.json --identity tmp/spec-evidence/identity.json
    ```
 
-2. Gem suite against the upgraded core (host mode):
+2. Gem suite against the upgraded core (strict host mode). Set the host up
+   first, as CI does: point the host's Gemfile at this checkout, install the
+   host bundle and the gem's files, and prepare a disposable test database.
 
    ```bash
-   MASTODON_ROOT=/absolute/path/to/patchwork-mastodon bundle exec rspec
+   HOST=/absolute/path/to/patchwork-mastodon
+   ruby script/ci/use_local_gem_in_host.rb "$HOST" "$PWD"
+   (cd "$HOST" && bundle install && RAILS_ENV=test bin/rails newsmast_mastodon:install \
+     && RAILS_ENV=test bin/rails db:prepare)
+
+   mkdir -p tmp/spec-evidence
+   BUNDLE_GEMFILE="$HOST/Gemfile" MASTODON_ROOT="$HOST" RAILS_ENV=test \
+     NEWSMAST_STRICT_HOST_BOOT=1 NEWSMAST_SPEC_IDENTITY_PATH="$PWD/tmp/spec-evidence/identity.json" \
+     bundle exec rspec --format progress --format json --out tmp/spec-evidence/results.json
+   ruby script/ci/check_spec_results.rb --suite host --exit-code $? \
+     --results tmp/spec-evidence/results.json --identity tmp/spec-evidence/identity.json \
+     --expect-mastodon-version <TO_VERSION>
    ```
+
+   `NEWSMAST_STRICT_HOST_BOOT=1` makes a failed host boot abort instead of
+   falling back to the dummy app, which would otherwise mark every
+   host-dependent example pending. The `use_local_gem_in_host.rb` edit and
+   the installed files belong in a throwaway host worktree only; don't commit
+   them to the host.
 
 3. **Override drift check** — the gem vendors copies of upstream files. The
    drift manifest in [`config/override_baselines.yml`](../../../config/override_baselines.yml)
