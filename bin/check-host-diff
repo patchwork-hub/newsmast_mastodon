@@ -56,6 +56,9 @@ begin
   reference = nil
   if options[:reference]
     ref_tree = HostDiff::Tree.new(options[:reference])
+    if File.realpath(ref_tree.root) == File.realpath(host.root)
+      raise HostDiff::Error, "--reference must be a separate clean generation, not the candidate itself"
+    end
     ref_commit = ref_tree.resolve(options[:upstream])
     if ref_commit != upstream_commit
       raise HostDiff::Error, "the reference's #{options[:upstream]} is #{ref_commit}, but the candidate's is #{upstream_commit}"
