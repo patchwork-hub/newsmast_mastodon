@@ -495,6 +495,12 @@ jobs:
             exit 1
           fi
 
+      # The host may differ from the upstream checkout only by what installing
+      # the gem generates (docs/internal/mastodon-upgrade/RUNBOOK.md). Here
+      # the host pins this checkout by path, so this is development mode.
+      - name: Check the host differs from upstream only by generated files
+        run: ruby gem/bin/check-host-diff host --upstream HEAD
+
       - name: Run gem specs in host mode
         working-directory: gem
         env:
