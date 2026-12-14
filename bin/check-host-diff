@@ -1,0 +1,94 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Checks that a candidate Mastodon host differs from the official upstream
+# commit only by the generated artifacts of installing this gem (the host
+# modification policy in docs/internal/mastodon-upgrade/RUNBOOK.md).
+#
+#   bin/check-host-diff HOST_ROOT --upstream v4.7.7
+#   bin/check-host-diff HOST_ROOT --upstream v4.7.7 --release v4.7.7.1 --reference CLEAN_HOST_ROOT
+#
+# Compares the host's work tree (committed, staged, unstaged and untracked
+# files, deletions, mode changes and symlinks) with --upstream. Files the
+# installer copies must match this gem: the working checkout by default, or
+# the --release tag. Release mode also requires the exact Git pin and
+# lockfile revision for that tag, and a --reference host generated again from
+# the same upstream tag and gem tag in a clean, pinned environment; generated
+# files (Gemfile.lock, db/schema.rb, model annotations, en.json) must match
+# it byte for byte.
+#
+# Read-only: the candidate is never modified.
+# Exit status: 0 policy holds, 1 violations, 2 invalid invocation.
+
+require "optparse"
+require_relative "../script/upgrade/host_diff"
+
+options = {}
+parser = OptionParser.new do |o|
+  o.banner = "Usage: bin/check-host-diff HOST_ROOT --upstream TAG [--release GEM_TAG --reference CLEAN_HOST_ROOT]"
+  o.on("--upstream REF", "Official upstream Mastodon tag the host was generated from") { |v| options[:upstream] = v }
+  o.on("--release GEM_TAG", "Release mode: the gem tag the host pins (vX.Y.Z.N)") { |v| options[:release] = v }
+  o.on("--reference DIR", "A second clean generation to compare generated files with") { |v| options[:reference] = v }
+  o.on("--gem-root DIR", "This gem's checkout (default: this script's)") { |v| options[:gem_root] = v }
+end
+
+begin
+  parser.parse!(ARGV)
+  host_root = ARGV.shift or raise OptionParser::MissingArgument, "HOST_ROOT"
+  raise OptionParser::MissingArgument, "--upstream" unless options[:upstream]
+
+  mode = options[:release] ? :release : :development
+  if mode == :release
+    gem_tag = options[:release]
+    line = gem_tag[/\Av(\d+\.\d+\.\d+)\.\d+\z/, 1] or raise OptionParser::InvalidArgument, "--release #{gem_tag} is not vX.Y.Z.N"
+    unless options[:upstream] == "v#{line}"
+      raise OptionParser::InvalidArgument, "--upstream must be v#{line}, the Mastodon release #{gem_tag} targets"
+    end
+    raise OptionParser::MissingArgument, "--reference (release mode compares with a clean generation)" unless options[:reference]
+  end
+
+  host = HostDiff::Tree.new(host_root)
+  raise HostDiff::Error, "#{options[:upstream]} is not a tag in #{host.root}" if mode == :release && !host.tag?(options[:upstream])
+
+  upstream_commit = host.resolve(options[:upstream])
+  gem = HostDiff::GemSource.new(options[:gem_root] || File.expand_path("..", __dir__), tag: options[:release])
+
+  reference = nil
+  if options[:reference]
+    ref_tree = HostDiff::Tree.new(options[:reference])
+    if File.realpath(ref_tree.root) == File.realpath(host.root)
+      raise HostDiff::Error, "--reference must be a separate clean generation, not the candidate itself"
+    end
+    ref_commit = ref_tree.resolve(options[:upstream])
+    if ref_commit != upstream_commit
+      raise HostDiff::Error, "the reference's #{options[:upstream]} is #{ref_commit}, but the candidate's is #{upstream_commit}"
+    end
+
+    reference = { changes: ref_tree.changes(upstream_commit), read: ->(path) { ref_tree.read(path) } }
+  end
+
+  result = HostDiff.check(
+    changes: host.changes(upstream_commit),
+    upstream: ->(path) { host.read_commit(upstream_commit, path) },
+    candidate: ->(path) { host.read(path) },
+    gem: gem,
+    mode: mode,
+    reference: reference
+  )
+rescue OptionParser::ParseError, HostDiff::Error => e
+  warn "check-host-diff: #{e.message}"
+  warn parser.banner
+  exit 2
+end
+
+puts "Upstream #{options[:upstream]} (#{upstream_commit}), #{mode} mode" \
+     "#{" against #{gem.tag} (#{gem.revision})" if gem.tag}."
+result.notices.each { |n| puts "Note: #{n}" }
+if result.ok?
+  puts "OK: the host differs from upstream only by generated newsmast_mastodon artifacts."
+  exit 0
+end
+
+puts "Host modification policy violations:"
+result.violations.each { |v| puts "  - #{v}" }
+exit 1

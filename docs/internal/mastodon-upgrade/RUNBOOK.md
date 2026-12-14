@@ -37,7 +37,8 @@ version** (`X.Y.Z.N` for Mastodon `X.Y.Z`), so any developer running Mastodon
 > | `app/javascript/mastodon/locales/en.json` | `yarn i18n:extract` after installing frontend overrides, if needed |
 >
 > Any other diff against `v<TO_VERSION>` is a policy violation and must be
-> moved into the gem.
+> moved into the gem. `bin/check-host-diff` (in this repository) enforces this
+> policy. See Phase F.
 >
 > **How the gem modifies the host:**
 >
@@ -629,16 +630,37 @@ Only after all Phase E gates pass on the gem dev branch:
    bundle install
    ```
 
-2. Before committing, verify the host diff contains only generated artifacts:
+2. Before committing, check that the host differs from the upstream tag only
+   by generated artifacts. Run this from the gem checkout:
 
    ```bash
-   git diff --stat v<TO_VERSION>
+   bin/check-host-diff /path/to/host --upstream v<TO_VERSION> \
+     --release v<GEM_VERSION> --reference /path/to/clean-host
    ```
 
-   Expected: `Gemfile`, `Gemfile.lock`, `db/schema.rb` (+ model schema
-   annotations), `.newsmast_mastodon_installed`, generated `en.json` if
-   translations were extracted, and the files copied by
-   `newsmast_mastodon:install`. Anything else must move into the gem.
+   The candidate is never modified. Each violation is printed with its path
+   and the reason.
+
+   What may differ:
+   - `Gemfile`: exactly the one release pin, and nothing else.
+   - `Gemfile.lock`: the engine resolved from the approved repository at the
+     tag's commit.
+   - `db/schema.rb`, and model schema annotations (model code itself may not
+     change).
+   - `.newsmast_mastodon_installed`.
+   - `en.json`.
+   - The files `newsmast_mastodon:install` copies, which must match the
+     release tag byte for byte.
+
+   The comparison covers the host's committed, staged, unstaged and untracked
+   files, deletions, mode changes and symlinks.
+
+   `--reference` is a second host generated the same way, from the same
+   upstream tag and gem tag, in a clean environment with the same Ruby, Node
+   and Bundler. The generated files must match it byte for byte, apart from
+   the install marker's timestamp. Without `--release`, the check runs in
+   development mode: local `path:` pins are accepted, and generated files are
+   checked only for shape. CI runs that mode in `host-integration`.
 
 3. Commit, push `<UPGRADE_BRANCH>`, deploy `csidnet-<TO_VERSION>-staging`.
 4. Re-run the smoke checklist in staging.
