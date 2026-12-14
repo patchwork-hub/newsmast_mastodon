@@ -232,7 +232,7 @@ RSpec.describe NewsmastUpgrade::CLI do
       expect(calls).to be_empty
       report = JSON.parse(File.read(File.join(@gem, "tmp/upgrade/4.7.8", run_id, "report.json")))
       expect(report).to include("verdict" => "passed", "publishable" => true, "next" => "bin/upgrade report --to 4.7.8 --run #{run_id}")
-      expect(File.read(File.join(@gem, "tmp/upgrade/4.7.8", run_id, "report.md"))).to include("**Verdict: passed** (publishable: yes)")
+      expect(File.read(File.join(@gem, "tmp/upgrade/4.7.8", run_id, "report.md"))).to include("Verdict: **passed**; publishable: **yes**")
     end
 
     it "marks every result stale when an input changes" do
@@ -242,8 +242,8 @@ RSpec.describe NewsmastUpgrade::CLI do
       upgrade("report", "--to", "4.7.8")
       report = JSON.parse(File.read(File.join(@gem, "tmp/upgrade/4.7.8", run_id, "report.json")))
       expect(report).to include("verdict" => "incomplete", "publishable" => false)
-      expect(report["steps"]).to all(include("stale" => true))
-      expect(report["steps"].first["stale_inputs"]).to include("gem.commit", "policy_sha256.config/upgrade_policy.yml")
+      expect(report["checks"]).to all(include("status" => "stale", "recorded_status" => "passed"))
+      expect(report["checks"].first["stale_inputs"]).to include("gem.commit", "policy_sha256.config/upgrade_policy.yml")
       expect(report["next"]).to eq("bin/upgrade prepare --to 4.7.8 --run #{run_id}")
     end
 
@@ -253,7 +253,7 @@ RSpec.describe NewsmastUpgrade::CLI do
       upgrade("report", "--to", "4.7.8")
       report = JSON.parse(File.read(File.join(@gem, "tmp/upgrade/4.7.8", run_id, "report.json")))
       expect(report).to include("verdict" => "passed", "publishable" => false)
-      expect(report["steps"]).to all(include("dirty" => true))
+      expect(report["checks"]).to all(include("dirty" => true))
     end
   end
 

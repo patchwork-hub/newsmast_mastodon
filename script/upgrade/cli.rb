@@ -6,6 +6,7 @@ require "optparse"
 require "time"
 require_relative "run_store"
 require_relative "inputs"
+require_relative "evidence"
 
 module NewsmastUpgrade
   # bin/upgrade: one command for a Mastodon upgrade cycle, with its state in
@@ -53,7 +54,8 @@ module NewsmastUpgrade
       "analyze" => "Intake, method and override drift and compatibility specs against pristine upstream.",
       "verify" => "Gem specs, host install, host diff policy, migrations, boot and strict host specs.",
       "status" => "Show results, stale results, blockers and the next command. Read-only.",
-      "report" => "Write report.json and report.md from recorded results, without rerunning checks."
+      "report" => "Write report.json and report.md from recorded results, without rerunning checks.",
+      "decide" => "Record a human decision on a gate (staging acceptance, production approval)."
     }.freeze
 
     def self.start(argv, **options) = new(**options).run(argv)
@@ -105,11 +107,20 @@ module NewsmastUpgrade
           o.on("--run ID", "The run to use, when there is more than one") { |v| options[:run] = v }
         end
         o.on("--dry-run", "Show what would happen, and change nothing") { options[:dry_run] = true } if command == "prepare"
+        if command == "decide"
+          o.on("--gate GATE", Evidence::GATES.select { |g| g["decision"] }.map { |g| g["id"] }, "Gate to decide") { |v| options[:gate] = v }
+          o.on("--decision DECISION", Evidence::DECISIONS, "approved or rejected") { |v| options[:decision] = v }
+          o.on("--by NAME", "Who decided") { |v| options[:by] = v }
+          o.on("--note TEXT", "Why, with a link to the evidence") { |v| options[:note] = v }
+        end
         o.on("--only STEPS", Array, "Run only these steps") { |v| options[:only] = v } if PHASES.key?(command)
       end
       parser.parse!(args)
       raise OptionParser::NeedlessArgument, args.join(" ") unless args.empty?
       raise OptionParser::MissingArgument, "--to" unless options[:to]
+      if command == "decide"
+        %i[gate decision by note].each { |key| raise OptionParser::MissingArgument, "--#{key}" if options[key].to_s.strip.empty? }
+      end
       raise Error, "--from #{options[:from]} is not older than --to #{options[:to]}" if options[:from] && !older?(options[:from], options[:to])
 
       unknown = Array(options[:only]) - PHASES.fetch(command, [])
@@ -245,25 +256,36 @@ module NewsmastUpgrade
                        "it starts; unset them first."
       end
 
+      not_applicable = Evidence.not_applicable(Evidence.load_policy(@gem_root))
       run.locked do
         state = load_state(run)
         steps.each do |step|
+          if not_applicable.key?(step)
+            @out.puts format("%-7s %-15s %s", "N/A", step, not_applicable[step])
+            next
+          end
+
           inputs = @inputs.call(gem_root: @gem_root, host_root: state["host_path"])
-          result = unmet_dependency(state, step, Inputs.fingerprint(inputs)) ||
+          started = @clock.call.iso8601
+          result = unmet_dependency(state, step, Inputs.fingerprint(inputs), not_applicable) ||
                    @runner.call(step, { "run_dir" => run.dir, "target" => state["target"], "from" => state["from"],
                                         "run_id" => run.id })
-          state["results"][step] = result.slice("status", "detail").merge(
+          record = result.slice("status", "command", "exit_code", "counts", "seed", "evidence")
+          record["detail"] = Evidence.redact(result["detail"], @env)
+          record["command"] = Evidence.redact(record["command"], @env) if record["command"]
+          state["results"][step] = record.merge(
             "phase" => phase,
-            "recorded_at" => @clock.call.iso8601,
+            "started_at" => result["started_at"] || started,
+            "finished_at" => result["finished_at"] || @clock.call.iso8601,
             "inputs_fingerprint" => Inputs.fingerprint(inputs),
             "dirty" => inputs.dig("gem", "dirty") || inputs.dig("host", "dirty") || false
           )
           state["inputs"] = inputs
           run.write_state(state) # persisted after every step, so an interruption keeps what finished
-          @out.puts format("%-7s %-15s %s", result["status"].upcase, step, result["detail"])
+          @out.puts format("%-7s %-15s %s", result["status"].upcase, step, record["detail"])
         end
         @runner.finish(phase, { "run_dir" => run.dir, "target" => state["target"] }) if @runner.respond_to?(:finish)
-        statuses = steps.map { |step| state["results"][step]["status"] }
+        statuses = (steps - not_applicable.keys).map { |step| state["results"][step]["status"] }
         if statuses.include?("failed") then FAILED
         elsif statuses.include?("blocked") then BLOCKED
         else OK
@@ -271,8 +293,8 @@ module NewsmastUpgrade
       end
     end
 
-    def unmet_dependency(state, step, fingerprint)
-      DEPENDS.fetch(step, []).each do |dependency|
+    def unmet_dependency(state, step, fingerprint, not_applicable)
+      (DEPENDS.fetch(step, []) - not_applicable.keys).each do |dependency|
         result = state["results"][dependency]
         reason = dependency_problem(result, fingerprint)
         return { "status" => "blocked", "detail" => "needs #{dependency} (#{reason})" } if reason
@@ -303,10 +325,11 @@ module NewsmastUpgrade
       run = store(options).select(options[:run])
       report = build_report(run, load_state(run))
       @out.puts "Run #{run.id}: Mastodon #{report['from'] || '?'} to #{report['target']}, verdict #{report['verdict'].upcase}"
-      report["steps"].each do |s|
-        note = [ s["detail"], ("stale: #{s['stale_inputs'].join(', ')} changed" if s["stale"]), ("dirty tree" if s["dirty"]) ]
-        @out.puts format("  %-9s %-15s %s", s["status"].upcase, s["step"], note.compact.join("; "))
+      report["checks"].each do |c|
+        note = [ c["detail"], ("#{c['stale_inputs'].join(', ')} changed" if c["status"] == "stale"), ("dirty tree" if c["dirty"]) ]
+        @out.puts format("  %-14s %-15s %s", c["status"].upcase, c["id"], note.compact.join("; "))
       end
+      report["gates"].each { |g| @out.puts format("Gate %-20s %s (%s)", g["id"], g["status"], g["detail"]) }
       report["blockers"].each { |b| @out.puts "Blocker: #{b}" }
       @out.puts "Next: #{report['next']}"
       OK
@@ -314,74 +337,49 @@ module NewsmastUpgrade
 
     def cmd_report(options)
       run = store(options).select(options[:run])
-      report = run.locked { build_report(run, load_state(run)) }
-      run.write_atomic(File.join(run.dir, "report.json"), "#{JSON.pretty_generate(report)}\n")
-      run.write_atomic(File.join(run.dir, "report.md"), markdown(report))
-      @out.puts "Wrote #{File.join(run.dir, 'report.md')} and report.json (verdict #{report['verdict']})."
+      run.locked do
+        report = build_report(run, load_state(run))
+        md_path = File.join(run.dir, "report.md")
+        notes = Evidence.reviewer_notes(File.file?(md_path) ? File.read(md_path) : nil)
+        run.write_atomic(File.join(run.dir, "report.json"), "#{JSON.pretty_generate(report)}\n")
+        run.write_atomic(md_path, Evidence.markdown(report, notes: notes))
+        @out.puts "Wrote #{md_path} and report.json (verdict #{report['verdict']})."
+        @out.puts "To keep it, copy it to docs/internal/mastodon-upgrade/reports/report-#{report['target']}.md in a pull request."
+      end
+      OK
+    end
+
+    def cmd_decide(options)
+      run = store(options).select(options[:run])
+      run.locked do
+        state = load_state(run)
+        (state["decisions"] ||= []) << {
+          "gate" => options[:gate], "decision" => options[:decision], "by" => options[:by],
+          "note" => Evidence.redact(options[:note], @env), "at" => @clock.call.iso8601
+        }
+        run.write_state(state)
+      end
+      @out.puts "Recorded #{options[:decision]} for #{options[:gate]} on run #{run.id}."
       OK
     end
 
     def build_report(run, state)
-      current = @inputs.call(gem_root: @gem_root, host_root: state["host_path"])
-      fingerprint = Inputs.fingerprint(current)
-      changed = Inputs.changed(state["inputs"], current)
-      steps = STEPS.map do |step|
-        result = state["results"][step]
-        next { "step" => step, "status" => "not run" } unless result
-
-        stale = result["inputs_fingerprint"] != fingerprint
-        result.merge("step" => step, "stale" => stale, "stale_inputs" => (stale ? changed : []))
-      end
-
-      blockers = state.fetch("plan", []).select { |f| f["level"] == "blocker" }.map { |f| f["message"] }
-      failed = steps.select { |s| s["status"] == "failed" }
-      stale = steps.select { |s| s["stale"] }
-      missing = steps.select { |s| s["status"] == "not run" }
-      incomplete = stale.any? || missing.any? || steps.any? { |s| s["status"] == "blocked" }
-      verdict = "passed"
-      verdict = "incomplete" if incomplete
-      verdict = "failed" if failed.any? || blockers.any?
-
-      {
-        "schema_version" => RunStore::SCHEMA_VERSION,
-        "run_id" => run.id,
-        "target" => state["target"],
-        "from" => state["from"],
-        "generated_at" => @clock.call.iso8601,
-        "verdict" => verdict,
-        # Only a complete, current run on clean trees may back a release.
-        "publishable" => verdict == "passed" && steps.none? { |s| s["dirty"] } && !current.dig("gem", "dirty"),
-        "inputs" => current,
-        "steps" => steps,
-        "blockers" => blockers + failed.map { |s| "#{s['step']} failed: #{s['detail']}" },
-        "next" => next_command(state, steps, run)
-      }
+      inputs = @inputs.call(gem_root: @gem_root, host_root: state["host_path"])
+      not_applicable = Evidence.not_applicable(Evidence.load_policy(@gem_root))
+      report = Evidence.build(run_id: run.id, state: state, inputs: inputs, not_applicable: not_applicable)
+      report.merge("next" => next_command(state, report["checks"], run))
     end
 
-    def next_command(state, steps, run)
-      by_step = steps.to_h { |s| [ s["step"], s ] }
+    def next_command(state, checks, run)
+      by_id = checks.to_h { |c| [ c["id"], c ] }
       PHASES.each do |phase, phase_steps|
-        todo = phase_steps.reject { |step| by_step[step]["status"] == "passed" && !by_step[step]["stale"] }
+        todo = phase_steps.reject { |step| %w[passed not_applicable].include?(by_id[step]["status"]) }
         next if todo.empty?
 
         only = todo.size == phase_steps.size ? "" : " --only #{todo.join(',')}"
         return "bin/upgrade #{phase} --to #{state['target']} --run #{run.id}#{only}"
       end
       "bin/upgrade report --to #{state['target']} --run #{run.id}"
-    end
-
-    def markdown(report)
-      md = +"# Upgrade run #{report['run_id']}: Mastodon #{report['from'] || '?'} to #{report['target']}\n\n"
-      md << "**Verdict: #{report['verdict']}** (publishable: #{report['publishable'] ? 'yes' : 'no'})\n\n"
-      md << "- Gem commit: `#{report.dig('inputs', 'gem', 'commit')}`#{' (uncommitted changes)' if report.dig('inputs', 'gem', 'dirty')}\n"
-      md << "- Host commit: `#{report.dig('inputs', 'host', 'commit')}`\n" if report.dig("inputs", "host")
-      md << "- Generated: #{report['generated_at']}\n\n| Step | Status | Recorded | Detail |\n| --- | --- | --- | --- |\n"
-      report["steps"].each do |s|
-        status = s["status"] + (s["stale"] ? " (stale)" : "") + (s["dirty"] ? " (dirty tree)" : "")
-        md << "| #{s['step']} | #{status} | #{s['recorded_at']} | #{s['detail'].to_s.gsub('|', '\\|')} |\n"
-      end
-      md << "\n## Blockers\n\n#{report['blockers'].map { |b| "- #{b}\n" }.join}" if report["blockers"].any?
-      md << "\nNext: `#{report['next']}`\n"
     end
   end
 
@@ -471,17 +469,34 @@ module NewsmastUpgrade
 
       args = [ File.join(@gem_root, SCRIPT), "--to", context["target"], "--workdir", work, "--only", step, "--keep-services" ]
       args += [ "--from", context["from"] ] if context["from"]
+      started = Time.now.utc.iso8601
       _out, status = Open3.capture2e(CLEAN_ENV, *args)
+      base = { "command" => "#{SCRIPT} #{args.drop(1).join(' ')}", "exit_code" => status.exitstatus,
+               "started_at" => started, "finished_at" => Time.now.utc.iso8601, "evidence" => "work/logs/#{step}.log" }
       WorkGuard.record(work, context["run_id"], context["target"]) if step == "fetch" && status.success?
       summary = JSON.parse(File.read(File.join(work, "summary.json")))
       row = summary.fetch("steps").find { |s| s["step"] == step }
-      return { "status" => "failed", "detail" => "no result (exit #{status.exitstatus}); see #{work}/logs" } unless row
+      return base.merge("status" => "failed", "detail" => "no result (exit #{status.exitstatus}); see #{work}/logs") unless row
 
       status_name = { "PASS" => "passed", "WARN" => "passed", "FAIL" => "failed", "SKIP" => "blocked" }.fetch(row["status"], "failed")
       detail = row["status"] == "WARN" ? "warning: #{row['detail']}" : row["detail"]
-      { "status" => status_name, "detail" => detail }
+      base.merge("status" => status_name, "detail" => detail).merge(rspec_facts(work, step, row["detail"]))
     rescue Errno::ENOENT, JSON::ParserError => e
       { "status" => "failed", "detail" => "no summary from #{SCRIPT}: #{e.message}" }
+    end
+
+    # Counts from the step's detail ("N examples, F failures, P pending, L
+    # load errors") and the seed from its RSpec JSON report.
+    def rspec_facts(work, step, detail)
+      match = detail.to_s.match(/(\d+) examples, (\d+) failures, (\d+) pending/)
+      return {} unless match
+
+      facts = { "counts" => %w[examples failures pending].zip(match.captures.map(&:to_i)).to_h }
+      json = File.join(work, "logs", "#{step}.json")
+      facts["seed"] = JSON.parse(File.read(json))["seed"] if File.file?(json)
+      facts
+    rescue JSON::ParserError
+      facts
     end
 
     def finish(phase, context)

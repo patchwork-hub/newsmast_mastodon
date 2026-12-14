@@ -119,12 +119,41 @@ Three tools do most of the local work. None of them pushes, tags or deploys.
   clean trees. A result from a dirty tree never counts as evidence for a
   release.
 
+  `report` writes evidence with a versioned schema (`schema_version` 1).
+  - Each check records:
+    - its ID and scope;
+    - the command, with secrets redacted;
+    - start and finish times and the exit code;
+    - example, failure and pending counts, and the seed, where it ran RSpec;
+    - the log it wrote;
+    - its input fingerprint.
+  - A check is `pending`, `passed`, `failed`, `blocked`, `stale` or
+    `not_applicable`. A check is not applicable only when
+    `config/upgrade_policy.yml` lists it under
+    `upgrade_steps.not_applicable` with a reason.
+  - The report has four gates, in order: gem release readiness, host
+    readiness, staging acceptance and production approval. The first two
+    are computed from checks. The last two need a human decision, recorded
+    apart from the checks:
+
+    ```bash
+    bin/upgrade decide --to <TO_VERSION> --gate staging_acceptance \
+      --decision approved --by @name --note "<what was checked, with links>"
+    ```
+
+    A gate is never ready while an earlier one isn't.
+  - The same results and inputs always render the same report.
+  - Re-rendering keeps the `## Reviewer notes` section of `report.md`. To
+    keep a reviewed report, copy it to `reports/report-<TO_VERSION>.md` in
+    a pull request. `bin/upgrade` never writes to `reports/`.
+
   | Command | Writes | Network |
   | --- | --- | --- |
   | `plan` | the new run's `state.json` | no |
   | `prepare --dry-run`, `status` | nothing | no |
   | `prepare`, `analyze`, `verify` | the run's `state.json` and `work/` | `prepare` and `analyze` fetch upstream; `verify` runs `bundle install` |
   | `report` | the run's `report.json` and `report.md` | no |
+  | `decide` | the run's `state.json` | no |
 
   Exit status: 0 success, 1 a check failed, 2 invalid invocation, 3 blocked.
   Blocked covers a prerequisite missing, a step skipped because one it needs
