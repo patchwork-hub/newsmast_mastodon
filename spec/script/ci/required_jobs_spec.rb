@@ -1,0 +1,77 @@
+# frozen_string_literal: true
+
+require "json"
+require "open3"
+require "rbconfig"
+require "yaml"
+require_relative "../../../script/ci/required_jobs"
+
+RSpec.describe RequiredJobs do
+  def needs(**results)
+    RequiredJobs::SKIPPABLE.keys.to_h { |job| [ job, { "result" => "success", "outputs" => {} } ] }
+                           .merge(results.transform_keys(&:to_s).transform_values { |r| { "result" => r } })
+  end
+
+  it "passes a pull request where every job succeeded" do
+    expect(described_class.check(needs: needs, event_name: "pull_request")).to be_ok
+  end
+
+  it "allows release-flow to be skipped on a release-branch push" do
+    result = described_class.check(needs: needs("release-flow": "skipped"), event_name: "push")
+    expect(result).to be_ok
+    expect(result.notices).to include(/release-flow.*skipped, as expected for push/)
+  end
+
+  it "requires release-flow on a pull request" do
+    result = described_class.check(needs: needs("release-flow": "skipped"), event_name: "pull_request")
+    expect(result.errors).to eq([ "`release-flow` was skipped, but it must run on pull_request events." ])
+  end
+
+  it "allows changelog-policy and release-flow to be skipped on manual dispatch" do
+    result = described_class.check(needs: needs("changelog-policy": "skipped", "release-flow": "skipped"), event_name: "workflow_dispatch")
+    expect(result).to be_ok
+  end
+
+  it "requires changelog-policy on a push" do
+    result = described_class.check(needs: needs("changelog-policy": "skipped", "release-flow": "skipped"), event_name: "push")
+    expect(result.errors).to eq([ "`changelog-policy` was skipped, but it must run on push events." ])
+  end
+
+  it "never allows the host suite to be skipped" do
+    %w[pull_request push workflow_dispatch].each do |event|
+      result = described_class.check(needs: needs("host-integration": "skipped"), event_name: event)
+      expect(result.errors).to include("`host-integration` was skipped, but it must run on #{event} events.")
+    end
+  end
+
+  it "rejects failed and cancelled jobs" do
+    result = described_class.check(needs: needs(test: "failure", lint: "cancelled"), event_name: "push")
+    expect(result.errors).to contain_exactly("`test` finished with \"failure\".", "`lint` finished with \"cancelled\".")
+  end
+
+  it "rejects a missing or unknown job" do
+    current = needs.except("override-drift").merge("new-job" => { "result" => "success" })
+    result = described_class.check(needs: current, event_name: "push")
+    expect(result.errors).to contain_exactly(/`override-drift` is not in ci-ok's needs/, /`new-job` is in ci-ok's needs but not in/)
+  end
+
+  it "rejects a missing needs context" do
+    expect(described_class.check(needs: nil, event_name: "push").errors).to include(/needs context is missing/)
+  end
+
+  it "covers exactly the jobs ci-ok needs in the CI workflow" do
+    workflow = YAML.safe_load_file(File.expand_path("../../../.github/workflows/ci.yml", __dir__), aliases: true)
+    expect(workflow.dig("jobs", "ci-ok", "needs")).to match_array(RequiredJobs::SKIPPABLE.keys)
+  end
+
+  it "runs from the ci-ok job" do
+    script = File.expand_path("../../../script/ci/check_required_jobs.rb", __dir__)
+    env = { "NEEDS_JSON" => JSON.generate(needs("host-integration": "skipped")), "EVENT_NAME" => "push" }
+    output, status = Open3.capture2e(env, RbConfig.ruby, script)
+    expect(status.exitstatus).to eq(1)
+    expect(output).to include("::error::`host-integration` was skipped, but it must run on push events.")
+
+    output, status = Open3.capture2e(env.merge("NEEDS_JSON" => JSON.generate(needs)), RbConfig.ruby, script)
+    expect(status).to be_success, output
+  end
+end

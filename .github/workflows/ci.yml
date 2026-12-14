@@ -201,13 +201,40 @@ jobs:
         with:
           ruby-version: ${{ matrix.ruby }}
 
+      # Keeps the console output and an RSpec JSON report, and records RSpec's
+      # own exit code (the step still fails with it).
       - name: Run specs
+        env:
+          NEWSMAST_SPEC_IDENTITY_PATH: tmp/spec-evidence/identity.json
+          COVERAGE_MINIMUM: ${{ matrix.ruby == '4.0' && '1' || '0' }}
         run: |
-          if [ "${{ matrix.ruby }}" = "4.0" ]; then
-            COVERAGE_MINIMUM=1 bundle exec rspec --format documentation
-          else
-            bundle exec rspec --format documentation
-          fi
+          mkdir -p tmp/spec-evidence
+          set +e
+          bundle exec rspec --format documentation --format json --out tmp/spec-evidence/results.json 2>&1 \
+            | tee tmp/spec-evidence/console.log
+          code=${PIPESTATUS[0]}
+          echo "$code" > tmp/spec-evidence/exit-code
+          exit "$code"
+
+      # Fails on an empty or all-pending suite, a pending example that
+      # config/upgrade_policy.yml doesn't allow, or a report that doesn't add up.
+      - name: Check spec results
+        if: ${{ !cancelled() }}
+        run: |
+          ruby script/ci/check_spec_results.rb --suite standalone \
+            --results tmp/spec-evidence/results.json \
+            --identity tmp/spec-evidence/identity.json \
+            --exit-code "$(cat tmp/spec-evidence/exit-code 2>/dev/null)" \
+            --log tmp/spec-evidence/console.log \
+            --evidence-dir tmp/spec-evidence/checked
+
+      - name: Upload spec evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: spec-evidence-standalone-ruby-${{ matrix.ruby }}
+          path: tmp/spec-evidence/checked
+          if-no-files-found: warn
 
       - name: Upload coverage report
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -473,7 +500,42 @@ jobs:
         env:
           MASTODON_ROOT: ${{ github.workspace }}/host
           NEWSMAST_STRICT_HOST_BOOT: "1"
-        run: bundle exec rspec --format progress
+          NEWSMAST_SPEC_IDENTITY_PATH: ${{ github.workspace }}/gem/tmp/spec-evidence/identity.json
+        run: |
+          mkdir -p tmp/spec-evidence
+          set +e
+          bundle exec rspec --format progress --format json --out tmp/spec-evidence/results.json 2>&1 \
+            | tee tmp/spec-evidence/console.log
+          code=${PIPESTATUS[0]}
+          echo "$code" > tmp/spec-evidence/exit-code
+          exit "$code"
+
+      # Fails unless the host really booted (strict mode, engine loaded, the
+      # expected Mastodon version), examples ran, and every pending example is
+      # an unexpired host exception in config/upgrade_policy.yml. Required
+      # regressions must pass. A manual run against another ref skips only the
+      # version comparison.
+      - name: Check host spec results
+        if: ${{ !cancelled() }}
+        working-directory: gem
+        env:
+          EXPECT_MASTODON_VERSION: ${{ !inputs.host_mastodon_ref && steps.target.outputs.version || '' }}
+        run: |
+          ruby script/ci/check_spec_results.rb --suite host \
+            --results tmp/spec-evidence/results.json \
+            --identity tmp/spec-evidence/identity.json \
+            --exit-code "$(cat tmp/spec-evidence/exit-code 2>/dev/null)" \
+            --log tmp/spec-evidence/console.log \
+            --evidence-dir tmp/spec-evidence/checked \
+            ${EXPECT_MASTODON_VERSION:+--expect-mastodon-version "$EXPECT_MASTODON_VERSION"}
+
+      - name: Upload host spec evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: spec-evidence-host
+          path: gem/tmp/spec-evidence/checked
+          if-no-files-found: warn
 
   ci-ok:
     runs-on: ubuntu-latest
@@ -490,15 +552,17 @@ jobs:
       - host-integration
     if: always()
     steps:
+      - name: Checkout code
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: script/ci
+
+      # Every job must succeed. Only the skips listed in
+      # script/ci/required_jobs.rb are allowed (release-flow outside pull
+      # requests, changelog-policy on manual dispatch).
       - name: Verify required CI jobs passed
         env:
           NEEDS_JSON: ${{ toJson(needs) }}
-        run: |
-          echo "$NEEDS_JSON" > needs.json
-          ruby -rjson -e '
-            results = JSON.parse(File.read("needs.json")).values.map { |v| v.fetch("result") }
-            blocked = results.any? { |r| r == "failure" || r == "cancelled" }
-            abort("One or more required CI jobs failed or were cancelled") if blocked
-            puts "All required CI jobs passed (or were skipped when not applicable)."
-          '
-
+          EVENT_NAME: ${{ github.event_name }}
+        run: ruby script/ci/check_required_jobs.rb
