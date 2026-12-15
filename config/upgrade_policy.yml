@@ -54,3 +54,30 @@ suites:
 #     expires: 2027-06-30
 database_upgrade:
   allowed_changes: []
+
+# What the production frontend build may add or print
+# (script/ci/check_verification.rb frontend).
+frontend:
+  # Every translation the gem adds to Mastodon's en.json. Any other added,
+  # changed or lost message fails as drift.
+  added_messages:
+    compose.federation.federated: Federated
+    compose.federation.federated_long: Allow post to reach other instances
+    compose.federation.local_only: Local Only
+    compose.federation.local_only_long: Restrict this post only to my instance
+
+  # Reviewed warnings from message extraction and the build. Any other warning
+  # fails. Each entry matches log lines that contain its text.
+  known_warnings:
+    - contains: "Your Vite config uses features that are unsupported by `configLoader: 'native'`"
+      reason: Mastodon's own vite.config.mts; an unmodified v4.7.7 prints it too.
+      owner: "@TheNewsmastFoundation/newsmast"
+      expires: 2027-06-30
+    - contains: Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning
+      reason: The last line of the warning above.
+      owner: "@TheNewsmastFoundation/newsmast"
+      expires: 2027-06-30
+    - contains: "[PLUGIN_TIMINGS]"
+      reason: Rolldown's note on how long plugins took. It depends on the machine, not on the code.
+      owner: "@TheNewsmastFoundation/newsmast"
+      expires: 2027-06-30

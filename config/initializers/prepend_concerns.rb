@@ -40,6 +40,7 @@ Rails.application.config.to_prepare do
   # --- Service overrides ---
   SearchService.prepend(NewsmastMastodon::Overrides::SearchServiceExtension)
   AccountSearchService.prepend(NewsmastMastodon::Overrides::AccountSearchServiceExtension)
+  Importer::AccountsIndexImporter.prepend(NewsmastMastodon::Overrides::AccountsIndexImporterExtension)
   NotifyService.prepend(NewsmastMastodon::Overrides::NotifyServiceExtension)
   AppSignUpService.prepend(NewsmastMastodon::Overrides::AppSignUpServiceExtension)
   RemoveStatusService.prepend(NewsmastMastodon::Overrides::RemoveStatusServiceExtension)
@@ -49,7 +50,6 @@ Rails.application.config.to_prepare do
   ReblogService.prepend(NewsmastMastodon::Overrides::ReblogServiceExtension)
   UpdateStatusService.prepend(NewsmastMastodon::Overrides::UpdateStatusServiceExtension)
   ProcessHashtagsService.prepend(NewsmastMastodon::Concerns::ProcessHashtagsServiceExtension)
-  TagSearchService.prepend(NewsmastMastodon::Concerns::TagSearchService)
 
   # --- Serializer / Validator overrides ---
   REST::CredentialAccountSerializer.prepend(Overrides::CredentialAccountSerializer)

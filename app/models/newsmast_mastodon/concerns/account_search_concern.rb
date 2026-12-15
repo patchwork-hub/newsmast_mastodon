@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
-# Overrides Account::Search constants to include is_banned filtering.
+# Copies of Mastodon's Account::Search SQL that also leave out banned accounts.
+# spec/integration/search_spec.rb compares them with upstream's, because the drift
+# checks don't cover constants.
 module NewsmastMastodon
   module Concerns
     module AccountSearchConcern
@@ -15,7 +17,7 @@ module NewsmastMastodon
           LEFT JOIN users ON accounts.id = users.account_id
           LEFT JOIN account_stats AS s ON accounts.id = s.account_id
           WHERE to_tsquery('simple', :tsquery) @@ #{Account::Search::TEXT_SEARCH_RANKS}
-            AND accounts.suspended_at IS NULL
+            AND accounts.suspended_at IS NULL AND accounts.requested_deletion_at IS NULL
             AND accounts.moved_to_account_id IS NULL
             AND accounts.is_banned = FALSE
             AND (accounts.domain IS NOT NULL OR (users.approved = TRUE AND users.confirmed_at IS NOT NULL))
@@ -39,7 +41,7 @@ module NewsmastMastodon
           LEFT JOIN account_stats AS s ON accounts.id = s.account_id
           WHERE accounts.id IN (SELECT * FROM first_degree)
             AND to_tsquery('simple', :tsquery) @@ #{Account::Search::TEXT_SEARCH_RANKS}
-            AND accounts.suspended_at IS NULL
+            AND accounts.suspended_at IS NULL AND accounts.requested_deletion_at IS NULL
             AND accounts.moved_to_account_id IS NULL
             AND accounts.is_banned = FALSE
           GROUP BY accounts.id, s.id
@@ -58,7 +60,7 @@ module NewsmastMastodon
           LEFT JOIN users ON accounts.id = users.account_id
           LEFT JOIN account_stats AS s ON accounts.id = s.account_id
           WHERE to_tsquery('simple', :tsquery) @@ #{Account::Search::TEXT_SEARCH_RANKS}
-            AND accounts.suspended_at IS NULL
+            AND accounts.suspended_at IS NULL AND accounts.requested_deletion_at IS NULL
             AND accounts.moved_to_account_id IS NULL
             AND accounts.is_banned = FALSE
             AND (accounts.domain IS NOT NULL OR (users.approved = TRUE AND users.confirmed_at IS NOT NULL))

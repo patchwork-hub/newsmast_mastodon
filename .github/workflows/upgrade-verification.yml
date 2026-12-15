@@ -1,11 +1,12 @@
 name: Upgrade verification
 
-# Upgrades a database from released versions to this checkout, with data in
-# it. ci.yml's host-integration job covers fresh installations only.
+# What ci.yml's host-integration job doesn't cover: upgrading a database with
+# data in it from released versions, the production frontend build, and search
+# with a search server.
 #
 # Advisory for now: ci-ok and the release checks don't require it yet
 # (docs/internal/mastodon-upgrade/automation-development-plan.md, D3 and E3).
-# It uses synthetic data in a database it creates, never a production copy.
+# It uses synthetic data in databases it creates, never a production copy.
 
 on:
   pull_request:
@@ -248,5 +249,284 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: database-upgrade-${{ matrix.from.tag }}
+          path: ${{ runner.temp }}/checked
+          if-no-files-found: warn
+
+  frontend:
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: valkey/valkey:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      RAILS_ENV: test
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_USER: postgres
+      DB_PASS: postgres
+      REDIS_URL: redis://localhost:6379/0
+      BUNDLE_PATH: ${{ github.workspace }}/bundle
+      BUNDLE_FROZEN: "false"
+      BUNDLE_DEPLOYMENT: "false"
+      BUNDLE_WITHOUT: development:production
+      EVIDENCE: ${{ github.workspace }}/evidence
+      # Logs a command and records its exit status for the check at the end.
+      RECORD: ruby ${{ github.workspace }}/gem/script/ci/record_step.rb --dir ${{ github.workspace }}/evidence
+
+    steps:
+      - name: Checkout gem
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          path: gem
+          persist-credentials: false
+
+      - name: Checkout the target Mastodon
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          repository: mastodon/mastodon
+          ref: v${{ needs.versions.outputs.mastodon_version }}
+          path: host
+          persist-credentials: false
+
+      - name: Cache host gems
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: bundle
+          key: verification-gems-${{ runner.os }}-${{ hashFiles('host/.ruby-version', 'host/Gemfile.lock', 'gem/newsmast_mastodon.gemspec') }}
+          restore-keys: |
+            verification-gems-${{ runner.os }}-
+
+      - name: Setup runtime
+        uses: ./gem/.github/actions/setup
+        with:
+          ruby-version: .ruby-version
+          working-directory: host
+          bundler-cache: "false"
+          extra-packages: libicu-dev libpq-dev libvips-dev
+
+      - name: Install the gem into the host
+        working-directory: host
+        run: |
+          ruby ../gem/script/ci/use_local_gem_in_host.rb . ../gem
+          bundle install --jobs 4
+          $RECORD --name gem-install -- bin/rails newsmast_mastodon:install
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: host/.nvmrc
+          package-manager-cache: false
+
+      - name: Install the frontend packages
+        working-directory: host
+        run: |
+          command -v corepack || npm install --global corepack
+          corepack enable
+          $RECORD --name yarn-install -- yarn install --immutable
+          # shellcheck disable=SC2016 # the inner shell expands these
+          $RECORD --name versions -- sh -c 'echo "node $(node --version)"; echo "yarn $(yarn --version)"; node_modules/.bin/vite --version'
+
+      - name: Run the gem's compose tests
+        working-directory: gem
+        run: $RECORD --name gem-javascript-tests -- node --test spec/javascript/*.test.cjs
+
+      # --throws also fails when two texts share one message ID.
+      - name: Extract the translations
+        working-directory: host
+        run: $RECORD --name i18n-extract -- yarn i18n:extract --throws
+
+      - name: Check the types
+        if: ${{ !cancelled() }}
+        working-directory: host
+        run: $RECORD --name typecheck -- yarn typecheck
+
+      - name: Build the production frontend
+        if: ${{ !cancelled() }}
+        working-directory: host
+        run: $RECORD --name build -- yarn build:production
+
+      - name: Check the host differs from upstream only by generated files
+        if: ${{ !cancelled() }}
+        run: $RECORD --name host-diff -- ruby gem/bin/check-host-diff host --upstream HEAD
+
+      # Mastodon's own tests with the gem's files in place, plus the gem's.
+      # After the check above, because this adds a file to the host. The
+      # skipped test is upstream's: it requires a function the gem doesn't
+      # touch to finish within 200 ms, which a busy runner can miss.
+      - name: Run the host's JavaScript tests
+        if: ${{ !cancelled() }}
+        working-directory: host
+        run: |
+          tests=app/javascript/mastodon/features/compose/components/__tests__
+          mkdir -p "$tests"
+          cp ../gem/spec/javascript/host/*-test.jsx "$tests/"
+          $RECORD --name host-javascript-tests -- yarn vitest run --project=legacy-tests \
+            --testNamePattern '^(?!.*ensure performance is acceptable)' \
+            --reporter=default --reporter=json --outputFile="$EVIDENCE/vitest.json"
+
+      # A step that failed or never ran shows up here as failed or blocked.
+      - name: Check the frontend results
+        if: ${{ !cancelled() }}
+        run: |
+          ruby gem/script/ci/check_verification.rb frontend --dir "$EVIDENCE" --host host \
+            --evidence-dir "$RUNNER_TEMP/checked"
+
+      - name: Upload frontend evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: frontend
+          path: ${{ runner.temp }}/checked
+          if-no-files-found: warn
+
+  search:
+    needs: versions
+    name: search (${{ matrix.search.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both kinds of server Mastodon tests with.
+        search:
+          - name: elasticsearch
+            image: docker.elastic.co/elasticsearch/elasticsearch:8.19.2
+          - name: opensearch
+            image: opensearchproject/opensearch:2
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: valkey/valkey:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      RAILS_ENV: test
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_USER: postgres
+      DB_PASS: postgres
+      REDIS_URL: redis://localhost:6379/0
+      BUNDLE_PATH: ${{ github.workspace }}/bundle
+      BUNDLE_FROZEN: "false"
+      BUNDLE_DEPLOYMENT: "false"
+      BUNDLE_WITHOUT: development:production
+      ES_ENABLED: "true"
+      ES_HOST: localhost
+      ES_PORT: "9200"
+      EVIDENCE: ${{ github.workspace }}/evidence
+      # Logs a command and records its exit status for the check at the end.
+      RECORD: ruby ${{ github.workspace }}/gem/script/ci/record_step.rb --dir ${{ github.workspace }}/evidence
+
+    steps:
+      - name: Checkout gem
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          path: gem
+          persist-credentials: false
+
+      - name: Checkout the target Mastodon
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          repository: mastodon/mastodon
+          ref: v${{ needs.versions.outputs.mastodon_version }}
+          path: host
+          persist-credentials: false
+
+      - name: Cache host gems
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: bundle
+          key: verification-gems-${{ runner.os }}-${{ hashFiles('host/.ruby-version', 'host/Gemfile.lock', 'gem/newsmast_mastodon.gemspec') }}
+          restore-keys: |
+            verification-gems-${{ runner.os }}-
+
+      - name: Setup runtime
+        uses: ./gem/.github/actions/setup
+        with:
+          ruby-version: .ruby-version
+          working-directory: host
+          bundler-cache: "false"
+          extra-packages: libicu-dev libpq-dev libvips-dev
+
+      - name: Start the search server
+        env:
+          IMAGE: ${{ matrix.search.image }}
+        run: $RECORD --name search-service -- gem/script/ci/start_search.sh "$IMAGE"
+
+      - name: Install the gem into the host
+        working-directory: host
+        run: |
+          ruby ../gem/script/ci/use_local_gem_in_host.rb . ../gem
+          bundle install --jobs 4
+          $RECORD --name gem-install -- bin/rails newsmast_mastodon:install
+
+      - name: Prepare the database
+        working-directory: host
+        run: |
+          $RECORD --name database -- bin/rails db:prepare
+          $RECORD --name search-seed -- bin/rails runner ../gem/script/upgrade/search_smoke.rb seed "$EVIDENCE"
+
+      - name: Deploy the search indexes
+        working-directory: host
+        run: $RECORD --name search-deploy -- bin/tootctl search deploy
+
+      - name: Search
+        working-directory: host
+        run: $RECORD --name search-query -- bin/rails runner ../gem/script/upgrade/search_smoke.rb query "$EVIDENCE"
+
+      # A step that failed or never ran shows up here as failed or blocked.
+      - name: Check the search results
+        if: ${{ !cancelled() }}
+        run: |
+          ruby gem/script/ci/check_verification.rb search --dir "$EVIDENCE" \
+            --evidence-dir "$RUNNER_TEMP/checked"
+
+      - name: Upload search evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: search-${{ matrix.search.name }}
           path: ${{ runner.temp }}/checked
           if-no-files-found: warn
