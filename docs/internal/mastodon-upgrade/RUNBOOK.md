@@ -653,6 +653,16 @@ Every **Needs fix** row becomes a Phase C task.
    between `Mastodon::Version` and the gem's `mastodon_version_requirement`
    warns in development/test and **aborts** in production.
 
+> The `Upgrade verification` workflow rehearses step 1 with synthetic data: it
+> upgrades a database from the previous release, and one from the newest
+> maintenance-line release, to the checkout under test. Read its
+> `database-upgrade-*` evidence before migrating the staging clone. When it
+> reports a change to existing data or to the schema's shape that upstream
+> intended, add the printed key to `database_upgrade.allowed_changes` in
+> [`config/upgrade_policy.yml`](../../../config/upgrade_policy.yml) with a
+> reason, owner and expiry date. It doesn't replace the staging clone: its
+> database is tiny, so it says nothing about locks or run time.
+
 ## Phase E — Verification gates
 
 Steps 1 and 2 run the same way as the CI `test` and `host-integration` jobs. A
