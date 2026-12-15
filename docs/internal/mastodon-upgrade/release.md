@@ -209,7 +209,7 @@ git push origin :refs/tags/vX.Y.Z.N
 ### B) A released tag must be withdrawn
 
 Don't move or reuse a tag that a host may already have pinned: Bundler records
-the tag's commit in `Gemfile.lock`. Release a fixed `X.Y.Z.(N+1)` instead and
+the tag's object ID in `Gemfile.lock`. Release a fixed `X.Y.Z.(N+1)` instead and
 re-pin the host to it. Edit the withdrawn version's GitHub Release notes to say
 why, and point to the fixed release.
 

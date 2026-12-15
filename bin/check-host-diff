@@ -12,7 +12,8 @@
 # files, deletions, mode changes and symlinks) with --upstream. Files the
 # installer copies must match this gem: the working checkout by default, or
 # the --release tag. Release mode also requires the exact Git pin and
-# lockfile revision for that tag, and a --reference host generated again from
+# lockfile revision for that tag (the annotated tag's object ID, which Bundler
+# locks, or the commit it points to), and a --reference host generated again from
 # the same upstream tag and gem tag in a clean, pinned environment; generated
 # files (Gemfile.lock, db/schema.rb, model annotations, en.json) must match
 # it byte for byte.

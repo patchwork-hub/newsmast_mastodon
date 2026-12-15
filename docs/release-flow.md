@@ -106,7 +106,7 @@ patch releases while hosts still run that Mastodon version.
   a released one.
 - Edit the CHANGELOG entry of a released version.
 - Push a lightweight or unsigned tag, or move, re-point or delete a released
-  tag. Hosts lock the tag's commit in `Gemfile.lock`; a moved tag gives the
+  tag. Hosts lock the tag's object ID in `Gemfile.lock`; a moved tag gives the
   same version different code. Fix forward with the next patch level.
 - Merge one release line into another.
 - Open feature pull requests against `main`. It only receives releases.

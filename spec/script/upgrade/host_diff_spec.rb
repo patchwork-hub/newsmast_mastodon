@@ -53,7 +53,7 @@ RSpec.describe "bin/check-host-diff" do
 
   # What pinning the gem, bundle install, newsmast_mastodon:install and
   # db:migrate produce.
-  def generate(dir, pin:, revision: @gem_revision)
+  def generate(dir, pin:, revision: @gem_tag_object)
     gem_files.each do |source, content|
       entry = manifest.entries([ "statuses_index.rb" ]).find { |e| e.source == source }
       write(dir, entry.target, manifest.installed_content(entry, content))
@@ -88,6 +88,9 @@ RSpec.describe "bin/check-host-diff" do
       git(@gem, "add", "-A")
       git(@gem, "commit", "-qm", "release")
       git(@gem, "tag", "-a", "v4.7.7.1", "-m", "Release v4.7.7.1")
+      # Release tags are annotated, so the tag has an object ID of its own.
+      # Bundler doesn't peel it, and locks that ID rather than the commit's.
+      @gem_tag_object = git(@gem, "rev-parse", "--verify", "v4.7.7.1").strip
       @gem_revision = git(@gem, "rev-parse", "v4.7.7.1^{commit}").strip
 
       upstream_host(@host)
@@ -98,10 +101,17 @@ RSpec.describe "bin/check-host-diff" do
     end
   end
 
-  it "accepts a pristine generated tree in release mode" do
+  it "accepts a pristine generated tree in release mode, locked to the annotated tag's object ID" do
+    expect(@gem_tag_object).not_to eq(@gem_revision)
     status, output = release_check
     expect(status).to eq(0), output
     expect(output).to include("release mode against v4.7.7.1 (#{@gem_revision})", "OK: the host differs")
+  end
+
+  it "accepts a lockfile on the commit the release tag points to" do
+    [ @host, @reference ].each { |dir| generate(dir, pin: release_pin, revision: @gem_revision) }
+    status, output = release_check
+    expect(status).to eq(0), output
   end
 
   it "accepts a development tree with a local path, with notices" do
@@ -150,7 +160,16 @@ RSpec.describe "bin/check-host-diff" do
     generate(@host, pin: release_pin, revision: "f" * 40)
     status, output = release_check
     expect(status).to eq(1)
-    expect(output).to include("newsmast_mastodon revision \"#{'f' * 40}\" is not v4.7.7.1's commit #{@gem_revision}")
+    expect(output).to include("newsmast_mastodon revision \"#{'f' * 40}\" is not v4.7.7.1's tag object #{@gem_tag_object} or commit #{@gem_revision}")
+  end
+
+  it "rejects a lockfile on another tag of the same commit" do
+    git(@gem, "tag", "-a", "v4.7.7.2", "-m", "Release v4.7.7.2", "v4.7.7.1^{commit}")
+    other = git(@gem, "rev-parse", "--verify", "v4.7.7.2").strip
+    generate(@host, pin: release_pin, revision: other)
+    status, output = release_check
+    expect(status).to eq(1)
+    expect(output).to include("newsmast_mastodon revision \"#{other}\" is not v4.7.7.1's tag object")
   end
 
   it "rejects path and branch pins in release mode" do
