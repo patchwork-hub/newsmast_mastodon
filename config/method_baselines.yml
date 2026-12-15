@@ -579,11 +579,6 @@ methods:
   upstream: true
   upstream_file: app/services/search_service.rb
   baseline_sha256: dc3f5272bde089d94e11bb51fc6f7b0848e952afb4e3f7e27822437f3b42c03b
-- key: TagSearchService#from_elasticsearch
-  gem_module: NewsmastMastodon::Concerns::TagSearchService
-  upstream: true
-  upstream_file: app/services/tag_search_service.rb
-  baseline_sha256: 56f18c9b13c1f48864c3d04a1fafa19742183efd206b3f26c3728d8671025768
 - key: UpdateStatusService#broadcast_updates!
   gem_module: NewsmastMastodon::Overrides::UpdateStatusServiceExtension
   upstream: true

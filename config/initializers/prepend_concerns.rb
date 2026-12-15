@@ -49,7 +49,6 @@ Rails.application.config.to_prepare do
   ReblogService.prepend(NewsmastMastodon::Overrides::ReblogServiceExtension)
   UpdateStatusService.prepend(NewsmastMastodon::Overrides::UpdateStatusServiceExtension)
   ProcessHashtagsService.prepend(NewsmastMastodon::Concerns::ProcessHashtagsServiceExtension)
-  TagSearchService.prepend(NewsmastMastodon::Concerns::TagSearchService)
 
   # --- Serializer / Validator overrides ---
   REST::CredentialAccountSerializer.prepend(Overrides::CredentialAccountSerializer)

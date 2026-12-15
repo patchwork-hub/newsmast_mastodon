@@ -636,9 +636,16 @@ Every **Needs fix** row becomes a Phase C task.
 3. Build the frontend with the gem overrides installed in step 0:
 
    ```bash
-   yarn i18n:extract       # regenerate en.json for installed message IDs
-   yarn build:development   # or build:production
+   yarn i18n:extract --throws   # regenerate en.json; fails on a message ID with two texts
+   yarn build:development       # or build:production
    ```
+
+   The `frontend` job of the `Upgrade verification` workflow does the same with
+   the production build. When it reports an intended translation, or a warning
+   that an unmodified Mastodon prints too, add it under `frontend` in
+   [`config/upgrade_policy.yml`](../../../config/upgrade_policy.yml). When it
+   reports a gem file that is not in the production build, upstream renamed or
+   stopped importing that file: move the override to where the code is now.
 
    After running install, `git status` in the host repo should show only the
    generated artifacts listed in the host modification policy.
@@ -753,7 +760,13 @@ example.
    gem/DSL changes in this release range against the gem copies under
    `app/chewy/newsmast_mastodon/`. Confirm custom scopes (e.g.
    `without_banned`) are still valid after `newsmast_mastodon:install`, and
-   that `bin/tootctl search deploy` succeeds.
+   that `bin/tootctl search deploy` succeeds. The `search` jobs of the
+   `Upgrade verification` workflow run that command on synthetic records, with
+   Elasticsearch and OpenSearch, and check what each index and search returns.
+   Both `search-*` artifacts must say `passed`; `blocked` means the check did
+   not run. Account search SQL in `account_search_concern.rb` is a copy the
+   drift checks don't cover; `spec/integration/search_spec.rb` compares it with
+   upstream's.
 
 6. Concern/prepend ordering boot check — confirm no `already defined` /
    `NoMethodError` from `config/initializers/prepend_concerns.rb`.
