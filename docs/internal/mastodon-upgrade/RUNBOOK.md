@@ -400,6 +400,39 @@ Then:
 This phase answers: **did upstream change code that the gem customizes?** Do
 it before touching the gem, and record the result in the report.
 
+`bin/check-upgrade-impact` drafts the table for you from a Mastodon checkout
+that has both tags. It reads them with `git show` and changes nothing,
+baselines included:
+
+```bash
+bin/check-upgrade-impact /path/to/mastodon --from <FROM_VERSION> --to <TO_VERSION> \
+  --decisions reports/impact-<TO_VERSION>.yml [--evidence host-specs.json] [--json impact.json]
+```
+
+It writes one row per relevant upstream change. Each row has its source
+link, the gem file or hook it affects, the evidence, a verdict
+(`compatible`, `needs-fix` or `unknown`), the test that must cover it and an
+owner. Rows cover:
+
+- every prepended gem method whose upstream method changed. A replaced body
+  is `needs-fix`, and so is a method renamed or removed, or a changed
+  signature on a method the gem calls `super` on;
+- callbacks and validations of hooked classes;
+- installed overrides that changed;
+- upstream modules an override imports that changed (indirect
+  dependencies);
+- boot configuration, auth policies, Chewy indexes and migrations;
+- every advisory in the range.
+
+The decisions file
+([example](./impact-decisions.example.yml)) lists the range's advisories
+and verdicts decided by hand, each with who decided and why. A security row
+is resolved only by passing evidence for its mapped tests or a reviewed
+not-applicable decision. Without an advisory list it stays open, because
+upstream fix commits rarely say "security" (4.7.7's JSON-LD fix doesn't).
+The command exits 1 until every row is compatible. Keep the steps below for
+what the table can't decide.
+
 1. List upstream Ruby/config files changed in the range:
 
    ```bash
