@@ -190,6 +190,9 @@ jobs:
           (cd tested && bin/rails db:prepare)
           installed="$(cd tested && bundle show newsmast_mastodon)"
           cd "$installed"
+          # Bundler rewrites the gemspec of a Git gem when it installs it, and
+          # the specs read it as released.
+          git checkout --quiet HEAD -- newsmast_mastodon.gemspec
           code=0
           bundle exec rspec --format progress --format json --out "$EVIDENCE/specs/results.json" 2>&1 \
             | tee "$EVIDENCE/specs/console.log" || code=${PIPESTATUS[0]}
@@ -198,7 +201,15 @@ jobs:
       - name: Check the spec results
         env:
           MASTODON_VERSION: ${{ steps.target.outputs.version }}
+          TAG: ${{ steps.target.outputs.tag }}
         run: |
+          # v4.7.7.0 can't record which environment ran its specs. A rehearsal
+          # accepts that when the specs pass; a handoff never does.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$(cat "$EVIDENCE/specs/exit-code")" = 0 ] &&
+            ! git -C gem grep --quiet NEWSMAST_SPEC_IDENTITY_PATH "$TAG" -- spec/rails_helper.rb; then
+            echo "::warning::The specs of ${TAG} passed, but it predates the suite identity, so this is no evidence for a handoff."
+            exit 0
+          fi
           ruby gem/script/ci/check_spec_results.rb --suite host \
             --results "$EVIDENCE/specs/results.json" \
             --identity "$EVIDENCE/specs/identity.json" \
