@@ -150,7 +150,7 @@ RSpec.describe "Upgrade coverage" do
       expect(run("tests", "--suite", "engine", "--previous").last).to eq("spec/integration/upstream_security_spec.rb\n")
     end
 
-    it "passes the host suite when every process did, and lists all failures in one annotation" do
+    it "passes the host suite when every process did, and lists the failures in an annotation" do
       write("workers.json", [ { "name" => "1", "files" => [ "spec/a_spec.rb" ] }, { "name" => "2", "files" => [ "spec/b_spec.rb" ] } ])
       write_run("1", "upstream", example("spec/a_spec.rb"))
       expect(run("host-core", "--dir", @dir, "--gem-version", "4.7.7.0")).to match([ 3, /blocked: Process 2: the upstream tests did not run/ ])
@@ -165,6 +165,15 @@ RSpec.describe "Upgrade coverage" do
       code, output = run("host-core", "--dir", @dir, "--gem-version", "4.7.7.0")
       expect(code).to eq(1)
       expect(output.lines.grep(/::error::/)).to contain_exactly(/"Thing works" failed: 100%25 wrong%0Afailed: .*"B" failed/)
+    end
+
+    it "spreads many failures over annotations that GitHub keeps whole" do
+      texts = described_class.annotations(Array.new(80) { |number| "failed: #{number} #{'x' * 300}" })
+
+      expect(texts.size).to be <= 9
+      expect(texts.map(&:bytesize).max).to be < 4096
+      expect(texts.join("\n").lines.size).to be > 80 * 9 / 10
+      expect(described_class.annotations([])).to eq([])
     end
 
     it "is blocked when nothing ran, and rejects a wrong call or a release without reviewed coverage" do

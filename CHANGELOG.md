@@ -43,6 +43,10 @@ tracks the target Mastodon version and `N` is the gem patch level).
 - `tootctl search deploy` no longer puts banned accounts into the account index. Mastodon's importer ignores the scope of the gem's index, so each deployment brought them back into search. Accounts that earlier deployments added stay in the index until it is rebuilt: run `bin/tootctl search deploy --reset-chewy` once. Search is incomplete while that runs.
 - Account search through the database leaves out accounts that asked to be deleted, as Mastodon 4.7 does, and `local_only` account search leaves out banned accounts.
 - The federation choice in the composer shows "Federated" and "Local Only" instead of their descriptions. Both texts of each choice shared one message ID, so extracting the translations kept only the description. The message IDs are now `compose.federation.*`: run `bin/rails newsmast_mastodon:install` and `yarn i18n:extract` in the host, then build the frontend.
+- An edit to a remote post no longer fails as a whole when one of its hashtags isn't valid, such as `#2024`. The gem returned an unsaved hashtag where Mastodon raises an error that its callers skip.
+- Email subscription mails have their own footer again, with the privacy policy link. The gem's mail layout always showed the default footer.
+- Quoted posts include `local_only` in the API, as they already did in streaming.
+- Without a "Long posts" setting, the post length limit is Mastodon's own `MAX_CHARS` instead of a fixed 500. Both are 500 in 4.7.7.
 - `bin/check-host-diff --release` no longer rejects correct host pins. Bundler locks an annotated tag's own object ID as `revision:` in `Gemfile.lock`, but the check accepted only the commit the tag points to. It now accepts either for the approved tag, and still rejects any other revision.
 
 ## [4.7.7.0] - 2026-12-12

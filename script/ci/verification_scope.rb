@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # Decides whether CI runs the upgrade verification (the `upgrade-verification`
-# job of .github/workflows/ci.yml): an hour of jobs that an unrelated pull
+# job of .github/workflows/ci.yml): many jobs that an unrelated pull
 # request shouldn't wait for.
 #
 #   CHANGED_FILES="$(git diff --name-only ...)" EVENT_NAME=pull_request \

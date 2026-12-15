@@ -673,6 +673,23 @@ jobs:
           bin/rails newsmast_mastodon:install
           bin/rails db:prepare
 
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: candidate/.nvmrc
+          package-manager-cache: false
+
+      # Mastodon renders mails and cached statuses with the test build.
+      - name: Build the frontend for the tests
+        working-directory: candidate
+        env:
+          DB_NAME: candidate
+        run: |
+          command -v corepack || npm install --global corepack
+          corepack enable
+          yarn install --immutable
+          bin/rails assets:precompile
+
       - name: Run the focused tests on the target Mastodon
         env:
           DB_NAME: candidate

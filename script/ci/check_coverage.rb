@@ -180,8 +180,7 @@ module CheckCoverage
     headline = "#{command == 'host-core' ? "Mastodon's own suite" : 'Focused regressions'}: #{result.verdict}"
     lines = result.findings.map { |finding| "#{finding.status}: #{finding.message}".tr("\n", " ") }
     result.notices.each { |notice| out.puts "::notice::#{notice}" }
-    # One annotation: GitHub shows only the first ten of a step.
-    out.puts "::error::#{lines.join("\n").gsub('%', '%25').gsub("\n", '%0A')}" if lines.any?
+    annotations(lines).each { |text| out.puts "::error::#{text.gsub('%', '%25').gsub("\n", '%0A')}" }
     lines.each { |line| out.puts line }
     outcomes = Array(result.summary["previous"]).map { |entry| "Previous Mastodon: #{entry['test']}: #{entry['outcome']}" }
     out.puts outcomes
@@ -193,6 +192,16 @@ module CheckCoverage
     text = "### #{headline}\n\n#{(lines + outcomes).map { |line| "- #{line}\n" }.join}\n"
     text << ImpactMatrix.markdown(result.summary["matrix"]) if result.summary["matrix"]
     File.write(path, text, mode: "a")
+  end
+
+  # GitHub keeps ten error annotations of a step, with 4 KB of text each, so
+  # share them between the lines. The log has every line in full.
+  def annotations(lines, size: 3500, count: 9)
+    lines.map { |line| line.length > 260 ? "#{line[0, 260]}..." : line }.each_with_object([]) do |line, texts|
+      if texts.any? && texts.last.bytesize + line.bytesize < size then texts.last << "\n" << line
+      else texts << +line
+      end
+    end.first(count)
   end
 end
 

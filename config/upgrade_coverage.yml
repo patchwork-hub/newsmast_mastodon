@@ -6,8 +6,9 @@
 # job runs the tests of every area on each upgrade, with the engine installed.
 #
 # A path entry is an engine spec. `suite: upstream` is one of Mastodon's own
-# specs. Choose upstream specs that don't render pages: the job doesn't build
-# the frontend (`host-core` does, and runs all of Mastodon's specs).
+# specs (`host-core` runs all of them). A test that must fail on the previous
+# Mastodon can't render pages or mails: the frontend is built only for the
+# target version.
 # What one release fixed belongs in
 # docs/internal/mastodon-upgrade/reports/impact-<version>.yml instead.
 areas:

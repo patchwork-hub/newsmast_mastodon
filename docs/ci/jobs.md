@@ -27,7 +27,7 @@ This repository uses multiple CI jobs for quality, compatibility, and security.
 ## Upgrade verification
 
 `CI` calls `.github/workflows/upgrade-verification.yml`, and `ci-ok` and the
-release check need its jobs. They take up to an hour, so
+release check need its jobs. They take about ten minutes, so
 `script/ci/verification_scope.rb` leaves them out when a pull request only
 touches documentation or repository settings, and on `main`, which only
 receives verified releases. Any other file runs them, and so does every push
