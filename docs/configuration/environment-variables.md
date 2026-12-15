@@ -169,6 +169,34 @@ RedisConnection.with do |redis|
 end
 ```
 
+## Video local timeline
+
+`GET /api/v1/timelines/video_local_timeline` returns local, public, non-boost statuses whose text
+contains, or whose link preview URL starts with, one of the configured video URL prefixes
+(for example a PeerTube instance). Statuses are kept in the Redis sorted set
+`feed:video_local_timeline`, updated when statuses are created, edited or deleted and when a link
+preview is attached. Pages are selected newest-first (`max_id`, `since_id`, `min_id`, `limit`,
+`exclude_replies`) and each page is returned in a random order on every request. The endpoint
+requires a signed-in user and returns 404 while the feature is disabled.
+
+```bash
+VIDEO_LOCAL_TIMELINE_ENABLED=true
+VIDEO_LOCAL_TIMELINE_URL_PREFIXES=https://buehne-ptube.channel.org
+```
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| VIDEO_LOCAL_TIMELINE_ENABLED | No | Enables the endpoint and Redis feed updates when `true`. Default `false`. Also requires at least one URL prefix. |
+| VIDEO_LOCAL_TIMELINE_URL_PREFIXES | No | Comma-separated video URL prefixes. A bare host gets `https://`; trailing `/` is ignored. Example: https://buehne-ptube.channel.org. |
+| VIDEO_LOCAL_TIMELINE_MAX_ITEMS | No | Maximum statuses kept in the Redis feed. Default `400`. |
+
+After enabling the feature, or after changing the prefixes, rebuild the feed from existing statuses:
+
+```bash
+DRY_RUN=true  bundle exec rake newsmast_mastodon:video_local_timeline:backfill
+DRY_RUN=false bundle exec rake newsmast_mastodon:video_local_timeline:backfill
+```
+
 ## WordPress integration
 
 | Variable | Required | Description |

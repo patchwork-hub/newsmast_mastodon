@@ -26,6 +26,7 @@ Rails.application.config.to_prepare do
 
   # --- Status / Feed / Notification / MediaAttachment / Tag ---
   Status.include(NewsmastMastodon::Concerns::StatusConcern)
+  PreviewCardsStatus.include(NewsmastMastodon::Concerns::PreviewCardsStatusConcern)
   Feed.prepend(NewsmastMastodon::Concerns::FeedConcern)
   PublicFeed.prepend(NewsmastMastodon::Concerns::PublicFeedConcern)
   FeedManager.include(NewsmastMastodon::Concerns::FeedManagerConcern)

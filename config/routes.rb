@@ -109,6 +109,9 @@ NewsmastMastodon::Engine.routes.draw do
         #   /api/v1/timelines/instances_timeline?domain=mastodon.social
         #   /api/v1/timelines/instances_timeline?domain=mastodon.social,mastodon.beer
         get "instances_timeline", to: "instances_timeline#show", as: :instances_timeline
+
+        # Local video statuses (VIDEO_LOCAL_TIMELINE_ENABLED / VIDEO_LOCAL_TIMELINE_URL_PREFIXES)
+        get "video_local_timeline", to: "video_local_timeline#show", as: :video_local_timeline
       end
 
       namespace :custom_statuses do
