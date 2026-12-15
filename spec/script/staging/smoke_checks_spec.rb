@@ -217,6 +217,16 @@ RSpec.describe StagingSmoke do
     expect(text).not_to match(/(?:password|token|secret)-of-/)
   end
 
+  it "keeps a host's answer inside its table cell" do
+    odd = Class.new(FakeStagingHost) do
+      def call(verb, path, headers, body) = path.end_with?("/follow") ? StagingSmoke::Response.new(code: 500, headers: {}, body: "a|b \\| c\nd") : super
+    end
+    expect(run_checks(odd.new(accounts))).to eq(1)
+
+    row = File.readlines(File.join(@dir, "out/smoke.md"), chomp: true).grep(/home feed/).first
+    expect(row).to end_with('answered 500: a\|b \\\\\| c d |')
+  end
+
   describe "the deployment" do
     {
       "another Mastodon" => [ {}, { "mastodon_version" => "4.7.6" }, "The installed Mastodon is \"4.7.6\"" ],

@@ -139,7 +139,7 @@ module StagingSmoke
 
   def markdown(report)
     deployment = report["deployment"]
-    cell = ->(text) { text.to_s.gsub("|", "\\|").gsub(/\s+/, " ") }
+    cell = ->(text) { text.to_s.gsub(/[\\|]/) { |character| "\\#{character}" }.gsub(/\s+/, " ") }
     lines = [ "# Smoke checks: #{report['verdict']}", "" ]
     lines.push("This was a rehearsal on a local host, not a staging result.", "") if report["kind"] == "rehearsal"
     lines << "- Host: #{deployment['url']}"
