@@ -197,7 +197,10 @@ module NewsmastUpgrade
       md << "\n#{NOTES_HEADING}\n\n#{notes.to_s.empty? ? NOTES_PLACEHOLDER : notes}\n"
     end
 
-    def cell(text) = redact(text.to_s).gsub("|", "\\|").tr("\n", " ")
+    # A Markdown table cell: backslashes and pipes are escaped (backslashes
+    # first, so an escape in the text can't swallow the pipe's), and line
+    # breaks become spaces.
+    def cell(text) = redact(text.to_s).gsub(/[\\|]/) { |char| "\\#{char}" }.tr("\n", " ")
 
     def list(items) = items.empty? ? "Nothing outstanding.\n" : items.map { |i| "- #{redact(i)}\n" }.join
   end

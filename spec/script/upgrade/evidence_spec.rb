@@ -89,6 +89,11 @@ RSpec.describe NewsmastUpgrade::Evidence do
       .to eq("cmd --token=[REDACTED] --password [REDACTED] redis://[REDACTED]@cache:6379 failed: auth [REDACTED] for /home/me")
   end
 
+  it "escapes backslashes and pipes in table cells" do
+    results = state["results"].merge("intake" => result(detail: "a|b \\| c\\\nnext"))
+    expect(described_class.markdown(build(state(results)))).to include("| a\\|b \\\\\\| c\\\\ next |")
+  end
+
   it "keeps reviewer notes when the report is rendered again" do
     first = described_class.markdown(build(state))
     edited = first.sub(described_class::NOTES_PLACEHOLDER, "Checked the LD-signature spec by hand. -- @reviewer")
