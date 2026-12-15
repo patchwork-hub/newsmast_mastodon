@@ -1,0 +1,375 @@
+# frozen_string_literal: true
+
+require "json"
+require "open3"
+require "prism"
+require "yaml"
+require_relative "method_drift"
+require_relative "../../lib/newsmast_mastodon/install_manifest"
+
+# The impact and security coverage matrix for an upstream Mastodon range
+# (RUNBOOK Phase B.5): one row per upstream change that can reach this gem,
+# with its source, the gem file or hook it affects, the evidence, a verdict
+# (compatible, needs-fix, unknown), the test that must cover it and an owner.
+#
+# Read-only. Reads both tags from a Mastodon Git checkout with `git show` and
+# never writes baselines: re-recording them stays a reviewed, manual step
+# (bin/check-method-drift --update, bin/check-override-drift --update).
+module ImpactMatrix
+  VERDICTS = %w[compatible needs-fix unknown].freeze
+  ORDER = { "needs-fix" => 0, "unknown" => 1, "compatible" => 2 }.freeze
+  CALLBACK = /\A\s*(?:before|after|around)_\w+|\A\s*(?:skip_\w*callback|validates?\b|validate_\w+)/
+  SECURITY_COMMIT = /security|GHSA-|CVE-\d|vulnerab|forg|bypass|XSS|SSRF|injection/i
+  JS_EXTENSIONS = [ "", ".js", ".jsx", ".ts", ".tsx", "/index.js", "/index.jsx", "/index.ts", "/index.tsx" ].freeze
+  POLICY_PATHS = %r{\A(?:app/policies/|config/initializers/(?:devise|doorkeeper|rack_attack|content_security_policy)\.rb\z|app/controllers/(?:concerns/)?auth/)}
+  INITIALIZER_PATHS = %r{\Aconfig/(?:initializers/|application\.rb\z|environment\.rb\z)}
+
+  Row = Struct.new(:id, :kind, :source, :gem_ref, :evidence, :verdict, :test, :owner, :decision, keyword_init: true) do
+    def to_h = super.transform_keys(&:to_s).compact
+  end
+
+  class Error < StandardError; end
+
+  # Reads files at a tag of an upstream checkout.
+  class Upstream
+    attr_reader :root
+
+    def initialize(root)
+      @root = root
+      @cache = {}
+    end
+
+    def commit(tag) = git("rev-parse", "--verify", "#{tag}^{commit}").strip
+
+    def changed(from, to) = git("diff", "--name-only", from, to).lines.map(&:strip).reject(&:empty?)
+
+    def read(tag, path)
+      @cache[[ tag, path ]] ||= begin
+        out, _err, status = Open3.capture3("git", "-C", @root, "show", "#{tag}:#{path}")
+        status.success? ? out.force_encoding(Encoding::UTF_8).scrub : nil
+      end
+    end
+
+    def log(from, to) = git("log", "--format=%H %s", "#{from}..#{to}").lines.map(&:strip)
+
+    private
+
+    def git(*args)
+      out, err, status = Open3.capture3("git", "-C", @root, *args)
+      out = out.force_encoding(Encoding::UTF_8).scrub
+      raise Error, "git #{args.join(' ')} failed in #{@root}: #{err.strip}" unless status.success?
+
+      out
+    end
+  end
+
+  module_function
+
+  # upstream: an Upstream. decisions: the parsed decisions file (reviewed
+  # advisories and verdicts). evidence: a parsed RSpec JSON report of the host
+  # suite, or nil. owner: the default owner for rows nobody claimed.
+  def build(upstream:, from:, to:, gem_root:, decisions: {}, evidence: nil, owner: "unassigned")
+    from_tag = tag(from)
+    to_tag = tag(to)
+    [ from_tag, to_tag ].each { |t| upstream.commit(t) }
+    changed = upstream.changed(from_tag, to_tag)
+    compare = "https://github.com/mastodon/mastodon/compare/#{from_tag}...#{to_tag}"
+    link = ->(path) { "https://github.com/mastodon/mastodon/blob/#{to_tag}/#{path}" }
+
+    rows = []
+    rows.concat(method_rows(upstream, from_tag, to_tag, gem_root, link))
+    rows.concat(callback_rows(upstream, from_tag, to_tag, gem_root, changed, link))
+    rows.concat(override_rows(changed, gem_root, link))
+    rows.concat(import_rows(upstream, to_tag, changed, gem_root, link))
+    changed.grep(INITIALIZER_PATHS).each do |path|
+      rows << Row.new(id: "initializer:#{path}", kind: "initializer", source: link.call(path), gem_ref: "config/initializers/prepend_concerns.rb",
+                      evidence: "upstream changed boot configuration; check load order against the gem's initializers",
+                      verdict: "unknown", test: "host-boot")
+    end
+    changed.grep(POLICY_PATHS).each do |path|
+      rows << Row.new(id: "auth:#{path}", kind: "auth", source: link.call(path), gem_ref: "auth and policy hooks",
+                      evidence: "upstream changed an auth policy or the auth stack", verdict: "unknown",
+                      test: "host-specs (auth, registration)")
+    end
+    changed.grep(%r{\Aapp/chewy/}).each do |path|
+      rows << Row.new(id: "chewy:#{path}", kind: "chewy", source: link.call(path), gem_ref: NewsmastMastodon::InstallManifest::CHEWY_SOURCE,
+                      evidence: "upstream changed a search index definition", verdict: "unknown", test: "search index deployment")
+    end
+    changed.grep(%r{\Adb/(?:migrate|post_migrate)/}).each do |path|
+      rows << Row.new(id: "migration:#{path}", kind: "migration", source: link.call(path), gem_ref: "db/migrate (gem migrations)",
+                      evidence: "upstream migration; run it with the gem's migrations and check their order",
+                      verdict: "unknown", test: "host-db")
+    end
+    rows.concat(security_rows(upstream, from_tag, to_tag, decisions, evidence, compare))
+
+    rows = apply_decisions(rows, decisions)
+    rows.each { |row| row.owner ||= owner unless row.verdict == "compatible" }
+    rows.sort_by! { |row| [ ORDER.fetch(row.verdict), row.kind, row.id ] }
+    unresolved = rows.reject { |row| row.verdict == "compatible" }
+
+    {
+      "schema_version" => 1,
+      "from" => from_tag, "to" => to_tag,
+      "from_commit" => upstream.commit(from_tag), "to_commit" => upstream.commit(to_tag),
+      "compare" => compare,
+      "changed_files" => changed.size,
+      "evidence" => evidence ? "RSpec report with #{Array(evidence['examples']).size} examples" : nil,
+      "rows" => rows.map(&:to_h),
+      "counts" => VERDICTS.to_h { |v| [ v, rows.count { |r| r.verdict == v } ] },
+      "blocking" => unresolved.select { |r| r.kind == "security" }.map(&:id),
+      "status" => unresolved.empty? ? "resolved" : "unresolved"
+    }
+  end
+
+  def tag(version) = version.start_with?("v") ? version : "v#{version}"
+
+  # --- methods: every prepended gem method against the upstream method ----
+
+  def method_rows(upstream, from_tag, to_tag, gem_root, link)
+    modules = MethodDrift.gem_modules(gem_root)
+    initializer = File.join(gem_root, "config/initializers/prepend_concerns.rb")
+    MethodDrift.prepends(initializer).flat_map do |host_class, module_ref|
+      resolved = MethodDrift.resolve_module(module_ref, modules)
+      next [] unless resolved
+
+      modules[resolved].flat_map do |mod|
+        MethodDrift.instance_definitions(mod).filter_map do |defn|
+          method_row(upstream, from_tag, to_tag, host_class, resolved, defn, gem_root, link)
+        end
+      end
+    end.uniq(&:id)
+  end
+
+  def method_row(upstream, from_tag, to_tag, host_class, gem_module, defn, gem_root, link)
+    before = upstream_definition(upstream, from_tag, host_class, defn.name)
+    after = upstream_definition(upstream, to_tag, host_class, defn.name)
+    return nil if before.nil? && after.nil?
+    return nil if before && after && before[:source] == after[:source]
+
+    calls_super = defn.node && MethodDrift.calls_super?(defn.node)
+    key = "#{host_class}##{defn.name}"
+    gem_file = module_file(gem_root, gem_module)
+    verdict, evidence =
+      if after.nil?
+        [ "needs-fix", "removed or renamed upstream in #{before[:file]}; the gem still #{calls_super ? 'calls super on' : 'defines'} it" ]
+      elsif before.nil?
+        [ "needs-fix", "upstream now defines it in #{after[:file]}; the gem #{calls_super ? 'wraps' : 'shadows'} the new method" ]
+      elsif !calls_super
+        [ "needs-fix", "upstream body changed in #{after[:file]}; the gem replaces it without super, so port the change" ]
+      elsif before[:params] != after[:params]
+        [ "needs-fix", "signature changed (#{before[:params]} -> #{after[:params]}) on a method the gem calls super on" ]
+      else
+        [ "compatible", "upstream body changed, but the gem calls super with an unchanged signature" ]
+      end
+    Row.new(id: "method:#{key}", kind: "method", source: link.call((after || before)[:file]), gem_ref: "#{gem_module} (#{gem_file})",
+            evidence: evidence, verdict: verdict, test: spec_for(gem_root, gem_file))
+  end
+
+  # { file:, source:, params: } for an instance method in a class's own body.
+  def upstream_definition(upstream, tag, host_class, name)
+    MethodDrift.candidate_files(host_class).each do |path|
+      text = upstream.read(tag, path) or next
+      scopes = MethodDrift.index_scopes(Prism.parse(text).value)[host_class]
+      defs = scopes.flat_map { |scope| MethodDrift.instance_definitions(scope) }.select { |d| d.name == name }
+      next if defs.empty?
+
+      params = defs.map { |d| d.node&.parameters&.slice.to_s }.join(" | ")
+      return { file: path, source: defs.map(&:source).join("\n"), params: params }
+    end
+    nil
+  end
+
+  def module_file(gem_root, gem_module)
+    MethodDrift::SOURCE_GLOBS.flat_map { |glob| Dir[File.join(gem_root, glob)] }.sort.each do |file|
+      return file.delete_prefix("#{gem_root}/") if MethodDrift.index_scopes(Prism.parse_file(file).value).key?(gem_module)
+    end
+    nil
+  end
+
+  def spec_for(gem_root, file)
+    return "add a focused regression spec" unless file
+
+    spec = file.sub(%r{\A(?:app/)?}, "spec/").sub(/\.rb\z/, "_spec.rb")
+    File.file?(File.join(gem_root, spec)) ? spec : "add #{spec}"
+  end
+
+  # --- callbacks of hooked classes ----------------------------------------
+
+  def callback_rows(upstream, from_tag, to_tag, gem_root, changed, link)
+    initializer = File.join(gem_root, "config/initializers/prepend_concerns.rb")
+    hooked = MethodDrift.prepends(initializer).map(&:first) + File.read(initializer, encoding: "UTF-8").scan(/^\s*([A-Z][\w:]*)\.(?:include|class_eval)\b/).flatten
+    hooked.uniq.sort.filter_map do |host_class|
+      path = MethodDrift.candidate_files(host_class).find { |p| upstream.read(to_tag, p) || upstream.read(from_tag, p) }
+      next unless path && changed.include?(path)
+
+      before = callbacks(upstream.read(from_tag, path))
+      after = callbacks(upstream.read(to_tag, path))
+      next if before == after
+
+      added = after - before
+      removed = before - after
+      detail = [ ("added #{added.map(&:strip).join('; ')}" if added.any?), ("removed #{removed.map(&:strip).join('; ')}" if removed.any?) ].compact.join(", ")
+      Row.new(id: "callback:#{host_class}", kind: "callback", source: link.call(path), gem_ref: "hooks on #{host_class}",
+              evidence: "callbacks or validations changed: #{detail}", verdict: "unknown", test: "host-specs for #{host_class}")
+    end
+  end
+
+  def callbacks(text) = text.to_s.lines.grep(CALLBACK).map(&:strip).sort
+
+  # --- installed overrides and what they import ---------------------------
+
+  def override_rows(changed, gem_root, link)
+    overrides = YAML.safe_load_file(File.join(gem_root, "config/override_baselines.yml")).fetch("overrides", [])
+    overrides.select { |o| o["upstream"] && changed.include?(o["path"]) }.map do |o|
+      Row.new(id: "override:#{o['path']}", kind: "override", source: link.call(o["path"]), gem_ref: "installed copy of #{o['path']}",
+              evidence: "upstream changed a file the installer overwrites; re-base the gem copy", verdict: "needs-fix",
+              test: "bin/check-override-drift, then the affected UI checks")
+    end
+  end
+
+  # An override's imports that changed upstream: the copy still builds
+  # against them, so their exports and behaviour need review.
+  def import_rows(upstream, to_tag, changed, gem_root, link)
+    manifest = NewsmastMastodon::InstallManifest
+    copies = manifest.entries([]).select { |e| e.target.start_with?("app/javascript/") }
+    overridden = copies.map(&:target)
+    copies.flat_map do |entry|
+      source = File.join(gem_root, entry.source)
+      next [] unless File.file?(source)
+
+      imports(File.read(source, encoding: "UTF-8").scrub).filter_map do |spec|
+        target = resolve_import(upstream, to_tag, entry.target, spec)
+        next unless target && changed.include?(target) && !overridden.include?(target)
+
+        Row.new(id: "import:#{entry.target}->#{target}", kind: "import", source: link.call(target), gem_ref: entry.source,
+                evidence: "indirect dependency: the override imports #{spec.inspect}, which changed upstream",
+                verdict: "unknown", test: "frontend build and the affected UI checks")
+      end
+    end
+  end
+
+  def imports(text)
+    text.scan(/^\s*import\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/).flatten +
+      text.scan(/^\s*export\s+[^'"]*?\s+from\s+['"]([^'"]+)['"]/).flatten
+  end
+
+  def resolve_import(upstream, tag, importer, spec)
+    base =
+      if spec.start_with?(".") then File.expand_path(spec, "/#{File.dirname(importer)}").delete_prefix("/")
+      elsif spec.start_with?("mastodon/") then "app/javascript/#{spec}"
+      elsif spec.start_with?("@/") then "app/javascript/#{spec.delete_prefix('@/')}"
+      end
+    return nil unless base
+
+    JS_EXTENSIONS.map { |ext| "#{base}#{ext}" }.find { |path| upstream.read(tag, path) }
+  end
+
+  # --- security -------------------------------------------------------------
+
+  # Every advisory fixed in the range gets a row, matched to an override or
+  # not. It is compatible only with passing evidence for its tests, or a
+  # reviewed decision that it does not apply.
+  def security_rows(upstream, from_tag, to_tag, decisions, evidence, compare)
+    from_v = Gem::Version.new(from_tag.delete_prefix("v"))
+    to_v = Gem::Version.new(to_tag.delete_prefix("v"))
+    advisories = Array(decisions["advisories"]).select do |a|
+      Array(a["fixed_in"]).any? { |v| (fixed = Gem::Version.new(v.to_s)) > from_v && fixed <= to_v }
+    end
+    mapped_commits = advisories.flat_map { |a| Array(a["commits"]) }
+
+    rows = []
+    unless decisions.key?("advisories")
+      rows << Row.new(id: "security:advisories", kind: "security", source: "https://github.com/mastodon/mastodon/security/advisories",
+                      gem_ref: "the reviewed decisions file", verdict: "unknown",
+                      evidence: "no advisory list was supplied, and upstream fix commits rarely say \"security\"",
+                      test: "list the range's advisories under advisories: (an empty list means none)")
+    end
+    rows += advisories.map do |a|
+      verdict, detail = advisory_status(a, evidence)
+      Row.new(id: "security:#{a['id']}", kind: "security", source: a["url"] || compare, gem_ref: Array(a["gem_refs"]).join(", ").then { |s| s.empty? ? "no direct override match" : s },
+              evidence: "#{a['summary']}: #{detail}", verdict: verdict, test: Array(a["tests"]).join(", ").then { |s| s.empty? ? "a reviewed applicability decision" : s },
+              owner: a["owner"])
+    end
+    upstream.log(from_tag, to_tag).each do |line|
+      sha, subject = line.split(" ", 2)
+      next unless subject.to_s.match?(SECURITY_COMMIT)
+      next if mapped_commits.any? { |c| sha.start_with?(c.to_s) && !c.to_s.empty? }
+
+      rows << Row.new(id: "security:commit:#{sha[0, 12]}", kind: "security", source: "https://github.com/mastodon/mastodon/commit/#{sha}",
+                      gem_ref: "no advisory mapped", evidence: "commit mentions security: #{subject}", verdict: "unknown",
+                      test: "map it to an advisory, or decide it does not apply")
+    end
+    rows
+  end
+
+  def advisory_status(advisory, evidence)
+    decision = advisory["decision"]
+    if decision.is_a?(Hash) && decision["verdict"] == "not_applicable"
+      return [ "unknown", "not-applicable decision needs by and reason" ] if decision["by"].to_s.empty? || decision["reason"].to_s.empty?
+
+      return [ "compatible", "does not apply (#{decision['by']}: #{decision['reason']})" ]
+    end
+    tests = Array(advisory["tests"])
+    return [ "unknown", "no test mapped and no applicability decision" ] if tests.empty?
+    return [ "unknown", "evidence not supplied for #{tests.join(', ')}" ] unless evidence
+
+    results = tests.map { |file| [ file, test_result(evidence, file) ] }
+    failing = results.reject { |_file, status| status == "passed" }
+    return [ "compatible", "passed in the supplied evidence (#{tests.join(', ')})" ] if failing.empty?
+
+    [ "unknown", failing.map { |file, status| "#{file} #{status}" }.join(", ") ]
+  end
+
+  def test_result(evidence, file)
+    examples = Array(evidence["examples"]).select { |e| e["file_path"].to_s.delete_prefix("./") == file }
+    return "did not run" if examples.empty?
+    return "failed" if examples.any? { |e| e["status"] == "failed" }
+    return "had no passing example" if examples.none? { |e| e["status"] == "passed" }
+
+    "passed"
+  end
+
+  # --- reviewed decisions ---------------------------------------------------
+
+  # decisions: - row: method:Account#foo
+  #              verdict: compatible
+  #              by: "@name"
+  #              reason: ...
+  # A decision records who decided and why; it cannot pass a security row.
+  def apply_decisions(rows, decisions)
+    by_row = Array(decisions["decisions"]).to_h { |d| [ d["row"], d ] }
+    rows.map do |row|
+      decision = by_row[row.id]
+      next row unless decision
+      raise Error, "decision for #{row.id}: verdict must be one of #{VERDICTS.join(', ')}" unless VERDICTS.include?(decision["verdict"])
+      raise Error, "decision for #{row.id} needs by and reason" if decision["by"].to_s.empty? || decision["reason"].to_s.empty?
+      if row.kind == "security"
+        raise Error, "decision for #{row.id}: security rows are resolved by evidence or an advisory decision, not by row decisions"
+      end
+
+      row.dup.tap do |r|
+        r.verdict = decision["verdict"]
+        r.owner = decision["owner"] || decision["by"]
+        r.decision = "#{decision['by']}: #{decision['reason']}"
+      end
+    end
+  end
+
+  def markdown(matrix)
+    md = +"# Impact and security coverage: #{matrix['from']} -> #{matrix['to']}\n\n"
+    md << "Generated by `bin/check-upgrade-impact` from upstream #{matrix['compare']} (#{matrix['changed_files']} changed files). "
+    md << "Read-only: baselines were not refreshed.\n\n"
+    md << "Status: **#{matrix['status']}** (#{matrix['counts'].map { |v, n| "#{n} #{v}" }.join(', ')}).\n\n"
+    md << "Unresolved security rows: #{matrix['blocking'].join(', ')}\n\n" if matrix["blocking"].any?
+    md << "| Row | Source | Gem file or hook | Evidence | Verdict | Required test | Owner |\n"
+    md << "| --- | --- | --- | --- | --- | --- | --- |\n"
+    matrix["rows"].each do |r|
+      evidence = [ r["evidence"], ("decided by #{r['decision']}" if r["decision"]) ].compact.join("; ")
+      md << "| `#{r['id']}` | #{r['source']} | #{cell(r['gem_ref'])} | #{cell(evidence)} | #{r['verdict']} | #{cell(r['test'])} | #{r['owner']} |\n"
+    end
+    md << "| _none_ | | | | | | |\n" if matrix["rows"].empty?
+    md
+  end
+
+  def cell(text) = text.to_s.gsub(/[\\|]/) { |c| "\\#{c}" }.tr("\n", " ")
+end

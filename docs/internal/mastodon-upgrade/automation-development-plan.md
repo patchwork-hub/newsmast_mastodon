@@ -104,9 +104,9 @@ Implement `bin/upgrade` in Ruby with small modules under `script/upgrade/`. Reus
 
 ### C2 · Produce an impact and security coverage matrix
 
-- [ ] Compare changed files and methods with override baselines, prepends including those calling `super`, method signatures, callbacks, initializer order, auth policies, frontend imports, Chewy definitions and migration paths.
-- [ ] Generate one row per relevant upstream change with source link, affected gem file or hook, evidence, verdict, required test and owner. Use the runbook verdicts `compatible`, `needs-fix` and `unknown`.
-- [ ] Give every upstream security entry a verification row, including changes with no direct override match. Require linked passing evidence or a reviewed applicability decision. Block unresolved entries. Never refresh drift baselines automatically.
+- [x] Compare changed files and methods with override baselines, prepends including those calling `super`, method signatures, callbacks, initializer order, auth policies, frontend imports, Chewy definitions and migration paths.
+- [x] Generate one row per relevant upstream change with source link, affected gem file or hook, evidence, verdict, required test and owner. Use the runbook verdicts `compatible`, `needs-fix` and `unknown`.
+- [x] Give every upstream security entry a verification row, including changes with no direct override match. Require linked passing evidence or a reviewed applicability decision. Block unresolved entries. Never refresh drift baselines automatically.
 
 **Acceptance** Fixtures detect a renamed method, a changed argument on a method calling `super`, an indirect dependency change and an unmapped advisory. A reviewer can trace each conclusion to a source and a check.
 
