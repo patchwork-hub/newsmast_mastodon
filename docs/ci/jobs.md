@@ -36,6 +36,14 @@ to a `mastodon-X.Y.Z` branch. `ci-ok` accepts the skip only with that answer.
 Run the `Upgrade verification` workflow manually to rehearse an upgrade from
 another release tag. A manual run never counts for a release.
 
+## Host pin
+
+The manual `Prepare host pin` workflow prepares the host's pull request for a
+release, with read-only access. See section 7 of the
+[release runbook](../internal/mastodon-upgrade/release.md). Pull requests that
+change it or its generation script rehearse it with the newest release. It isn't
+part of `ci-ok`.
+
 ## Host integration
 
 `host-integration` runs on every pull request and push to `main`, and is part
