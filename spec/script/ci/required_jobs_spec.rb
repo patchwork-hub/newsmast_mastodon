@@ -44,6 +44,25 @@ RSpec.describe RequiredJobs do
     end
   end
 
+  it "lets the upgrade verification be skipped only when the scope job says it doesn't apply" do
+    skipped = ->(scope) { needs("upgrade-verification": "skipped").merge("verification-scope" => scope) }
+    check = ->(scope) { described_class.check(needs: skipped.call(scope), event_name: "pull_request") }
+
+    result = check.call({ "result" => "success", "outputs" => { "applies" => "false" } })
+    expect(result).to be_ok
+    expect(result.notices).to include(/`upgrade-verification` was skipped: `verification-scope` found/)
+
+    [ { "result" => "success", "outputs" => { "applies" => "true" } }, { "result" => "success", "outputs" => {} }, { "result" => "success" } ].each do |scope|
+      expect(check.call(scope).errors).to eq([ "`upgrade-verification` was skipped, but it must run on pull_request events." ])
+    end
+    expect(check.call({ "result" => "failure", "outputs" => { "applies" => "false" } })).not_to be_ok
+  end
+
+  it "does not excuse a failed verification that was out of scope" do
+    current = needs("upgrade-verification": "failure").merge("verification-scope" => { "result" => "success", "outputs" => { "applies" => "false" } })
+    expect(described_class.check(needs: current, event_name: "pull_request")).not_to be_ok
+  end
+
   it "rejects failed and cancelled jobs" do
     result = described_class.check(needs: needs(test: "failure", lint: "cancelled"), event_name: "push")
     expect(result.errors).to contain_exactly("`test` finished with \"failure\".", "`lint` finished with \"cancelled\".")

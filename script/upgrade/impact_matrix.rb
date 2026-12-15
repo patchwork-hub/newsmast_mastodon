@@ -4,6 +4,7 @@ require "json"
 require "open3"
 require "prism"
 require "yaml"
+require_relative "coverage_tests"
 require_relative "method_drift"
 require_relative "../../lib/newsmast_mastodon/install_manifest"
 
@@ -25,7 +26,7 @@ module ImpactMatrix
   POLICY_PATHS = %r{\A(?:app/policies/|config/initializers/(?:devise|doorkeeper|rack_attack|content_security_policy)\.rb\z|app/controllers/(?:concerns/)?auth/)}
   INITIALIZER_PATHS = %r{\Aconfig/(?:initializers/|application\.rb\z|environment\.rb\z)}
 
-  Row = Struct.new(:id, :kind, :source, :gem_ref, :evidence, :verdict, :test, :owner, :decision, keyword_init: true) do
+  Row = Struct.new(:id, :kind, :source, :gem_ref, :evidence, :verdict, :test, :owner, :decision, :tested, keyword_init: true) do
     def to_h = super.transform_keys(&:to_s).compact
   end
 
@@ -68,9 +69,14 @@ module ImpactMatrix
   module_function
 
   # upstream: an Upstream. decisions: the parsed decisions file (reviewed
-  # advisories and verdicts). evidence: a parsed RSpec JSON report of the host
-  # suite, or nil. owner: the default owner for rows nobody claimed.
-  def build(upstream:, from:, to:, gem_root:, decisions: {}, evidence: nil, owner: "unassigned")
+  # advisories, fixes and verdicts). evidence: parsed RSpec JSON reports by
+  # suite, { "engine" => report, "upstream" => report }, or the engine suite's
+  # report alone. areas: CoverageTests.load_areas. excused: failing upstream
+  # examples reviewed in config/upgrade_policy.yml. owner: the default owner
+  # for rows nobody claimed.
+  def build(upstream:, from:, to:, gem_root:, decisions: {}, evidence: nil, areas: {}, excused: [], owner: "unassigned")
+    evidence = { "engine" => evidence } if evidence.is_a?(Hash) && evidence.key?("examples")
+    evidence = CoverageTests::Evidence.new(evidence, excused) if evidence
     from_tag = tag(from)
     to_tag = tag(to)
     [ from_tag, to_tag ].each { |t| upstream.commit(t) }
@@ -102,9 +108,11 @@ module ImpactMatrix
                       evidence: "upstream migration; run it with the gem's migrations and check their order",
                       verdict: "unknown", test: "host-db")
     end
+    rows.concat(area_rows(changed, areas, evidence, compare))
     rows.concat(security_rows(upstream, from_tag, to_tag, decisions, evidence, compare))
+    rows.concat(fix_rows(decisions, evidence, compare))
 
-    rows = apply_decisions(rows, decisions)
+    rows = apply_decisions(rows, decisions, evidence)
     rows.each { |row| row.owner ||= owner unless row.verdict == "compatible" }
     rows.sort_by! { |row| [ ORDER.fetch(row.verdict), row.kind, row.id ] }
     unresolved = rows.reject { |row| row.verdict == "compatible" }
@@ -115,7 +123,7 @@ module ImpactMatrix
       "from_commit" => upstream.commit(from_tag), "to_commit" => upstream.commit(to_tag),
       "compare" => compare,
       "changed_files" => changed.size,
-      "evidence" => evidence ? "RSpec report with #{Array(evidence['examples']).size} examples" : nil,
+      "evidence" => evidence&.description,
       "rows" => rows.map(&:to_h),
       "counts" => VERDICTS.to_h { |v| [ v, rows.count { |r| r.verdict == v } ] },
       "blocking" => unresolved.select { |r| r.kind == "security" }.map(&:id),
@@ -284,6 +292,43 @@ module ImpactMatrix
     base ? JS_EXTENSIONS.map { |ext| "#{base}#{ext}" } : []
   end
 
+  # --- areas of behaviour ---------------------------------------------------
+
+  # One row per area (sign-in, federation, posting and so on) that upstream
+  # changed. Only the area's tests resolve it.
+  def area_rows(changed, areas, evidence, compare)
+    areas.filter_map do |name, area|
+      files = changed.select { |path| area["paths"].any? { |glob| File.fnmatch?(glob, path, File::FNM_PATHNAME | File::FNM_EXTGLOB) } }
+      next if files.empty?
+
+      verdict, detail = tested(area["tests"], evidence)
+      Row.new(id: "area:#{name}", kind: "area", source: compare, gem_ref: "hooks and overrides in #{name}",
+              evidence: "upstream changed #{files.join(', ')}: #{detail}", verdict: verdict, test: labels(area["tests"]))
+    end
+  end
+
+  # The range's other fixes, listed by hand from the release notes.
+  def fix_rows(decisions, evidence, compare)
+    Array(decisions["fixes"]).map do |fix|
+      verdict, detail = advisory_status(fix, evidence)
+      Row.new(id: "fix:#{fix['id']}", kind: "fix", source: fix["url"] || compare, gem_ref: "upstream behaviour the host must have",
+              evidence: "#{fix['summary']}: #{detail}", verdict: verdict, owner: fix["owner"],
+              test: labels(CoverageTests.parse(fix["tests"])).then { |text| text.empty? ? "a reviewed applicability decision" : text })
+    end
+  end
+
+  def labels(tests) = tests.map(&:label).join(", ")
+
+  # [ verdict, detail ] for tests that must all have passed.
+  def tested(tests, evidence)
+    return [ "unknown", "evidence not supplied for #{labels(tests)}" ] unless evidence
+
+    failing = tests.map { |test| [ test.label, evidence.result(test) ] }.reject { |_label, status| status == "passed" }
+    return [ "compatible", "passed in the supplied evidence (#{labels(tests)})" ] if failing.empty?
+
+    [ "unknown", failing.map { |label, status| "#{label} #{status}" }.join(", ") ]
+  end
+
   # --- security -------------------------------------------------------------
 
   # Every advisory fixed in the range gets a row, matched to an override or
@@ -307,7 +352,7 @@ module ImpactMatrix
     rows += advisories.map do |a|
       verdict, detail = advisory_status(a, evidence)
       Row.new(id: "security:#{a['id']}", kind: "security", source: a["url"] || compare, gem_ref: Array(a["gem_refs"]).join(", ").then { |s| s.empty? ? "no direct override match" : s },
-              evidence: "#{a['summary']}: #{detail}", verdict: verdict, test: Array(a["tests"]).join(", ").then { |s| s.empty? ? "a reviewed applicability decision" : s },
+              evidence: "#{a['summary']}: #{detail}", verdict: verdict, test: labels(CoverageTests.parse(a["tests"])).then { |s| s.empty? ? "a reviewed applicability decision" : s },
               owner: a["owner"])
     end
     upstream.log(from_tag, to_tag).each do |line|
@@ -329,25 +374,10 @@ module ImpactMatrix
 
       return [ "compatible", "does not apply (#{decision['by']}: #{decision['reason']})" ]
     end
-    tests = Array(advisory["tests"])
+    tests = CoverageTests.parse(advisory["tests"])
     return [ "unknown", "no test mapped and no applicability decision" ] if tests.empty?
-    return [ "unknown", "evidence not supplied for #{tests.join(', ')}" ] unless evidence
 
-    results = tests.map { |file| [ file, test_result(evidence, file) ] }
-    failing = results.reject { |_file, status| status == "passed" }
-    return [ "compatible", "passed in the supplied evidence (#{tests.join(', ')})" ] if failing.empty?
-
-    [ "unknown", failing.map { |file, status| "#{file} #{status}" }.join(", ") ]
-  end
-
-  def test_result(evidence, file)
-    examples = Array(evidence["examples"]).select { |e| e["file_path"].to_s.delete_prefix("./") == file }
-    return "did not run" if examples.empty?
-    return "failed" if examples.any? { |e| e["status"] == "failed" }
-    return "had no passing example" if examples.none? { |e| e["status"] == "passed" }
-    return "had pending examples" unless examples.all? { |e| e["status"] == "passed" }
-
-    "passed"
+    tested(tests, evidence)
   end
 
   # --- reviewed decisions ---------------------------------------------------
@@ -356,23 +386,41 @@ module ImpactMatrix
   #              verdict: compatible
   #              by: "@name"
   #              reason: ...
+  #              tests: [...]
   # A decision records who decided and why; it cannot pass a security row.
-  def apply_decisions(rows, decisions)
-    by_row = Array(decisions["decisions"]).to_h { |d| [ d["row"], d ] }
-    rows.map do |row|
-      decision = by_row[row.id]
-      next row unless decision
+  # With tests, the row is compatible only once they all passed. An `unknown`
+  # row may list tests alone; `needs-fix` also needs someone to say how it was
+  # fixed, because passing tests don't show that a copy was re-based.
+  def apply_decisions(rows, decisions, evidence)
+    entries = Array(decisions["decisions"])
+    unused = entries.map { |d| d["row"] } - rows.map(&:id)
+    raise Error, "decisions for rows that don't exist: #{unused.join(', ')}" if unused.any?
+
+    by_row = entries.to_h { |d| [ d["row"], d ] }
+    rows.map { |row| by_row[row.id] ? decide(row, by_row[row.id], evidence) : row }
+  end
+
+  def decide(row, decision, evidence)
+    tests = CoverageTests.parse(decision["tests"])
+    if row.kind == "security" || row.kind == "fix" || row.kind == "area"
+      raise Error, "decision for #{row.id}: #{row.kind} rows are resolved by evidence or an applicability decision, not by row decisions"
+    end
+    if decision["verdict"] || tests.empty?
       raise Error, "decision for #{row.id}: verdict must be one of #{VERDICTS.join(', ')}" unless VERDICTS.include?(decision["verdict"])
       raise Error, "decision for #{row.id} needs by and reason" if decision["by"].to_s.empty? || decision["reason"].to_s.empty?
-      if row.kind == "security"
-        raise Error, "decision for #{row.id}: security rows are resolved by evidence or an advisory decision, not by row decisions"
-      end
+    end
 
-      row.dup.tap do |r|
-        r.verdict = decision["verdict"]
-        r.owner = decision["owner"] || decision["by"]
-        r.decision = "#{decision['by']}: #{decision['reason']}"
-      end
+    row.dup.tap do |r|
+      r.owner = decision["owner"] || decision["by"] || r.owner
+      r.decision = "#{decision['by']}: #{decision['reason']}" if decision["verdict"]
+      r.verdict = decision["verdict"] || r.verdict
+      next if tests.empty?
+
+      verdict, detail = tested(tests, evidence)
+      r.test = labels(tests)
+      r.evidence = "#{r.evidence}; #{detail}"
+      r.tested = true
+      r.verdict = verdict if decision["verdict"] == "compatible" || r.verdict == "unknown"
     end
   end
 

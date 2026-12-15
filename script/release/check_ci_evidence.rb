@@ -5,7 +5,7 @@
 # commit, succeeded in every required job, and its spec evidence is valid.
 #
 # In the `Verify release tag` workflow (after the tag is pushed):
-#   ruby script/release/check_ci_evidence.rb --tag v4.7.7.1 --expect-sha "$GITHUB_SHA" --wait 2700
+#   ruby script/release/check_ci_evidence.rb --tag v4.7.7.1 --expect-sha "$GITHUB_SHA" --wait 5400
 #
 # Before signing, on the commit you are about to tag (needs `gh auth login`):
 #   ruby script/release/check_ci_evidence.rb --sha "$(git rev-parse HEAD)" --version 4.7.7.1
@@ -38,11 +38,12 @@ module CheckCiEvidence
       JSON.parse(out)
     end
 
-    # { artifact name => parsed summary.json or nil } for spec-evidence-*.
+    # { artifact name => parsed summary.json or nil } for spec-evidence-*
+    # and verification-*.
     def evidence_summaries(run_id)
       Dir.mktmpdir do |dir|
         _out, err, status = Open3.capture3("gh", "run", "download", run_id.to_s, "--repo", @repo,
-                                           "--pattern", "spec-evidence-*", "--dir", dir)
+                                           "--pattern", "spec-evidence-*", "--pattern", "verification-*", "--dir", dir)
         return {} if !status.success? && err.include?("no valid artifacts")
         raise ApiError, "gh run download #{run_id} failed: #{err.strip}" unless status.success?
 

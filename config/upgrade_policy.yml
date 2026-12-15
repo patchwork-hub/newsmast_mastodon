@@ -81,3 +81,12 @@ frontend:
       reason: Rolldown's note on how long plugins took. It depends on the machine, not on the code.
       owner: "@TheNewsmastFoundation/newsmast"
       expires: 2027-06-30
+
+# Mastodon's own specs, run with the engine installed (the `host-core` and
+# `regressions` jobs, script/ci/check_coverage.rb).
+host_core:
+  # Examples that fail because the engine deliberately changes what they test.
+  # Any other failure fails the job. Each needs the file, the full description,
+  # a reason, an owner and an expiry date. An example that covers a fix or an
+  # advisory by name (reports/impact-<version>.yml) can't be listed.
+  known_failures: []

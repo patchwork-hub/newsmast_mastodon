@@ -17,8 +17,14 @@ module RequiredJobs
     "test-postgres-subset" => [],
     "compatibility" => [],
     "override-drift" => [],
-    "host-integration" => []
+    "host-integration" => [],
+    "verification-scope" => [],
+    "upgrade-verification" => []
   }.freeze
+
+  # job => the job whose `applies` output decides whether it runs. The skip
+  # counts only when that job succeeded and answered "false".
+  SCOPED = { "upgrade-verification" => "verification-scope" }.freeze
 
   Result = Struct.new(:errors, :notices) do
     def ok? = errors.empty?
@@ -48,6 +54,8 @@ module RequiredJobs
         next
       elsif result == "skipped" && rules.fetch(job).include?(event_name)
         notices << "`#{job}` was skipped, as expected for #{event_name} events."
+      elsif result == "skipped" && out_of_scope?(needs, job)
+        notices << "`#{job}` was skipped: `#{SCOPED.fetch(job)}` found that this change doesn't need it."
       elsif result == "skipped"
         errors << "`#{job}` was skipped, but it must run on #{event_name} events."
       else
@@ -56,5 +64,10 @@ module RequiredJobs
     end
 
     Result.new(errors, notices)
+  end
+
+  def out_of_scope?(needs, job)
+    scope = needs[SCOPED[job]]
+    scope.is_a?(Hash) && scope["result"] == "success" && scope["outputs"].is_a?(Hash) && scope["outputs"]["applies"] == "false"
   end
 end

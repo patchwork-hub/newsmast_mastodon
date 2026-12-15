@@ -1,0 +1,55 @@
+# frozen_string_literal: true
+
+# Decides whether CI runs the upgrade verification (the `upgrade-verification`
+# job of .github/workflows/ci.yml): many jobs that an unrelated pull
+# request shouldn't wait for.
+#
+#   CHANGED_FILES="$(git diff --name-only ...)" EVENT_NAME=pull_request \
+#     TARGET_BRANCH=mastodon-4.7.7 ruby script/ci/verification_scope.rb
+#
+# Appends `applies=true|false` to GITHUB_OUTPUT. It is skipped only when a rule
+# below says so; anything unknown runs it. ci-ok accepts the skip only together
+# with this answer (script/ci/required_jobs.rb), and a push to a release branch
+# is never skipped, because releases need its results.
+
+module VerificationScope
+  RELEASE_BRANCH = /\Amastodon-\d+\.\d+\.\d+\z/
+
+  # Files that can't change what the verification installs, runs or checks.
+  UNRELATED = [
+    %r{\A(?!spec/|app/|lib/)(?:[^/]+/)*[^/]+\.md\z},
+    %r{\A\.github/(?:ISSUE_TEMPLATE/|prompts/|CODEOWNERS\z|labels\.yml\z|dependabot\.yml\z|rulesets/)},
+    %r{\A\.github/workflows/(?:add-to-project|mastodon-release-monitor|security)\.yml\z},
+    %r{\A\.(?:agents|claude)/}
+  ].freeze
+
+  Decision = Struct.new(:applies, :reason)
+
+  module_function
+
+  def decide(event_name:, target_branch:, changed_files:)
+    return Decision.new(true, "a #{event_name} run always verifies") unless %w[push pull_request].include?(event_name)
+    unless target_branch.to_s.match?(RELEASE_BRANCH)
+      return Decision.new(false, "#{target_branch} is not a mastodon-X.Y.Z branch; the release was verified on its own branch") if target_branch == "main"
+
+      return Decision.new(true, "#{target_branch.inspect} is not a known branch")
+    end
+    return Decision.new(true, "every push to a release branch is verified") if event_name == "push"
+    return Decision.new(true, "the changed files are not known") if changed_files.empty?
+
+    related = changed_files.reject { |path| UNRELATED.any? { |pattern| path.match?(pattern) } }
+    return Decision.new(false, "only documentation and repository settings changed") if related.empty?
+
+    Decision.new(true, "#{related.first(3).join(', ')}#{" and #{related.size - 3} more" if related.size > 3} changed")
+  end
+
+  def run(env: ENV, out: $stdout)
+    decision = decide(event_name: env.fetch("EVENT_NAME"), target_branch: env.fetch("TARGET_BRANCH"),
+                      changed_files: env.fetch("CHANGED_FILES", "").lines.map(&:strip).reject(&:empty?))
+    out.puts "Upgrade verification #{decision.applies ? 'runs' : 'is skipped'}: #{decision.reason}."
+    File.write(env["GITHUB_OUTPUT"], "applies=#{decision.applies}\n", mode: "a") unless env["GITHUB_OUTPUT"].to_s.empty?
+    0
+  end
+end
+
+exit VerificationScope.run if $PROGRAM_NAME == __FILE__

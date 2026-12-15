@@ -177,7 +177,7 @@ command says what it needs and what to run next:
 bin/check-upstream-releases                                  # target and intermediate releases (read-only)
 bin/upgrade plan --from 4.7.7 --to 4.7.8 [--host PATH]       # prerequisites and blockers; starts a run
 bin/check-upgrade-impact /path/to/mastodon --from 4.7.7 --to 4.7.8 \
-  --decisions reports/impact-4.7.8.yml                        # impact and security coverage matrix
+  --decisions docs/internal/mastodon-upgrade/reports/impact-4.7.8.yml  # impact and security coverage matrix
 bin/upgrade prepare --to 4.7.8 --dry-run                     # what prepare would do
 bin/upgrade prepare --to 4.7.8
 bin/upgrade analyze --to 4.7.8

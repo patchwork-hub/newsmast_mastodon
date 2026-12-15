@@ -144,9 +144,13 @@ RSpec.describe ImpactMatrix do
     end
   end
 
-  def build(decisions: {}, evidence: nil)
+  def build(decisions: {}, evidence: nil, **options)
     described_class.build(upstream: described_class::Upstream.new(@upstream), from: "4.7.6", to: "v4.7.7", gem_root: @gem,
-                          decisions: decisions, evidence: evidence, owner: "@team")
+                          decisions: decisions, evidence: evidence, owner: "@team", **options)
+  end
+
+  def example(file, status = "passed", description = "x")
+    { "file_path" => "./#{file}", "full_description" => description, "status" => status }
   end
 
   def row(matrix, id) = matrix["rows"].find { |r| r["id"] == id }
@@ -218,9 +222,50 @@ RSpec.describe ImpactMatrix do
 
   it "does not count a security test with pending examples as coverage" do
     file = "spec/integration/upstream_security_spec.rb"
-    examples = %w[passed pending].map { |status| { "file_path" => "./#{file}", "status" => status } }
-    expect(described_class.test_result({ "examples" => examples }, file)).to eq("had pending examples")
-    expect(described_class.test_result({ "examples" => examples.first(1) }, file)).to eq("passed")
+    advisory = { "id" => "GHSA-1", "fixed_in" => [ "4.7.7" ], "tests" => [ file ] }
+    resolve = ->(*statuses) { row(build(decisions: { "advisories" => [ advisory ] }, evidence: { "examples" => statuses.map { |s| example(file, s) } }), "security:GHSA-1") }
+    expect(resolve.call("passed", "pending")).to include("verdict" => "unknown", "evidence" => a_string_including("had pending examples"))
+    expect(resolve.call("passed")).to include("verdict" => "compatible")
+  end
+
+  it "gives each changed area a row that only its own tests resolve" do
+    areas = CoverageTests.load_areas("areas" => {
+      "moderation" => { "paths" => [ "app/policies/**/*" ], "tests" => [ "spec/a_spec.rb", { "suite" => "upstream", "file" => "spec/policies/status_policy_spec.rb" } ] },
+      "untouched" => { "paths" => [ "app/mailers/**/*" ], "tests" => [ "spec/b_spec.rb" ] }
+    })
+    area = ->(evidence) { row(build(areas: areas, evidence: evidence), "area:moderation") }
+
+    expect(area.call(nil)).to include("verdict" => "unknown", "test" => "spec/a_spec.rb, Mastodon's spec/policies/status_policy_spec.rb")
+    # Everything passed, but not the example that is needed, or not in its suite.
+    unrelated = { "engine" => { "examples" => [ example("spec/a_spec.rb"), example("spec/policies/status_policy_spec.rb") ] },
+                  "upstream" => { "examples" => [ example("spec/policies/other_spec.rb") ] } }
+    expect(area.call(unrelated)).to include("verdict" => "unknown", "evidence" => a_string_including("Mastodon's spec/policies/status_policy_spec.rb did not run"))
+
+    unrelated["upstream"]["examples"] << example("spec/policies/status_policy_spec.rb")
+    expect(area.call(unrelated)).to include("verdict" => "compatible")
+    expect(row(build(areas: areas), "area:untouched")).to be_nil
+  end
+
+  it "resolves an undecided row by tests, but a needs-fix row only by a decision with passing tests" do
+    tests = [ { "suite" => "upstream", "file" => "spec/models/account_spec.rb", "description" => "Account labels" } ]
+    passed = { "upstream" => { "examples" => [ example("spec/models/account_spec.rb", "passed", "Account labels") ] } }
+    other = { "upstream" => { "examples" => [ example("spec/models/account_spec.rb", "passed", "Account other") ] } }
+    decided = ->(id, evidence, extra = {}) { row(build(decisions: { "decisions" => [ { "row" => id, "tests" => tests }.merge(extra) ] }, evidence: evidence), id) }
+    by = { "verdict" => "compatible", "by" => "@reviewer", "reason" => "ported" }
+
+    expect(decided.call("callback:Account", passed)).to include("verdict" => "compatible", "tested" => true)
+    expect(decided.call("callback:Account", other)).to include("verdict" => "unknown")
+    expect(decided.call("method:Account#display_label", passed)).to include("verdict" => "needs-fix")
+    expect(decided.call("method:Account#display_label", passed, by)).to include("verdict" => "compatible")
+    expect(decided.call("method:Account#display_label", other, by)).to include("verdict" => "unknown", "evidence" => a_string_including("did not run"))
+  end
+
+  it "gives the range's other fixes a row and rejects decisions for rows that don't exist" do
+    fix = { "id" => "1", "summary" => "A fix", "tests" => [ "spec/a_spec.rb" ] }
+    expect(row(build(decisions: { "fixes" => [ fix ] }), "fix:1")).to include("verdict" => "unknown")
+    expect(row(build(decisions: { "fixes" => [ fix ] }, evidence: { "examples" => [ example("spec/a_spec.rb") ] }), "fix:1")).to include("verdict" => "compatible")
+    gone = { "row" => "callback:Gone", "verdict" => "compatible", "by" => "@reviewer", "reason" => "x" }
+    expect { build(decisions: { "decisions" => [ gone ] }) }.to raise_error(ImpactMatrix::Error, /don't exist: callback:Gone/)
   end
 
   it "gives every security entry a row and blocks until evidence or a decision resolves it" do
