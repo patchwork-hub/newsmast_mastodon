@@ -14,15 +14,30 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 host="$1"
 tag="$2"
 
-ruby "$root/script/ci/use_local_gem_in_host.rb" "$host" --release "$tag"
+# Runs a command. When it fails, its last lines go into an error annotation,
+# which can be read without access to the log.
+log="$(mktemp "${TMPDIR:-/tmp}/generate-host.XXXXXX")"
+trap 'rm -f "$log"' EXIT
+step() {
+  local code=0 text
+  "$@" 2>&1 | tee "$log" || code=$?
+  [ "$code" = 0 ] && return 0
+  text="$(tail -n 25 "$log" | cut -c 1-300 | tail -c 3000)"
+  text="${text//'%'/%25}"
+  echo "::error::$* failed with exit status ${code}:%0A${text//$'\n'/%0A}"
+  exit "$code"
+}
+
+step ruby "$root/script/ci/use_local_gem_in_host.rb" "$host" --release "$tag"
 cd "$host"
 export RAILS_ENV=development NODE_ENV=development BUNDLE_GEMFILE="$PWD/Gemfile"
 
-bundle install --jobs 4
-bin/rails newsmast_mastodon:install
-bin/rails db:prepare
-bin/rails db:schema:dump
-bundle exec annotaterb models
-yarn install --immutable
-# --throws also fails when two texts share one message ID.
-yarn i18n:extract --throws
+step bundle install --jobs 4
+step bin/rails newsmast_mastodon:install
+step bin/rails db:prepare
+step bin/rails db:schema:dump
+step bundle exec annotaterb models
+step yarn install --immutable
+# Without --throws, which v4.7.7.0 doesn't pass. The upgrade verification's
+# `frontend` job uses it, and later releases need that job.
+step yarn i18n:extract

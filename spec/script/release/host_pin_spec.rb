@@ -256,6 +256,19 @@ RSpec.describe PrepareHostPin do
     end
   end
 
+  it "names the command that failed while generating the host, with its output" do
+    bin = File.join(@dir, "bin")
+    write(@dir, "host/Gemfile", %(source "https://rubygems.org"\n))
+    write(bin, "bundle", "#!/bin/sh\necho 'no 100% match'\necho 'second line'\nexit 7\n")
+    File.chmod(0o755, File.join(bin, "bundle"))
+    script = File.expand_path("../../../script/release/generate_host.sh", __dir__)
+
+    text, status = Open3.capture2e({ "PATH" => "#{bin}:#{ENV.fetch('PATH')}" }, script, File.join(@dir, "host"), tag)
+
+    expect(status.exitstatus).to eq(7), text
+    expect(text).to include("::error::bundle install --jobs 4 failed with exit status 7:%0Ano 100%25 match%0Asecond line\n")
+  end
+
   it "rejects a wrong call" do
     [ [], [ "merge" ], %w[verify --tag v4.7.7 --out x], %w[handoff --tag v4.7.7.1] ].each do |argv|
       expect(described_class.run(argv.dup, env: {}, out: out, client: nil)).to eq(2)

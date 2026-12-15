@@ -167,7 +167,12 @@ jobs:
       - name: Check the host modification policy
         env:
           TAG: ${{ steps.target.outputs.tag }}
-        run: ruby gem/bin/check-host-diff candidate --upstream "${TAG%.*}" --release "$TAG" --reference reference
+        run: |
+          code=0
+          result="$(ruby gem/bin/check-host-diff candidate --upstream "${TAG%.*}" --release "$TAG" --reference reference 2>&1)" || code=$?
+          echo "$result"
+          if [ "$code" != 0 ]; then echo "::error::${result//$'\n'/%0A}"; fi
+          exit "$code"
 
       # In a copy, so that nothing the specs write reaches the patch. The specs
       # come from the gem that Bundler installed for the pin, not a checkout.
