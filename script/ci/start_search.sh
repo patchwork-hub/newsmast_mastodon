@@ -12,14 +12,18 @@ set -euo pipefail
 image=${1:?Usage: start_search.sh IMAGE}
 name=verification-search
 
-docker run --detach --name "$name" --publish 127.0.0.1:9200:9200 \
-  --env discovery.type=single-node \
-  --env xpack.security.enabled=false \
-  --env DISABLE_INSTALL_DEMO_CONFIG=true \
-  --env DISABLE_SECURITY_PLUGIN=true \
-  --env "ES_JAVA_OPTS=-Xms512m -Xmx512m" \
-  --env "OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m" \
-  "$image"
+# Each server refuses to start with a setting it doesn't know.
+case $image in
+  *opensearch*)
+    settings=(--env DISABLE_INSTALL_DEMO_CONFIG=true --env DISABLE_SECURITY_PLUGIN=true --env "OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m") ;;
+  *elasticsearch*)
+    settings=(--env xpack.security.enabled=false --env "ES_JAVA_OPTS=-Xms512m -Xmx512m") ;;
+  *)
+    echo "Neither an Elasticsearch nor an OpenSearch image: $image"
+    exit 2 ;;
+esac
+
+docker run --detach --name "$name" --publish 127.0.0.1:9200:9200 --env discovery.type=single-node "${settings[@]}" "$image"
 
 for _ in $(seq 60); do
   if curl --fail --silent --max-time 5 "http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=2s"; then

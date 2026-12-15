@@ -136,7 +136,7 @@ The job upgrades from two releases: the previous one, and the newest one on the 
 - [x] Run the search deployment against a disposable compatible search service. Index synthetic records and verify allowed results and banned-keyword filtering.
 - [x] Capture service versions, build logs and test evidence. Establish a reviewed baseline for existing warnings.
 
-The `frontend` and `search` jobs of `.github/workflows/upgrade-verification.yml` do this. Search runs against Elasticsearch 8 and OpenSearch 2. Building the checks found three bugs that earlier gates missed: partial hashtag search, database account search and the composer's federation labels. Both jobs are advisory until D3.
+The `frontend` and `search` jobs of `.github/workflows/upgrade-verification.yml` do this. Search runs against Elasticsearch 8 and OpenSearch 2. Building the checks found four bugs that earlier gates missed: partial hashtag search, banned accounts in the deployed index, database account search and the composer's federation labels. Both jobs are advisory until D3.
 
 **Acceptance** A broken import, unexpected translation drift, failed index deployment and incorrect search result each block readiness. Missing infrastructure is reported as blocked.
 

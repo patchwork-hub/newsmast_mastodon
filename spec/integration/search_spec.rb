@@ -8,8 +8,11 @@ require "rails_helper"
 RSpec.describe "Account and hashtag search", type: :integration do
   before { require_host! }
 
+  # Mastodon's default registrations_mode, 'none', creates users unapproved,
+  # and search leaves those out.
   def searchable(name, **attributes)
     Fabricate(:account, username: name, **{ display_name: "Harbor #{name}" }.merge(attributes))
+      .tap { |account| account.user.update_column(:approved, true) }
   end
 
   # bin/check-method-drift doesn't cover constants, so a condition upstream
@@ -36,6 +39,15 @@ RSpec.describe "Account and hashtag search", type: :integration do
         end
       end
     end
+  end
+
+  it "does not import banned accounts when the search indexes are deployed" do
+    allowed = searchable("allowed")
+    banned = searchable("banned", is_banned: true)
+    imported = Importer::AccountsIndexImporter.new(batch_size: 1, executor: nil).send(:scope)
+
+    expect(imported).to include(allowed)
+    expect(imported).not_to include(banned)
   end
 
   # An earlier override filtered hashtags on a field the index doesn't have,

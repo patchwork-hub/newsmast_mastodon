@@ -34,6 +34,7 @@ tracks the target Mastodon version and `N` is the gem patch level).
 ### Fixed
 
 - Hashtag search with Elasticsearch or OpenSearch finds partial matches again. The gem filtered on an `is_banned` field that the hashtag index doesn't have, so only a hashtag typed in full was found. Mastodon's own search is used now; banned hashtags are unlisted, which keeps them out of the index.
+- `tootctl search deploy` no longer puts banned accounts into the account index. Mastodon's importer ignores the scope of the gem's index, so each deployment brought them back into search. Accounts that earlier deployments added stay in the index until it is rebuilt: run `bin/tootctl search deploy --reset-chewy` once. Search is incomplete while that runs.
 - Account search through the database leaves out accounts that asked to be deleted, as Mastodon 4.7 does, and `local_only` account search leaves out banned accounts.
 - The federation choice in the composer shows "Federated" and "Local Only" instead of their descriptions. Both texts of each choice shared one message ID, so extracting the translations kept only the description. The message IDs are now `compose.federation.*`: run `bin/rails newsmast_mastodon:install` and `yarn i18n:extract` in the host, then build the frontend.
 - `bin/check-host-diff --release` no longer rejects correct host pins. Bundler locks an annotated tag's own object ID as `revision:` in `Gemfile.lock`, but the check accepted only the commit the tag points to. It now accepts either for the approved tag, and still rejects any other revision.

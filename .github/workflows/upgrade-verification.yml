@@ -346,6 +346,7 @@ jobs:
           command -v corepack || npm install --global corepack
           corepack enable
           $RECORD --name yarn-install -- yarn install --immutable
+          # shellcheck disable=SC2016 # the inner shell expands these
           $RECORD --name versions -- sh -c 'echo "node $(node --version)"; echo "yarn $(yarn --version)"; node_modules/.bin/vite --version'
 
       - name: Run the gem's compose tests

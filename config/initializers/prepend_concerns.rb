@@ -40,6 +40,7 @@ Rails.application.config.to_prepare do
   # --- Service overrides ---
   SearchService.prepend(NewsmastMastodon::Overrides::SearchServiceExtension)
   AccountSearchService.prepend(NewsmastMastodon::Overrides::AccountSearchServiceExtension)
+  Importer::AccountsIndexImporter.prepend(NewsmastMastodon::Overrides::AccountsIndexImporterExtension)
   NotifyService.prepend(NewsmastMastodon::Overrides::NotifyServiceExtension)
   AppSignUpService.prepend(NewsmastMastodon::Overrides::AppSignUpServiceExtension)
   RemoveStatusService.prepend(NewsmastMastodon::Overrides::RemoveStatusServiceExtension)
