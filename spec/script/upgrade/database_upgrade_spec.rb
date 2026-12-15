@@ -35,7 +35,7 @@ RSpec.describe DatabaseUpgrade do
       "relations" => (tables + [ "schema_migrations" ]).to_h { |t| [ t, { "kind" => "table", "owner" => "mastodon", "populated" => true, "rows" => 3 } ] },
       "columns" => { "statuses" => { "id" => "bigint NOT NULL nextval", "text" => "text NOT NULL" } },
       "indexes" => { "index_statuses_on_uri" => { "definition" => "CREATE UNIQUE INDEX ...", "valid" => true } },
-      "foreign_keys" => { "statuses.fk_rails_1" => { "definition" => "FOREIGN KEY (account_id) ...", "orphans" => 0 } },
+      "foreign_keys" => { "statuses.fk_rails_1" => { "definition" => "FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE", "orphans" => 0 } },
       "records" => records
     )))
   end
@@ -86,6 +86,13 @@ RSpec.describe DatabaseUpgrade do
     "an invalid index" => [ ->(s) { s["after"]["indexes"]["index_statuses_on_uri"]["valid"] = false }, %w[invalid:after:index_statuses_on_uri] ],
     "an unpopulated materialized view" => [ ->(s) { s["after"]["relations"]["statuses"]["populated"] = false }, %w[populated:after:statuses] ],
     "orphaned rows" => [ ->(s) { s["after"]["foreign_keys"]["statuses.fk_rails_1"]["orphans"] = 2 }, %w[orphans:after:statuses.fk_rails_1] ],
+    "a missing foreign key" => [ ->(s) { s["after"]["foreign_keys"].clear }, %w[foreign_key:statuses.account_id] ],
+    "a foreign key that does something else" => [
+      ->(s) { s["after"]["foreign_keys"]["statuses.fk_rails_1"]["definition"] = "FOREIGN KEY (account_id) REFERENCES accounts(id)" }, %w[foreign_key:statuses.account_id]
+    ],
+    "a duplicate foreign key" => [
+      ->(s) { s["after"]["foreign_keys"]["statuses.fk_rails_2"] = s["after"]["foreign_keys"]["statuses.fk_rails_1"].dup }, %w[foreign_key:statuses.account_id]
+    ],
     "a missing index" => [ ->(s) { s["after"]["indexes"].clear }, %w[index:index_statuses_on_uri] ],
     "a column of another type" => [ ->(s) { s["after"]["columns"]["statuses"]["text"] = "character varying NULL" }, %w[column:statuses.text] ],
     "a leftover table" => [
@@ -100,6 +107,12 @@ RSpec.describe DatabaseUpgrade do
 
       expect(keys).to eq(expected)
     end
+  end
+
+  it "ignores the generated name of a foreign key, which a renamed table keeps" do
+    keys = snapshots["after"]["foreign_keys"]
+    keys["statuses.fk_rails_9"] = keys.delete("statuses.fk_rails_1")
+    expect(check).to be_ok
   end
 
   it "fails on migrations that share a version or a name" do

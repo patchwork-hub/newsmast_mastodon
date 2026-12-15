@@ -11,7 +11,7 @@
 #
 #   ruby script/upgrade/previous_release.rb --target 4.7.7 [--tag vX.Y.Z.N]
 #
-# Prints a JSON array of { tag, gem_version, mastodon_version, sha }. --tag
+# Prints a JSON array of { tag, gem_version, mastodon_version, revision }. --tag
 # rehearses that release only. Exit status: 0, or 2 when there is nothing to
 # rehearse from (never an empty list).
 
@@ -66,7 +66,9 @@ module PreviousRelease
     config = YAML.safe_load_file(File.join(root, "config/upstream_releases.yml"))
     releases = select(tags: git(root, "tag", "--list", "v*").split, target: options[:target],
                       maintenance_lines: Array(config["maintenance_lines"]), only: options[:only])
-    releases.each { |release| release["sha"] = git(root, "rev-parse", "--verify", "refs/tags/#{release['tag']}^{commit}").strip }
+    # What Bundler locks for `tag:`. For an annotated tag, which every release
+    # is, that is the tag object and not the commit it points to.
+    releases.each { |release| release["revision"] = git(root, "rev-parse", "--verify", "refs/tags/#{release['tag']}").strip }
     out.puts JSON.generate(releases)
     0
   rescue OptionParser::ParseError, Error, Errno::ENOENT, Psych::Exception => e

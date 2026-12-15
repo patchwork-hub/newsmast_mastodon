@@ -178,7 +178,7 @@ module DatabaseUpgrade
         "relation" => snapshot["relations"].transform_values { |relation| relation["kind"] },
         "column" => snapshot["columns"].flat_map { |table, columns| columns.map { |name, type| [ "#{table}.#{name}", type ] } }.to_h,
         "index" => snapshot["indexes"].transform_values { |index| index["definition"] },
-        "foreign_key" => snapshot["foreign_keys"].transform_values { |key| key["definition"] }
+        "foreign_key" => foreign_key_shapes(snapshot)
       }
     end
     upgraded = flat.call(after)
@@ -190,6 +190,18 @@ module DatabaseUpgrade
         Finding.new("#{type}:#{name}", "#{type.tr('_', ' ').capitalize} #{name} is #{actual[name] || 'missing'} after the upgrade, but #{expected[name] || 'missing'} in a fresh installation.")
       end
     end
+  end
+
+  # { "table.column" => definition }, without the constraint names. Rails
+  # derives a name from the table's name at the time, so a table built under a
+  # temporary name and renamed (as Mastodon's ConvertMaterializedViewsToTables
+  # does) keeps other names than a new installation has.
+  def foreign_key_shapes(snapshot)
+    keys = snapshot["foreign_keys"].map do |name, key|
+      columns = key["definition"][/\AFOREIGN KEY \(([^)]+)\)/, 1].to_s.delete(" ")
+      [ "#{name.split('.').first}.#{columns}", key["definition"] ]
+    end
+    keys.group_by(&:first).transform_values { |group| group.map(&:last).sort.join("; ") }
   end
 
   def apply_policy(findings, allowed, today)

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "stringio"
+require "tmpdir"
 require_relative "../../../script/upgrade/previous_release"
 
 RSpec.describe PreviousRelease do
@@ -23,6 +25,23 @@ RSpec.describe PreviousRelease do
 
   it "takes one named release" do
     expect(selected("4.7.8", only: "v4.6.3.0")).to eq(%w[v4.6.3.0])
+  end
+
+  it "reports the tag object of an annotated tag, as Bundler locks it" do
+    Dir.mktmpdir do |root|
+      git = ->(*args) { described_class.git(root, "-c", "user.name=t", "-c", "user.email=t@example.com", *args) }
+      git.call("init", "-q")
+      git.call("-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "x")
+      git.call("-c", "tag.gpgsign=false", "tag", "-a", "v4.7.6.0", "-m", "Release")
+      FileUtils.mkdir_p(File.join(root, "config"))
+      File.write(File.join(root, "config/upstream_releases.yml"), "maintenance_lines: []\n")
+      out = StringIO.new
+
+      expect(described_class.run(%w[--target 4.7.7], root: root, out: out)).to eq(0)
+      revision = JSON.parse(out.string).first["revision"]
+      expect(git.call("cat-file", "-t", revision).strip).to eq("tag")
+      expect(revision).not_to eq(git.call("rev-parse", "HEAD").strip)
+    end
   end
 
   it "fails instead of returning nothing to rehearse" do

@@ -95,7 +95,8 @@ snapshot = {
   "format" => 1,
   "mastodon_version" => Mastodon::Version.to_s,
   "gem_version" => NewsmastMastodon::VERSION,
-  # The commit Bundler resolved for a Git pin; nil for a local path.
+  # What Bundler resolved a Git pin to (a tag object for a release tag); nil
+  # for a local path.
   "gem_revision" => (spec.source.revision if spec.source.is_a?(Bundler::Source::Git)),
   "postgres_version" => db.select_value("SHOW server_version"),
   "database" => db.select_value("SELECT current_database()"),

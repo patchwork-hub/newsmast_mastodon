@@ -234,7 +234,7 @@ jobs:
         env:
           FROM_MASTODON: ${{ matrix.from.mastodon_version }}
           FROM_GEM: ${{ matrix.from.gem_version }}
-          FROM_REVISION: ${{ matrix.from.sha }}
+          FROM_REVISION: ${{ matrix.from.revision }}
           TO_MASTODON: ${{ needs.versions.outputs.mastodon_version }}
           TO_GEM: ${{ needs.versions.outputs.gem_version }}
         run: |
