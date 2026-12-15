@@ -49,6 +49,12 @@ module HostDiff
       raise Error, "#{ref} does not resolve to a commit in #{root}"
     end
 
+    # The ID a tag ref holds, not peeled: the tag object's for an annotated
+    # tag, the commit's for a lightweight one.
+    def tag_object(tag)
+      git("rev-parse", "--verify", "--quiet", "refs/tags/#{tag}").strip
+    end
+
     def tag?(ref)
       git("show-ref", "--verify", "--quiet", "refs/tags/#{ref}")
       true
@@ -107,7 +113,9 @@ module HostDiff
   # The gem files the installer copies, from the working checkout
   # (development) or from a release tag (release).
   class GemSource
-    attr_reader :root, :tag, :revision
+    # revision is the commit the tag points to, which the files are read
+    # from; tag_object is the ID of the tag itself.
+    attr_reader :root, :tag, :revision, :tag_object
 
     def initialize(root, tag: nil)
       @root = File.expand_path(root)
@@ -118,6 +126,7 @@ module HostDiff
       raise Error, "#{tag} is not a tag in #{@root}" unless @tree.tag?(tag)
 
       @revision = @tree.resolve(tag)
+      @tag_object = @tree.tag_object(tag)
     end
 
     def read(path)
@@ -260,8 +269,11 @@ module HostDiff
     []
   end
 
-  # In release mode the lockfile must resolve the engine to the release tag's
-  # commit from the approved repository.
+  # In release mode the lockfile must resolve the engine to the release tag
+  # from the approved repository. Bundler locks what `git rev-parse <tag>`
+  # prints, without peeling it: the tag object's ID for an annotated tag, which
+  # every release tag is. The commit's ID is accepted too, in case another
+  # Bundler version peels the tag; both name the same code.
   def check_lockfile(text, gem, mode, notices)
     sections = text.split(/\n(?=\S)/)
     path_section = sections.find { |s| s.start_with?("PATH") && s.match?(/^    #{GEM_NAME} \(/) }
@@ -281,8 +293,9 @@ module HostDiff
       errors << [ "Gemfile.lock", "newsmast_mastodon remote is #{field.call('remote').inspect}, not the approved repository" ]
     end
     errors << [ "Gemfile.lock", "newsmast_mastodon tag is #{field.call('tag').inspect}, not #{gem.tag}" ] if field.call("tag") != gem.tag
-    if field.call("revision") != gem.revision
-      errors << [ "Gemfile.lock", "newsmast_mastodon revision #{field.call('revision').inspect} is not #{gem.tag}'s commit #{gem.revision}" ]
+    unless [ gem.tag_object, gem.revision ].include?(field.call("revision"))
+      errors << [ "Gemfile.lock", "newsmast_mastodon revision #{field.call('revision').inspect} is not #{gem.tag}'s " \
+                                  "tag object #{gem.tag_object} or commit #{gem.revision}" ]
     end
     %w[branch ref].each { |name| errors << [ "Gemfile.lock", "newsmast_mastodon must not use #{name}:" ] if field.call(name) }
     version = git_section[/^    #{GEM_NAME} \(([^)]+)\)/, 1]

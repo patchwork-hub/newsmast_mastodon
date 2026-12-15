@@ -827,7 +827,8 @@ Only after all Phase E gates pass on the gem dev branch:
    What may differ:
    - `Gemfile`: exactly the one release pin, and nothing else.
    - `Gemfile.lock`: the engine resolved from the approved repository at the
-     tag's commit.
+     release tag. Bundler records the annotated tag's object ID as `revision:`,
+     not the commit it points to; the check accepts either.
    - `db/schema.rb`, and model schema annotations (model code itself may not
      change).
    - `.newsmast_mastodon_installed`.
