@@ -162,8 +162,8 @@ The `regressions` and `host-core` jobs do this. Tests are mapped in `config/upgr
 
 ### E2 · Automate staging checks and record decisions
 
-- [ ] Trigger smoke tests only after an operator-approved staging deployment. Verify the deployed host and engine revisions before testing.
-- [ ] Use dedicated synthetic accounts for login, posting, edits, drafts, duplicate submissions, local-only posts, feeds, search and admin access. Cover release-specific fixes. Retain manual checks for environment-specific identity providers and federation where needed.
+- [ ] Trigger smoke tests only after an operator-approved staging deployment. Verify the deployed host and engine revisions before testing. _Built as `script/staging/run_smoke_checks.rb` ([guide](staging-checks.md)); the first real run needs a staging deployment._
+- [ ] Use dedicated synthetic accounts for login, posting, edits, drafts, duplicate submissions, local-only posts, feeds, search and admin access. Cover release-specific fixes. Retain manual checks for environment-specific identity providers and federation where needed. _Built and rehearsed by the `Staging smoke rehearsal` workflow. The report lists the manual checks._
 - [ ] Record remaining manual checks, backup and restore rehearsal evidence, rollback owner, release-specific restart steps and operator decisions. Require a separate production go/no-go.
 - [ ] After approved deployment, record service health, error and queue trends, migration status and agreed smoke checks. Escalate failures to the operator. Follow the version-specific rollback plan.
 

@@ -44,6 +44,13 @@ release, with read-only access. See section 7 of the
 change it or its generation script rehearse it with the newest release. It isn't
 part of `ci-ok`.
 
+## Staging smoke rehearsal
+
+`Staging smoke rehearsal` runs the [staging checks](../internal/mastodon-upgrade/staging-checks.md)
+against a production-mode Mastodon with this checkout installed. It runs on pull
+requests that change the checks or the gem's code, and by hand. It never contacts
+a deployed host, and isn't part of `ci-ok`.
+
 ## Host integration
 
 `host-integration` runs on every pull request and push to `main`, and is part
