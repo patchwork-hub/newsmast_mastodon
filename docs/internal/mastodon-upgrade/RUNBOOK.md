@@ -304,6 +304,29 @@ HOST_MODIFICATION_POLICY: upstream snapshot + generated gem artifacts only;
                           all customization ships via newsmast_mastodon
 ```
 
+### Finding the next release
+
+The `Mastodon release monitor` workflow
+(`.github/workflows/mastodon-release-monitor.yml`) runs every six hours and on
+demand. It reports which upstream releases are newer than the gemspec's
+`mastodon_version_requirement` on the lines in `config/upstream_releases.yml`.
+Run the same check locally with `bin/check-upstream-releases`, which needs
+`gh` and only reads. The report lists:
+
+- the upgrade target and every intermediate release, each with its tag
+  commit and whether its release notes exist or mention security fixes;
+- maintenance-line releases (backports), which are never targets;
+- prereleases, which are ignored;
+- what needs a human: missing notes or releases, a newer line that isn't
+  tracked, and a tag that moved since the last complete run.
+
+A failed or truncated read makes the report `incomplete` and fails the job.
+An incomplete report is never an all-clear. The monitor opens no issues and
+notifies nobody yet. `--issue-preview PATH` writes the issue it would open:
+one per target under a stable key, rewriting only its generated section and
+keeping notes. Turning that on is a separate change that needs maintainer
+approval.
+
 ## What to collect for each release
 
 - [ ] Release-notes delta for `FROM_VERSION -> TO_VERSION` (read **every**
