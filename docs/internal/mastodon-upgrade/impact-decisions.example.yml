@@ -1,0 +1,33 @@
+# Reviewed input for bin/check-upgrade-impact. Copy it next to the upgrade
+# report (for example reports/impact-<TO_VERSION>.yml) and review it in the
+# upgrade pull request like code.
+
+# Every upstream security advisory fixed in the range. Each one gets a row,
+# whether or not an override matches it. A row is compatible only when the
+# mapped tests passed in the supplied host-suite evidence (--evidence), or a
+# reviewer decided it does not apply. Anything else blocks.
+advisories:
+  - id: GHSA-xxxx-xxxx-xxxx
+    summary: Signed ambiguous JSON-LD documents are accepted
+    url: https://github.com/mastodon/mastodon/security/advisories/GHSA-xxxx-xxxx-xxxx
+    fixed_in: [4.7.7, 4.6.13]
+    commits: [abc123def456]            # upstream commits of the fix (optional)
+    gem_refs: [spec/integration/upstream_security_spec.rb]
+    tests: [spec/integration/upstream_security_spec.rb]
+    owner: "@TheNewsmastFoundation/newsmast"
+  - id: GHSA-yyyy-yyyy-yyyy
+    summary: Admin-only issue in a feature the gem does not touch
+    fixed_in: [4.7.7]
+    decision:
+      verdict: not_applicable
+      by: "@reviewer"
+      reason: The gem neither overrides nor exposes the affected endpoint; upstream's fix ships as is.
+
+# Verdicts decided by hand for non-security rows, by row ID (the first column
+# of the matrix). Each needs who decided and why. Security rows can't be
+# decided here.
+decisions:
+  - row: callback:Account
+    verdict: compatible
+    by: "@reviewer"
+    reason: The new after_commit only touches search indexing, which the gem leaves alone.
