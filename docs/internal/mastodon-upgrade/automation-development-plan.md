@@ -122,9 +122,11 @@ Implement `bin/upgrade` in Ruby with small modules under `script/upgrade/`. Reus
 
 ### D1 · Add a previous-version database job
 
-- [ ] Retain fresh installation and migration replay in current CI. Add a separate job in `.github/workflows/upgrade-verification.yml` using the previous supported host and released engine pin.
-- [ ] Seed synthetic accounts, roles, posts and Newsmast records. Record counts, associations, ownership and migration versions. Switch to the candidate and follow release-specific pre-deployment and post-deployment ordering.
-- [ ] Verify boot, data integrity, migration ownership, duplicate versions, indexes, materialized views and remaining migrations. Preserve sanitized diagnostics on failure.
+- [x] Retain fresh installation and migration replay in current CI. Add a separate job in `.github/workflows/upgrade-verification.yml` using the previous supported host and released engine pin.
+- [x] Seed synthetic accounts, roles, posts and Newsmast records. Record counts, associations, ownership and migration versions. Switch to the candidate and follow release-specific pre-deployment and post-deployment ordering.
+- [x] Verify boot, data integrity, migration ownership, duplicate versions, indexes, materialized views and remaining migrations. Preserve sanitized diagnostics on failure.
+
+The job upgrades from two releases: the previous one, and the newest one on the newest maintenance line. Mastodon 4.7.6 and 4.7.7 have the same schema, so the previous release alone would exercise no migration. 4.6.10 to 4.7.7 adds 27 upstream migrations. The job is advisory until D3 adds it to the required checks.
 
 **Acceptance** Fresh and upgrade scenarios both pass. Fixtures with lost rows, wrong ownership or a pending migration fail independently. No production snapshot or shared database is used.
 

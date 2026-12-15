@@ -1,0 +1,251 @@
+name: Upgrade verification
+
+# Upgrades a database from released versions to this checkout, with data in
+# it. ci.yml's host-integration job covers fresh installations only.
+#
+# Advisory for now: ci-ok and the release checks don't require it yet
+# (docs/internal/mastodon-upgrade/automation-development-plan.md, D3 and E3).
+# It uses synthetic data in a database it creates, never a production copy.
+
+on:
+  pull_request:
+    branches: ["mastodon-*"]
+  push:
+    branches: ["mastodon-*"]
+  workflow_dispatch:
+    inputs:
+      from_tag:
+        description: "Release tag to upgrade from (vX.Y.Z.N). Empty uses the previous release and the newest maintenance-line release."
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upgrade-verification-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    # With pipefail, so `command | tee log` fails when the command does.
+    shell: bash
+
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      from: ${{ steps.versions.outputs.from }}
+      mastodon_version: ${{ steps.versions.outputs.mastodon_version }}
+      gem_version: ${{ steps.versions.outputs.gem_version }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          fetch-depth: 0 # every release tag
+          persist-credentials: false
+
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+        with:
+          ruby-version: "3.4"
+
+      - name: Pick the versions to upgrade between
+        id: versions
+        env:
+          FROM_TAG: ${{ inputs.from_tag }}
+        run: |
+          target=$(ruby -e 'print Gem::Specification.load("newsmast_mastodon.gemspec").metadata.fetch("mastodon_version_requirement")')
+          gem_version=$(ruby -e 'print Gem::Specification.load("newsmast_mastodon.gemspec").version')
+          from=$(ruby script/upgrade/previous_release.rb --target "$target" --tag "$FROM_TAG")
+          {
+            echo "mastodon_version=${target}"
+            echo "gem_version=${gem_version}"
+            echo "from=${from}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Upgrading to ${gem_version} from: ${from}"
+
+  database-upgrade:
+    needs: versions
+    name: database-upgrade (${{ matrix.from.tag }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        from: ${{ fromJSON(needs.versions.outputs.from) }}
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-only-superuser
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: valkey/valkey:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      RAILS_ENV: test
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      # Not a superuser, like a deployed Mastodon's role, so that a migration
+      # that needs to own a view or an index fails here too.
+      DB_USER: mastodon
+      DB_PASS: ci-only-upgrade-role
+      DB_NAME: upgrade
+      REDIS_URL: redis://localhost:6379/0
+      BUNDLE_PATH: ${{ github.workspace }}/bundle
+      BUNDLE_FROZEN: "false"
+      BUNDLE_DEPLOYMENT: "false"
+      BUNDLE_WITHOUT: development:production
+      EVIDENCE: ${{ github.workspace }}/evidence
+      SCRIPTS: ${{ github.workspace }}/gem/script/upgrade
+
+    steps:
+      - name: Checkout gem
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          path: gem
+          persist-credentials: false
+
+      - name: Checkout the previous Mastodon
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          repository: mastodon/mastodon
+          ref: v${{ matrix.from.mastodon_version }}
+          path: previous
+          persist-credentials: false
+
+      - name: Checkout the target Mastodon
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          repository: mastodon/mastodon
+          ref: v${{ needs.versions.outputs.mastodon_version }}
+          path: candidate
+          persist-credentials: false
+
+      - name: Create the database role
+        env:
+          PGPASSWORD: ci-only-superuser
+        run: |
+          mkdir -p "$EVIDENCE"
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE $DB_USER LOGIN CREATEDB PASSWORD '$DB_PASS'"
+
+      - name: Cache host gems
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: bundle
+          key: upgrade-gems-${{ runner.os }}-${{ matrix.from.tag }}-${{ hashFiles('previous/Gemfile.lock', 'candidate/Gemfile.lock', 'gem/newsmast_mastodon.gemspec') }}
+          restore-keys: |
+            upgrade-gems-${{ runner.os }}-${{ matrix.from.tag }}-
+
+      # --- The previous release, with data ---
+
+      - name: Setup the previous runtime
+        uses: ./gem/.github/actions/setup
+        with:
+          ruby-version: .ruby-version
+          working-directory: previous
+          bundler-cache: "false"
+          extra-packages: libicu-dev libpq-dev libvips-dev
+
+      - name: Install the previous release
+        working-directory: previous
+        env:
+          FROM_TAG: ${{ matrix.from.tag }}
+        run: |
+          ruby ../gem/script/ci/use_local_gem_in_host.rb . --release "$FROM_TAG"
+          bundle install --jobs 4 2>&1 | tee "$EVIDENCE/previous-install.log"
+          bin/rails newsmast_mastodon:install 2>&1 | tee -a "$EVIDENCE/previous-install.log"
+
+      - name: Create and seed the previous database
+        working-directory: previous
+        run: |
+          bin/rails db:prepare 2>&1 | tee "$EVIDENCE/previous-database.log"
+          bin/rails runner "$SCRIPTS/seed_upgrade_data.rb" "$RUNNER_TEMP/seed.json" 2>&1 | tee -a "$EVIDENCE/previous-database.log"
+          bin/rails runner "$SCRIPTS/database_snapshot.rb" "$EVIDENCE/before.json" "$RUNNER_TEMP/seed.json"
+
+      # --- This checkout, on the same database ---
+
+      - name: Setup the target runtime
+        uses: ./gem/.github/actions/setup
+        with:
+          ruby-version: .ruby-version
+          working-directory: candidate
+          bundler-cache: "false"
+
+      - name: Install the candidate
+        working-directory: candidate
+        run: |
+          ruby ../gem/script/ci/use_local_gem_in_host.rb . ../gem
+          bundle install --jobs 4 2>&1 | tee "$EVIDENCE/candidate-install.log"
+          bin/rails newsmast_mastodon:install 2>&1 | tee -a "$EVIDENCE/candidate-install.log"
+
+      # Mastodon's documented order: pre-deployment migrations, then the new
+      # code, then the rest.
+      - name: Run the pre-deployment migrations
+        working-directory: candidate
+        run: |
+          SKIP_POST_DEPLOYMENT_MIGRATIONS=true bin/rails db:migrate 2>&1 | tee "$EVIDENCE/pre-deployment.log"
+          bin/rails runner "$SCRIPTS/database_snapshot.rb" "$EVIDENCE/pre_deployment.json" "$RUNNER_TEMP/seed.json"
+
+      - name: Run the post-deployment migrations
+        working-directory: candidate
+        run: |
+          bin/rails db:migrate 2>&1 | tee "$EVIDENCE/post-deployment.log"
+          bin/rails runner "$SCRIPTS/database_snapshot.rb" "$EVIDENCE/after.json" "$RUNNER_TEMP/seed.json"
+
+      # The upgraded database must have the same shape as this one. The
+      # migrations above rewrote db/schema.rb from the upgraded database, so
+      # put the released one back first.
+      - name: Create a fresh database to compare with
+        if: ${{ !cancelled() }}
+        working-directory: candidate
+        env:
+          DB_NAME: fresh
+        run: |
+          git checkout -- db/schema.rb
+          bin/rails db:prepare 2>&1 | tee "$EVIDENCE/fresh.log"
+          bin/rails runner "$SCRIPTS/database_snapshot.rb" "$EVIDENCE/fresh.json"
+
+      # A step that failed leaves its snapshot out, which fails this check.
+      - name: Check the upgraded database
+        if: ${{ !cancelled() }}
+        working-directory: gem
+        env:
+          FROM_MASTODON: ${{ matrix.from.mastodon_version }}
+          FROM_GEM: ${{ matrix.from.gem_version }}
+          FROM_REVISION: ${{ matrix.from.sha }}
+          TO_MASTODON: ${{ needs.versions.outputs.mastodon_version }}
+          TO_GEM: ${{ needs.versions.outputs.gem_version }}
+        run: |
+          ruby script/ci/check_database_upgrade.rb --dir "$EVIDENCE" \
+            --from-mastodon "$FROM_MASTODON" --from-gem "$FROM_GEM" --from-revision "$FROM_REVISION" \
+            --to-mastodon "$TO_MASTODON" --to-gem "$TO_GEM" \
+            --evidence-dir "$RUNNER_TEMP/checked"
+
+      - name: Upload database evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: database-upgrade-${{ matrix.from.tag }}
+          path: ${{ runner.temp }}/checked
+          if-no-files-found: warn
