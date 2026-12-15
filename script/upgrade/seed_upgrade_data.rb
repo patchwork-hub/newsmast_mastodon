@@ -21,6 +21,11 @@ seeded = []
 # Columns an upgrade has no reason to change. Keys and the local accounts' uri
 # are left out: Mastodon 4.7 moves the former and clears the latter.
 keep = lambda do |record, *columns|
+  unknown = columns.map(&:to_s) - record.class.column_names
+  # The snapshot can only compare columns that exist, so a wrong name here
+  # would quietly check less.
+  abort "#{record.class.table_name} has no column #{unknown.join(', ')}" if unknown.any?
+
   seeded << { "table" => record.class.table_name, "id" => record.id, "columns" => columns.map(&:to_s) }
   record
 end
@@ -71,9 +76,9 @@ Chewy.strategy(:bypass) do
     :account_id, :params
   )
   # Inserted directly: no file is involved, and the model requires one.
-  media_id = MediaAttachment.insert!({ account_id: alice.id, drafted_status_id: draft.id, description: "Synthetic attachment" },
+  media_id = MediaAttachment.insert!({ account_id: alice.id, patchwork_drafted_status_id: draft.id, description: "Synthetic attachment" },
                                      returning: :id).rows.dig(0, 0)
-  seeded << { "table" => "media_attachments", "id" => media_id, "columns" => %w[account_id drafted_status_id description] }
+  keep.call(MediaAttachment.find(media_id), :account_id, :patchwork_drafted_status_id, :description)
 
   keep.call(NewsmastMastodon::PatchworkSetting.create!(account: alice, app_name: :newsmast, settings: { "theme" => "dark" }),
             :account_id, :app_name, :settings)

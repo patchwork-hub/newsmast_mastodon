@@ -193,6 +193,7 @@ jobs:
           bundler-cache: "false"
 
       - name: Install the candidate
+        id: candidate
         working-directory: candidate
         run: |
           ruby ../gem/script/ci/use_local_gem_in_host.rb . ../gem
@@ -217,7 +218,7 @@ jobs:
       # migrations above rewrote db/schema.rb from the upgraded database, so
       # put the released one back first.
       - name: Create a fresh database to compare with
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.candidate.outcome == 'success' }}
         working-directory: candidate
         env:
           DB_NAME: fresh
