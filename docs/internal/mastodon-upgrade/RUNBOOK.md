@@ -116,8 +116,9 @@ Three tools do most of the local work. None of them pushes, tags or deploys.
   A run uses only the PostgreSQL and Redis it starts itself. `prepare`,
   `analyze` and `verify` refuse to start while `DATABASE_URL`, `DB_HOST`,
   `REDIS_URL`, `CACHE_REDIS_URL`, `SIDEKIQ_REDIS_URL` or similar variables
-  are set, and steps run without them. `verify` stops the services when it
-  ends, so the next command it suggests for a retry includes `services`.
+  are set, and steps run without them. `verify` stops the services and the
+  search node when it ends, so the next command it suggests for a retry
+  includes `services` (and `search` where the retried steps need it).
 
   `plan` blocks on missing tools: `git`, `ruby`, `bundle`, and the
   PostgreSQL and Redis binaries. It also blocks when this checkout has no
@@ -129,9 +130,17 @@ Three tools do most of the local work. None of them pushes, tags or deploys.
 
   Before `host-db` and `host-specs` write anything, the run checks that the
   PostgreSQL and Redis on its sockets keep their data in its own
-  `work/services`. If they don't, the step is blocked. Search is not
-  provisioned: hosts run with `ES_ENABLED=false`, so Chewy indexing stays a
-  manual check.
+  `work/services`. If they don't, the step is blocked.
+
+  `verify` also starts a search node for the run (`search` step), using
+  OpenSearch or Elasticsearch, whichever is on `PATH`. The node listens on
+  127.0.0.1 only, keeps its data in `work/services/search`, and its cluster
+  name is derived from the run id. Before the host steps write anything,
+  the run checks that the node on the recorded port answers with that name.
+  Host steps then run with `ES_ENABLED=true` against it. Without either
+  engine the step is blocked; to accept that, list `search` under
+  `upgrade_steps.not_applicable` in `config/upgrade_policy.yml` with a
+  reason.
 
   `prepare` reuses the run's `work/` trees only when this run created them
   and they are still at the commits recorded when they were made. That is
@@ -176,6 +185,14 @@ Three tools do most of the local work. None of them pushes, tags or deploys.
     A gate is never ready while an earlier one isn't. A decision counts only
     for the inputs and work trees it was recorded on: after the code
     changes, the gate is pending again until someone decides anew.
+  - The report lists three more things:
+    - the migrations upstream added between the two tags (recorded by
+      `intake`);
+    - how each required regression in the host suite ran (recorded by
+      `host-specs`). One that failed, has pending examples or is missing
+      from a finished suite blocks the report, also when the policy marks
+      `host-specs` not applicable;
+    - the allowed pending exceptions, with their owners and review dates.
   - The same results and inputs always render the same report.
   - Re-rendering keeps the `## Reviewer notes` section of `report.md`. To
     keep a reviewed report, copy it to `reports/report-<TO_VERSION>.md` in

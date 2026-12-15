@@ -237,7 +237,13 @@ host_env() {
   if [ -n "$version" ] && command -v rbenv > /dev/null 2>&1; then export RBENV_VERSION="$version"; fi
   export BUNDLE_GEMFILE="$HOST/Gemfile"
   export BUNDLE_FROZEN=false BUNDLE_DEPLOYMENT=false BUNDLE_WITHOUT=production
-  export ES_ENABLED=false
+  # bin/upgrade passes the port of the run's own search node once it has
+  # checked its identity; without one, search stays off.
+  if [ -n "${NEWSMAST_UPGRADE_ES_PORT:-}" ]; then
+    export ES_ENABLED=true ES_HOST=127.0.0.1 ES_PORT="$NEWSMAST_UPGRADE_ES_PORT"
+  else
+    export ES_ENABLED=false
+  fi
   export DB_NAME="$DB_BASENAME"
   # Use the Yarn the host pins (packageManager), not a yarnPath from a
   # ~/.yarnrc.yml above the workdir.

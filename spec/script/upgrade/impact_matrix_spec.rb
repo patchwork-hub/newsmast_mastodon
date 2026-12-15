@@ -179,6 +179,50 @@ RSpec.describe ImpactMatrix do
     expect(row(matrix, "migration:db/migrate/20261201000000_add_flag.rb")).to include("test" => "host-db")
   end
 
+  it "compares whole callback and validation calls, in declaration order" do
+    calls = ->(text) { described_class.callbacks("class A\n#{text}\nend\n") }
+    expect(calls.call("before_save :a\nbefore_save :b")).not_to eq(calls.call("before_save :b\nbefore_save :a"))
+    expect(calls.call("validates :x,\n  length: { maximum: 5 }")).not_to eq(calls.call("validates :x,\n  length: { maximum: 9 }"))
+    expect(calls.call("after_commit do\n  a\nend")).not_to eq(calls.call("after_commit do\n  b\nend"))
+    expect(calls.call("with_options if: :a do\n  validates :x\nend")).not_to eq(calls.call("with_options if: :b do\n  validates :x\nend"))
+    expect(calls.call("skip_before_action :a\nvalidates_length_of :x").size).to eq(2)
+    expect(calls.call("def x\n  after_party\nend")).to be_empty
+    expect(described_class.callbacks(nil)).to eq([])
+  end
+
+  it "reports callbacks that only changed order" do
+    write(@upstream, "app/models/account.rb", ACCOUNT_AFTER.sub("  after_commit :reindex\n", "").sub("  before_validation :normalize\n", "")
+                                                           .sub("presence: true\n", "presence: true\n  before_validation :normalize\n"))
+    git(@upstream, "commit", "-qam", "Reorder")
+    git(@upstream, "tag", "-f", "v4.7.7")
+    expect(row(build, "callback:Account")["evidence"]).to include("same calls, in another order")
+  end
+
+  it "flags imports that were removed upstream, and directories whose index changed" do
+    write(@upstream, "app/javascript/mastodon/widgets/index.js", "export const w = 1;\n")
+    git(@upstream, "rm", "-q", "app/javascript/mastodon/utils/stable.js")
+    git(@upstream, "add", "-A")
+    git(@upstream, "commit", "-qm", "Remove a helper")
+    git(@upstream, "tag", "-f", "v4.7.7")
+    write(@gem, "app/javascript/newsmast_mastodon/mastodon/actions/compose.js",
+          "import { s } from 'mastodon/utils/stable';\nimport { w } from '../widgets';\nimport { z } from './never_existed';\n")
+    importer = "import:app/javascript/mastodon/actions/compose.js"
+    matrix = build
+    expect(row(matrix, "#{importer}->app/javascript/mastodon/utils/stable.js")).to include(
+      "verdict" => "needs-fix", "evidence" => a_string_including("removed or renamed upstream"),
+      "source" => "https://github.com/mastodon/mastodon/blob/v4.7.6/app/javascript/mastodon/utils/stable.js"
+    )
+    expect(row(matrix, "#{importer}->app/javascript/mastodon/widgets/index.js")).to include("verdict" => "unknown")
+    expect(matrix["rows"].map { |r| r["id"] }).not_to include(a_string_including("never_existed"))
+  end
+
+  it "does not count a security test with pending examples as coverage" do
+    file = "spec/integration/upstream_security_spec.rb"
+    examples = %w[passed pending].map { |status| { "file_path" => "./#{file}", "status" => status } }
+    expect(described_class.test_result({ "examples" => examples }, file)).to eq("had pending examples")
+    expect(described_class.test_result({ "examples" => examples.first(1) }, file)).to eq("passed")
+  end
+
   it "gives every security entry a row and blocks until evidence or a decision resolves it" do
     advisories = [
       { "id" => "GHSA-unmapped", "summary" => "An unmapped advisory", "fixed_in" => [ "4.7.7" ] },

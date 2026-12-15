@@ -18,7 +18,8 @@ require_relative "../../lib/newsmast_mastodon/install_manifest"
 module ImpactMatrix
   VERDICTS = %w[compatible needs-fix unknown].freeze
   ORDER = { "needs-fix" => 0, "unknown" => 1, "compatible" => 2 }.freeze
-  CALLBACK = /\A\s*(?:before|after|around)_\w+|\A\s*(?:skip_\w*callback|validates?\b|validate_\w+)/
+  # with_options is compared whole: its options apply to the calls inside.
+  CALLBACK = /\A(?:(?:before|after|around|skip)_\w+|validates?(?:_\w+)?|with_options)\z/
   SECURITY_COMMIT = /security|GHSA-|CVE-\d|vulnerab|forg|bypass|XSS|SSRF|injection/i
   JS_EXTENSIONS = [ "", ".js", ".jsx", ".ts", ".tsx", "/index.js", "/index.jsx", "/index.ts", "/index.tsx" ].freeze
   POLICY_PATHS = %r{\A(?:app/policies/|config/initializers/(?:devise|doorkeeper|rack_attack|content_security_policy)\.rb\z|app/controllers/(?:concerns/)?auth/)}
@@ -45,7 +46,8 @@ module ImpactMatrix
 
     def read(tag, path)
       @cache[[ tag, path ]] ||= begin
-        out, _err, status = Open3.capture3("git", "-C", @root, "show", "#{tag}:#{path}")
+        # A blob only: `git show` also succeeds for a directory.
+        out, _err, status = Open3.capture3("git", "-C", @root, "cat-file", "blob", "#{tag}:#{path}")
         status.success? ? out.force_encoding(Encoding::UTF_8).scrub : nil
       end
     end
@@ -74,13 +76,13 @@ module ImpactMatrix
     [ from_tag, to_tag ].each { |t| upstream.commit(t) }
     changed = upstream.changed(from_tag, to_tag)
     compare = "https://github.com/mastodon/mastodon/compare/#{from_tag}...#{to_tag}"
-    link = ->(path) { "https://github.com/mastodon/mastodon/blob/#{to_tag}/#{path}" }
+    link = ->(path, tag = to_tag) { "https://github.com/mastodon/mastodon/blob/#{tag}/#{path}" }
 
     rows = []
     rows.concat(method_rows(upstream, from_tag, to_tag, gem_root, link))
     rows.concat(callback_rows(upstream, from_tag, to_tag, gem_root, changed, link))
     rows.concat(override_rows(changed, gem_root, link))
-    rows.concat(import_rows(upstream, to_tag, changed, gem_root, link))
+    rows.concat(import_rows(upstream, from_tag, to_tag, changed, gem_root, link))
     changed.grep(INITIALIZER_PATHS).each do |path|
       rows << Row.new(id: "initializer:#{path}", kind: "initializer", source: link.call(path), gem_ref: "config/initializers/prepend_concerns.rb",
                       evidence: "upstream changed boot configuration; check load order against the gem's initializers",
@@ -208,13 +210,23 @@ module ImpactMatrix
 
       added = after - before
       removed = before - after
-      detail = [ ("added #{added.map(&:strip).join('; ')}" if added.any?), ("removed #{removed.map(&:strip).join('; ')}" if removed.any?) ].compact.join(", ")
+      detail = [ ("added #{added.join('; ')}" if added.any?), ("removed #{removed.join('; ')}" if removed.any?) ].compact.join(", ")
+      detail = "same calls, in another order or number" if detail.empty?
       Row.new(id: "callback:#{host_class}", kind: "callback", source: link.call(path), gem_ref: "hooks on #{host_class}",
               evidence: "callbacks or validations changed: #{detail}", verdict: "unknown", test: "host-specs for #{host_class}")
     end
   end
 
-  def callbacks(text) = text.to_s.lines.grep(CALLBACK).map(&:strip).sort
+  # Every callback and validation call in a file, whole (all its lines, with
+  # its block) and in declaration order, which is the order they run in.
+  def callbacks(text) = text ? callback_calls(Prism.parse(text).value) : []
+
+  def callback_calls(node)
+    return [] if node.is_a?(Prism::DefNode)
+    return [ node.slice.gsub(/\s+/, " ") ] if node.is_a?(Prism::CallNode) && node.receiver.nil? && node.name.to_s.match?(CALLBACK)
+
+    node.compact_child_nodes.flat_map { |child| callback_calls(child) }
+  end
 
   # --- installed overrides and what they import ---------------------------
 
@@ -228,8 +240,9 @@ module ImpactMatrix
   end
 
   # An override's imports that changed upstream: the copy still builds
-  # against them, so their exports and behaviour need review.
-  def import_rows(upstream, to_tag, changed, gem_root, link)
+  # against them, so their exports and behaviour need review. An import that
+  # is gone upstream breaks the build.
+  def import_rows(upstream, from_tag, to_tag, changed, gem_root, link)
     manifest = NewsmastMastodon::InstallManifest
     copies = manifest.entries([]).select { |e| e.target.start_with?("app/javascript/") }
     overridden = copies.map(&:target)
@@ -238,8 +251,16 @@ module ImpactMatrix
       next [] unless File.file?(source)
 
       imports(File.read(source, encoding: "UTF-8").scrub).filter_map do |spec|
-        target = resolve_import(upstream, to_tag, entry.target, spec)
-        next unless target && changed.include?(target) && !overridden.include?(target)
+        candidates = import_candidates(entry.target, spec)
+        next if candidates.intersect?(overridden)
+
+        before, target = [ from_tag, to_tag ].map { |tag| candidates.find { |path| upstream.read(tag, path) } }
+        if before && target.nil?
+          next Row.new(id: "import:#{entry.target}->#{before}", kind: "import", source: link.call(before, from_tag), gem_ref: entry.source,
+                       evidence: "the override imports #{spec.inspect}, which was removed or renamed upstream",
+                       verdict: "needs-fix", test: "frontend build and the affected UI checks")
+        end
+        next unless target && (changed.include?(target) || before != target)
 
         Row.new(id: "import:#{entry.target}->#{target}", kind: "import", source: link.call(target), gem_ref: entry.source,
                 evidence: "indirect dependency: the override imports #{spec.inspect}, which changed upstream",
@@ -253,15 +274,14 @@ module ImpactMatrix
       text.scan(/^\s*export\s+[^'"]*?\s+from\s+['"]([^'"]+)['"]/).flatten
   end
 
-  def resolve_import(upstream, tag, importer, spec)
+  # The files an import can mean, in the order they are tried.
+  def import_candidates(importer, spec)
     base =
       if spec.start_with?(".") then File.expand_path(spec, "/#{File.dirname(importer)}").delete_prefix("/")
       elsif spec.start_with?("mastodon/") then "app/javascript/#{spec}"
       elsif spec.start_with?("@/") then "app/javascript/#{spec.delete_prefix('@/')}"
       end
-    return nil unless base
-
-    JS_EXTENSIONS.map { |ext| "#{base}#{ext}" }.find { |path| upstream.read(tag, path) }
+    base ? JS_EXTENSIONS.map { |ext| "#{base}#{ext}" } : []
   end
 
   # --- security -------------------------------------------------------------
@@ -325,6 +345,7 @@ module ImpactMatrix
     return "did not run" if examples.empty?
     return "failed" if examples.any? { |e| e["status"] == "failed" }
     return "had no passing example" if examples.none? { |e| e["status"] == "passed" }
+    return "had pending examples" unless examples.all? { |e| e["status"] == "passed" }
 
     "passed"
   end

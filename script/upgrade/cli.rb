@@ -8,6 +8,7 @@ require "time"
 require_relative "run_store"
 require_relative "inputs"
 require_relative "evidence"
+require_relative "search_service"
 
 module NewsmastUpgrade
   # bin/upgrade: one command for a Mastodon upgrade cycle, with its state in
@@ -26,7 +27,7 @@ module NewsmastUpgrade
     PHASES = {
       "prepare" => %w[preflight fetch services],
       "analyze" => %w[preflight fetch intake method-drift override-drift compat-specs],
-      "verify" => %w[gem-specs services host-bundle host-install host-diff host-db host-boot host-specs]
+      "verify" => %w[gem-specs services search host-bundle host-install host-diff host-db host-boot host-specs]
     }.freeze
     STEPS = PHASES.values.flatten.uniq.freeze
 
@@ -40,7 +41,8 @@ module NewsmastUpgrade
       "host-bundle" => %w[fetch services method-drift override-drift],
       "host-install" => %w[host-bundle],
       "host-diff" => %w[host-install],
-      "host-db" => %w[services host-diff],
+      "search" => %w[services],
+      "host-db" => %w[services search host-diff],
       "host-boot" => %w[host-db],
       "host-specs" => %w[host-db]
     }.freeze
@@ -59,6 +61,8 @@ module NewsmastUpgrade
     # Steps that need the run's PostgreSQL and Redis running. verify stops
     # them when it finishes, so a retry of these starts them again.
     SERVICE_STEPS = %w[host-bundle host-db host-boot host-specs].freeze
+    # The same for the run's search node, which verify also stops.
+    SEARCH_STEPS = %w[host-db host-boot host-specs].freeze
 
     # Steps that rewrite a work tree or database that later steps build on:
     # rerunning one invalidates the results of the steps that depend on it.
@@ -331,11 +335,12 @@ module NewsmastUpgrade
           inputs = @inputs.call(gem_root: @gem_root, host_root: state["host_path"])
           started = @clock.call.iso8601
           blocked = unmet_dependency(state, step, Inputs.fingerprint(inputs), not_applicable)
+          begin_rewrite(run, state, step, phase, started, inputs) if blocked.nil? && TREE_WRITERS.include?(step)
           result = blocked ||
                    @runner.call(step, { "run_dir" => run.dir, "target" => state["target"], "from" => state["from"],
                                         "run_id" => run.id })
-          invalidate_dependents(state, step) if blocked.nil? && (TREE_WRITERS.include?(step) || result["status"] != "passed")
-          record = result.slice("status", "command", "exit_code", "counts", "seed", "evidence")
+          invalidate_dependents(state, step) if blocked.nil? && result["status"] != "passed"
+          record = result.slice("status", "command", "exit_code", "counts", "seed", "evidence", "facts")
           record["detail"] = Evidence.redact(result["detail"], @env)
           record["command"] = Evidence.redact(record["command"], @env) if record["command"]
           state["results"][step] = record.merge(
@@ -350,7 +355,7 @@ module NewsmastUpgrade
           run.write_state(state) # persisted after every step, so an interruption keeps what finished
           @out.puts format("%-7s %-15s %s", result["status"].upcase, step, record["detail"])
         end
-        @runner.finish(phase, { "run_dir" => run.dir, "target" => state["target"] }) if @runner.respond_to?(:finish)
+        @runner.finish(phase, { "run_dir" => run.dir, "target" => state["target"], "run_id" => run.id }) if @runner.respond_to?(:finish)
         statuses = (steps - not_applicable.keys).map { |step| state["results"][step]["status"] }
         if statuses.include?("failed") then FAILED
         elsif statuses.include?("blocked") then BLOCKED
@@ -397,6 +402,18 @@ module NewsmastUpgrade
         result = state["results"][dependent]
         result["invalidated_by"] ||= "#{step} reran" if result
       end
+    end
+
+    # A step that rewrites a work tree or the database makes the earlier
+    # results for it untrue as soon as it starts. That is saved first, so an
+    # interrupted rerun leaves no old pass behind.
+    def begin_rewrite(run, state, step, phase, started, inputs)
+      invalidate_dependents(state, step)
+      state["results"][step] = {
+        "status" => "pending", "detail" => "started but did not finish; run it again", "phase" => phase,
+        "started_at" => started, "inputs_fingerprint" => Inputs.fingerprint(inputs)
+      }
+      run.write_state(state)
     end
 
     # Results that depend on a work tree changed outside bin/upgrade since
@@ -475,12 +492,18 @@ module NewsmastUpgrade
 
     def build_report(run, state)
       inputs = @inputs.call(gem_root: @gem_root, host_root: state["host_path"])
-      not_applicable = Evidence.not_applicable(Evidence.load_policy(@gem_root))
+      policy = Evidence.load_policy(@gem_root)
+      not_applicable = Evidence.not_applicable(policy)
       # Planning blockers (a missing tool, an unknown previous release) are
       # checked again: one fixed since `plan` no longer vetoes the verdict.
       plan = plan_findings({ to: state["target"], from: state["from"], host: state["host_path"] })
-      report = Evidence.build(run_id: run.id, state: state, inputs: inputs, not_applicable: not_applicable, plan: plan,
-                              work_trees: @work_trees.call(work_dir(run)))
+      # Planning expects the gemspec to lag behind, but a gem that still
+      # targets another version refuses to boot on this one.
+      unless (target = gemspec_target) == state["target"]
+        plan << { "level" => "blocker", "message" => "The gemspec targets Mastodon #{target || '?'}, not #{state['target']}." }
+      end
+      report = Evidence.build(run_id: run.id, state: state, inputs: inputs, not_applicable: not_applicable, policy: policy,
+                              plan: plan, work_trees: @work_trees.call(work_dir(run)))
       report.merge("next" => next_command(state, report["checks"], run, not_applicable))
     end
 
@@ -490,10 +513,12 @@ module NewsmastUpgrade
         todo = phase_steps.reject { |step| %w[passed not_applicable].include?(by_id[step]["status"]) }
         next if todo.empty?
 
-        # verify stops the services when it ends, so a retry that needs them
-        # starts them again.
-        if phase_steps.include?("services") && !not_applicable.key?("services") && todo.intersect?(SERVICE_STEPS)
-          todo = phase_steps & (todo + [ "services" ])
+        # verify stops the services and the search node when it ends, so a
+        # retry that needs them starts them again.
+        { "services" => SERVICE_STEPS, "search" => SEARCH_STEPS }.each do |service, needing|
+          next unless phase_steps.include?(service) && !not_applicable.key?(service) && todo.intersect?(needing)
+
+          todo = phase_steps & (todo + [ service ])
         end
         only = todo.size == phase_steps.size ? "" : " --only #{todo.join(',')}"
         return "bin/upgrade #{phase} --to #{state['target']} --run #{run.id}#{only}"
@@ -503,7 +528,8 @@ module NewsmastUpgrade
   end
 
   # Variables a step must not inherit: the script starts its own services.
-  CLEAN_ENV = ([ "DATABASE_URL" ] + CLI::ENDPOINT_VARIABLES).to_h { |k| [ k, nil ] }.freeze
+  # The search port is set only from the run's own recorded node.
+  CLEAN_ENV = ([ "DATABASE_URL", SearchService::PORT_VARIABLE ] + CLI::ENDPOINT_VARIABLES).to_h { |k| [ k, nil ] }.freeze
 
   # Confirms, before a step writes to a database, that the PostgreSQL and
   # Redis on the run's sockets are the ones this run started: PostgreSQL's
@@ -692,7 +718,10 @@ module NewsmastUpgrade
 
         WorkGuard.claim(work, context["run_id"], context["target"])
       end
-      if ServiceIdentity::MUTATING_STEPS.include?(step) && (problem = ServiceIdentity.new(work).problem)
+      search = SearchService.new(work, context["run_id"])
+      return search.start if step == "search"
+
+      if ServiceIdentity::MUTATING_STEPS.include?(step) && (problem = ServiceIdentity.new(work).problem || search.problem)
         return { "status" => "blocked", "detail" => "#{problem}; nothing was written" }
       end
 
@@ -701,7 +730,7 @@ module NewsmastUpgrade
       started = Time.now.utc.iso8601
       # A summary left by an earlier invocation must not stand in for this one.
       FileUtils.rm_f(File.join(work, "summary.json"))
-      _out, status = Open3.capture2e(CLEAN_ENV, *args)
+      _out, status = Open3.capture2e(CLEAN_ENV.merge(search.host_env), *args)
       base = { "command" => "#{SCRIPT} #{args.drop(1).join(' ')}", "exit_code" => status.exitstatus,
                "started_at" => started, "finished_at" => Time.now.utc.iso8601, "evidence" => "work/logs/#{step}.log" }
       WorkGuard.record(work, context["run_id"], context["target"]) if step == "fetch" && status.success?
@@ -715,9 +744,40 @@ module NewsmastUpgrade
         status_name = "failed"
         detail = "#{row['detail']}; not valid evidence: #{problem}"
       end
-      base.merge("status" => status_name, "detail" => detail).merge(rspec_facts(work, step, row["detail"]))
+      result = base.merge("status" => status_name, "detail" => detail).merge(rspec_facts(work, step, row["detail"]))
+      facts = step_facts(work, step, context)
+      facts ? result.merge("facts" => facts) : result
     rescue Errno::ENOENT, JSON::ParserError => e
       { "status" => "failed", "detail" => "no summary from #{SCRIPT}: #{e.message}" }
+    end
+
+    # What the report lists from a step: the migrations upstream added
+    # (intake), and how the policy's required regressions ran (host-specs).
+    def step_facts(work, step, context)
+      case step
+      when "intake"
+        return nil unless context["from"]
+
+        out, status = Open3.capture2e("git", "-C", File.join(work, "pristine"), "diff", "--name-only", "--diff-filter=A",
+                                      "v#{context['from']}", "v#{context['target']}", "--", "db/migrate", "db/post_migrate")
+        status.success? ? { "migrations" => out.split("\n").sort } : nil
+      when "host-specs"
+        json = File.join(work, "logs", "host-specs.json")
+        File.file?(json) ? { "examples" => required_examples(JSON.parse(File.read(json))) } : nil
+      end
+    rescue JSON::ParserError
+      nil
+    end
+
+    # Per spec file the policy requires in the host suite: how many of its
+    # examples ran, failed and were pending.
+    def required_examples(report)
+      policy = Evidence.load_policy(@gem_root)
+      Array(policy.dig("suites", "host", "required")).to_h do |entry|
+        file = entry["file"]
+        examples = Array(report["examples"]).select { |e| e["file_path"].to_s.delete_prefix("./") == file }
+        [ file, %w[passed failed pending].to_h { |st| [ st, examples.count { |e| e["status"] == st } ] } ]
+      end
     end
 
     # Counts from the step's detail ("N examples, F failures, P pending, L
@@ -756,6 +816,7 @@ module NewsmastUpgrade
     def finish(phase, context)
       return unless phase == "verify"
 
+      SearchService.new(File.join(context["run_dir"], "work"), context["run_id"]).stop
       Open3.capture2e(File.join(@gem_root, SCRIPT), "--to", context["target"], "--workdir",
                       File.join(context["run_dir"], "work"), "--stop-services")
     end

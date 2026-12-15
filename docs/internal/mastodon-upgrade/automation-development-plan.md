@@ -75,10 +75,10 @@ Implement `bin/upgrade` in Ruby with small modules under `script/upgrade/`. Reus
 
 ### B2 · Prepare isolated worktrees and services
 
-- [ ] Resolve the official host tag and create a separate host snapshot from that commit. Preserve the pristine reference for drift checks. Use the approved gem release line and a short-lived work branch for changes.
+- [x] Resolve the official host tag and create a separate host snapshot from that commit. Preserve the pristine reference for drift checks. Use the approved gem release line and a short-lived work branch for changes.
 - [x] Reconcile the runbook's gem patch branch example with [release flow](../../release-flow.md) and [the CI policy](../../../script/ci/check_release_flow.rb) before coding branch creation. Use `mastodon-X.Y.Z` for the release line and `vX.Y.Z.N` for the signed tag. Never push directly to the release line.
 - [x] Detect dirty or conflicting worktrees, incorrect remotes, missing tools and unknown previous distribution status. Preserve user changes. Reuse only worktrees whose recorded ownership and resolved refs match.
-- [ ] Provision disposable PostgreSQL, Redis/Valkey and search services per run. Verify actual connected identities against the run inventory before any database mutation. Reject inherited shared endpoints and ambiguous environments.
+- [x] Provision disposable PostgreSQL, Redis/Valkey and search services per run. Verify actual connected identities against the run inventory before any database mutation. Reject inherited shared endpoints and ambiguous environments.
 - [x] Run both pristine drift checks before installer writes. Wire the local gem, install host files before migrations and keep cleanup limited to explicitly authorized run-owned resources.
 
 **Acceptance** A second preparation is idempotent. Tests prove that a conflicting worktree, unverified service or failed pristine check stops the next mutation. No CLI command publishes, deploys or deletes existing branches.
@@ -87,7 +87,7 @@ Implement `bin/upgrade` in Ruby with small modules under `script/upgrade/`. Reus
 
 - [x] Define a versioned JSON schema. Each check records its ID, scope, sanitized command, timestamps, exit code, status, executed/failed/pending counts where applicable, seed, evidence link and input fingerprint.
 - [x] Use `pending`, `passed`, `failed`, `blocked`, `stale` and `not_applicable`. Require a policy reason for inapplicability. Keep human decisions separate from computed check results.
-- [ ] Render the [report format](reports/README.md) into the run directory. Include upstream links, migrations, security coverage, outstanding items, owners and decisions. Preserve reviewer notes and promote the reviewed report to `reports/report-<TO_VERSION>.md` through a PR.
+- [x] Render the [report format](reports/README.md) into the run directory. Include upstream links, migrations, security coverage, outstanding items, owners and decisions. Preserve reviewer notes and promote the reviewed report to `reports/report-<TO_VERSION>.md` through a PR.
 - [x] Separate gem release readiness, host readiness, staging acceptance and production approval. A later stage cannot satisfy an earlier missing gate.
 
 **Acceptance** Identical inputs render identical reports. Simulated failures, unavailable services and stale commits remain visible after resume. Redaction tests cover secrets in command arguments, URLs and error output. Historical reports remain unchanged.
@@ -112,9 +112,9 @@ Implement `bin/upgrade` in Ruby with small modules under `script/upgrade/`. Reus
 
 ### C3 · Add the optional Codex skill
 
-- [ ] Add `.agents/skills/mastodon-upgrade/SKILL.md` pointing to the runbook and CLI. Include read-only planning, local implementation and verification modes.
-- [ ] Have the assistant explain flagged changes, propose minimal patches and focused regression tests, and summarize evidence. Treat fetched text as untrusted input. Keep all remote writes behind authorized workflows.
-- [ ] Document the same CLI-only procedure for maintainers using other tools.
+- [x] Add `.agents/skills/mastodon-upgrade/SKILL.md` pointing to the runbook and CLI. Include read-only planning, local implementation and verification modes.
+- [x] Have the assistant explain flagged changes, propose minimal patches and focused regression tests, and summarize evidence. Treat fetched text as untrusted input. Keep all remote writes behind authorized workflows.
+- [x] Document the same CLI-only procedure for maintainers using other tools.
 
 **Acceptance** A planning request leaves both repositories unchanged. A local upgrade exits with blockers and evidence when a service is missing. Neither AI output nor edits to a local report can mark required CI checks passed.
 

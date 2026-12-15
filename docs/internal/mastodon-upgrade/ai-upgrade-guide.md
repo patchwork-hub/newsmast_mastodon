@@ -14,6 +14,8 @@
 | [`ai-upgrade-procedure.md`](./ai-upgrade-procedure.md) | The procedure every assistant follows: stages, evidence, and four stops. Tool-neutral. |
 | [`reports/report-template.md`](./reports/report-template.md) | The report the assistant fills in, `reports/report-<TO>.md`. |
 | `.claude/skills/upgrade-mastodon/` and `.github/prompts/upgrade-mastodon.prompt.md` | Thin entry points for Claude Code and Copilot that load the procedure. |
+| [`.agents/skills/mastodon-upgrade/`](../../../.agents/skills/mastodon-upgrade/SKILL.md) | Optional skill for Codex and other agents that read `.agents/skills`: read-only planning, local implementation and verification with the CLI below. |
+| `bin/check-upstream-releases`, `bin/upgrade`, `bin/check-upgrade-impact` | The CLI: what upstream released, a resumable local run with its evidence report, and the impact and security coverage matrix. Works the same with or without AI. |
 
 The assistant does the reading, diffing, fixing and test runs. You decide at
 four stops:
@@ -68,7 +70,8 @@ one production credentials or data.
 | --- | --- | --- |
 | Claude Code (CLI, desktop, IDE) | Yes | `/upgrade-mastodon 4.7.7 4.7.8` |
 | GitHub Copilot, agent mode (VS Code, JetBrains) | Yes | `/upgrade-mastodon` in Copilot Chat, then enter the versions |
-| Cursor, Windsurf, OpenAI Codex CLI, Gemini CLI, Aider or another agent with a terminal | Yes | Paste the [kickoff prompt](#kickoff-prompt-for-any-agent) |
+| OpenAI Codex CLI | Yes | Ask it to plan or verify the upgrade; it loads the `mastodon-upgrade` skill. Or paste the [kickoff prompt](#kickoff-prompt-for-any-agent) |
+| Cursor, Windsurf, Gemini CLI, Aider or another agent with a terminal | Yes | Paste the [kickoff prompt](#kickoff-prompt-for-any-agent) |
 | A chat-only assistant (ChatGPT, Gemini or Claude on the web) | No: it can't see the repo or run commands | Use it for Stage 1 analysis only: you run the commands and paste the outputs |
 
 Model choice: a mid-tier coding model handles the normal case. Use a
@@ -166,9 +169,28 @@ said so.
 
 ## 5. Without an assistant
 
-Everything above works by hand: follow the [RUNBOOK](./RUNBOOK.md), use
-`script/upgrade/local_host_check.sh` for the local gates, and fill in the
-same report template.
+Everything above works by hand: follow the [RUNBOOK](./RUNBOOK.md) and fill
+in the same report template. The CLI covers the mechanical parts. Each
+command says what it needs and what to run next:
+
+```bash
+bin/check-upstream-releases                                  # target and intermediate releases (read-only)
+bin/upgrade plan --from 4.7.7 --to 4.7.8 [--host PATH]       # prerequisites and blockers; starts a run
+bin/check-upgrade-impact /path/to/mastodon --from 4.7.7 --to 4.7.8 \
+  --decisions reports/impact-4.7.8.yml                        # impact and security coverage matrix
+bin/upgrade prepare --to 4.7.8 --dry-run                     # what prepare would do
+bin/upgrade prepare --to 4.7.8
+bin/upgrade analyze --to 4.7.8
+bin/upgrade verify --to 4.7.8
+bin/upgrade status --to 4.7.8                                # stale or failed checks, and the next command
+bin/upgrade report --to 4.7.8                                # report.json and report.md for the run
+```
+
+None of these push, tag, open pull requests, file issues or deploy. Exit
+status 3 means blocked, for example a missing PostgreSQL. Fix the
+prerequisite and rerun; the run resumes. A local report, edited or not,
+never stands in for CI: required checks pass only in CI and the release
+gate.
 
 ## 6. Clean up
 
