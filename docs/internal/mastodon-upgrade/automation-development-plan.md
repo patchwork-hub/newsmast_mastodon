@@ -46,9 +46,9 @@ Phase 4 can start alongside phase 3. Re-estimate after the first migration rehea
 
 ### A3 · Verify the generated host tree
 
-- [ ] Add `bin/check-host-diff` in the gem repository. Compare a candidate host against the resolved official target commit. Include staged, unstaged, committed and untracked changes, deletions, mode changes and symlinks.
-- [ ] Derive copied files from the installer and override manifest. Follow the runbook's generated-file policy for schema, annotations, translations, install marker and dependency files. Compare against a second clean generation in a pinned environment. Document any deterministic normalization.
-- [ ] Separate development and release modes. In release mode require the approved Git source, exact gem tag and matching resolved lockfile SHA. Reject path and branch dependencies for the engine.
+- [x] Add `bin/check-host-diff` in the gem repository. Compare a candidate host against the resolved official target commit. Include staged, unstaged, committed and untracked changes, deletions, mode changes and symlinks.
+- [x] Derive copied files from the installer and override manifest. Follow the runbook's generated-file policy for schema, annotations, translations, install marker and dependency files. Compare against a second clean generation in a pinned environment. Document any deterministic normalization.
+- [x] Separate development and release modes. In release mode require the approved Git source, exact gem tag and matching resolved lockfile SHA. Reject path and branch dependencies for the engine.
 
 **Acceptance** A pristine generated tree passes. An extra file, handwritten edit in an allowed file, stale override, altered model code or wrong lockfile revision fails with a path and reason. The checker leaves the candidate unchanged.
 
@@ -67,28 +67,28 @@ Implement `bin/upgrade` in Ruby with small modules under `script/upgrade/`. Reus
 | `bin/upgrade status --to 4.7.7` | Show blockers, stale evidence, outstanding approvals and the next safe command. |
 | `bin/upgrade report --to 4.7.7` | Render JSON and Markdown from recorded results without rerunning checks. |
 
-- [ ] Store local state under an ignored `tmp/upgrade/<target>/<run-id>/`. Support explicit run selection and refuse ambiguous resume requests. Use atomic writes and a per-run lock.
-- [ ] Record schema version, source and target commits, gem and host revisions, working-tree digest, dependency lock hashes, policy hash, runtime versions and service identities. Never persist credentials or connection strings.
-- [ ] Define exit codes for success, failed checks, blocked prerequisites and invalid invocation. Document which commands write files and which require network access.
+- [x] Store local state under an ignored `tmp/upgrade/<target>/<run-id>/`. Support explicit run selection and refuse ambiguous resume requests. Use atomic writes and a per-run lock.
+- [x] Record schema version, source and target commits, gem and host revisions, working-tree digest, dependency lock hashes, policy hash, runtime versions and service identities. Never persist credentials or connection strings.
+- [x] Define exit codes for success, failed checks, blocked prerequisites and invalid invocation. Document which commands write files and which require network access.
 
 **Acceptance** Test parsing, invalid versions, interrupted writes, concurrent invocations and resume in temporary Git repositories. A changed input invalidates dependent results. A local dirty-tree result cannot authorize publication.
 
 ### B2 · Prepare isolated worktrees and services
 
-- [ ] Resolve the official host tag and create a separate host snapshot from that commit. Preserve the pristine reference for drift checks. Use the approved gem release line and a short-lived work branch for changes.
-- [ ] Reconcile the runbook's gem patch branch example with [release flow](../../release-flow.md) and [the CI policy](../../../script/ci/check_release_flow.rb) before coding branch creation. Use `mastodon-X.Y.Z` for the release line and `vX.Y.Z.N` for the signed tag. Never push directly to the release line.
-- [ ] Detect dirty or conflicting worktrees, incorrect remotes, missing tools and unknown previous distribution status. Preserve user changes. Reuse only worktrees whose recorded ownership and resolved refs match.
-- [ ] Provision disposable PostgreSQL, Redis/Valkey and search services per run. Verify actual connected identities against the run inventory before any database mutation. Reject inherited shared endpoints and ambiguous environments.
-- [ ] Run both pristine drift checks before installer writes. Wire the local gem, install host files before migrations and keep cleanup limited to explicitly authorized run-owned resources.
+- [x] Resolve the official host tag and create a separate host snapshot from that commit. Preserve the pristine reference for drift checks. Use the approved gem release line and a short-lived work branch for changes.
+- [x] Reconcile the runbook's gem patch branch example with [release flow](../../release-flow.md) and [the CI policy](../../../script/ci/check_release_flow.rb) before coding branch creation. Use `mastodon-X.Y.Z` for the release line and `vX.Y.Z.N` for the signed tag. Never push directly to the release line.
+- [x] Detect dirty or conflicting worktrees, incorrect remotes, missing tools and unknown previous distribution status. Preserve user changes. Reuse only worktrees whose recorded ownership and resolved refs match.
+- [x] Provision disposable PostgreSQL, Redis/Valkey and search services per run. Verify actual connected identities against the run inventory before any database mutation. Reject inherited shared endpoints and ambiguous environments.
+- [x] Run both pristine drift checks before installer writes. Wire the local gem, install host files before migrations and keep cleanup limited to explicitly authorized run-owned resources.
 
 **Acceptance** A second preparation is idempotent. Tests prove that a conflicting worktree, unverified service or failed pristine check stops the next mutation. No CLI command publishes, deploys or deletes existing branches.
 
 ### B3 · Generate reviewable evidence
 
-- [ ] Define a versioned JSON schema. Each check records its ID, scope, sanitized command, timestamps, exit code, status, executed/failed/pending counts where applicable, seed, evidence link and input fingerprint.
-- [ ] Use `pending`, `passed`, `failed`, `blocked`, `stale` and `not_applicable`. Require a policy reason for inapplicability. Keep human decisions separate from computed check results.
-- [ ] Render the [report format](reports/README.md) into the run directory. Include upstream links, migrations, security coverage, outstanding items, owners and decisions. Preserve reviewer notes and promote the reviewed report to `reports/report-<TO_VERSION>.md` through a PR.
-- [ ] Separate gem release readiness, host readiness, staging acceptance and production approval. A later stage cannot satisfy an earlier missing gate.
+- [x] Define a versioned JSON schema. Each check records its ID, scope, sanitized command, timestamps, exit code, status, executed/failed/pending counts where applicable, seed, evidence link and input fingerprint.
+- [x] Use `pending`, `passed`, `failed`, `blocked`, `stale` and `not_applicable`. Require a policy reason for inapplicability. Keep human decisions separate from computed check results.
+- [x] Render the [report format](reports/README.md) into the run directory. Include upstream links, migrations, security coverage, outstanding items, owners and decisions. Preserve reviewer notes and promote the reviewed report to `reports/report-<TO_VERSION>.md` through a PR.
+- [x] Separate gem release readiness, host readiness, staging acceptance and production approval. A later stage cannot satisfy an earlier missing gate.
 
 **Acceptance** Identical inputs render identical reports. Simulated failures, unavailable services and stale commits remain visible after resume. Redaction tests cover secrets in command arguments, URLs and error output. Historical reports remain unchanged.
 
@@ -96,25 +96,25 @@ Implement `bin/upgrade` in Ruby with small modules under `script/upgrade/`. Reus
 
 ### C1 · Monitor upstream releases
 
-- [ ] Add `.github/workflows/mastodon-release-monitor.yml` with manual dispatch and a proposed six-hour schedule. Start in report-only mode. Read supported release lines from reviewed configuration.
-- [ ] Resolve official stable releases, intermediate tags and release notes. Handle maintenance lines separately. Flag missing notes, changed tag targets and unavailable data for human review.
-- [ ] After approval, enable a separate issue-writing job with minimal permissions. Use one stable issue key per target, update only the generated section and preserve human notes. Route notifications through an approved channel.
+- [x] Add `.github/workflows/mastodon-release-monitor.yml` with manual dispatch and a proposed six-hour schedule. Start in report-only mode. Read supported release lines from reviewed configuration.
+- [x] Resolve official stable releases, intermediate tags and release notes. Handle maintenance lines separately. Flag missing notes, changed tag targets and unavailable data for human review.
+- [ ] After approval, enable a separate issue-writing job with minimal permissions. Use one stable issue key per target, update only the generated section and preserve human notes. Route notifications through an approved channel. _The issue key and body merge are built and previewed (`--issue-preview`); the writing job awaits approval._
 
 **Acceptance** Replaying the same feed creates no duplicates. Fixtures cover prereleases, backports, pagination, transient API failure and several intermediate releases. An incomplete feed never produces an all-clear result.
 
 ### C2 · Produce an impact and security coverage matrix
 
-- [ ] Compare changed files and methods with override baselines, prepends including those calling `super`, method signatures, callbacks, initializer order, auth policies, frontend imports, Chewy definitions and migration paths.
-- [ ] Generate one row per relevant upstream change with source link, affected gem file or hook, evidence, verdict, required test and owner. Use the runbook verdicts `compatible`, `needs-fix` and `unknown`.
-- [ ] Give every upstream security entry a verification row, including changes with no direct override match. Require linked passing evidence or a reviewed applicability decision. Block unresolved entries. Never refresh drift baselines automatically.
+- [x] Compare changed files and methods with override baselines, prepends including those calling `super`, method signatures, callbacks, initializer order, auth policies, frontend imports, Chewy definitions and migration paths.
+- [x] Generate one row per relevant upstream change with source link, affected gem file or hook, evidence, verdict, required test and owner. Use the runbook verdicts `compatible`, `needs-fix` and `unknown`.
+- [x] Give every upstream security entry a verification row, including changes with no direct override match. Require linked passing evidence or a reviewed applicability decision. Block unresolved entries. Never refresh drift baselines automatically.
 
 **Acceptance** Fixtures detect a renamed method, a changed argument on a method calling `super`, an indirect dependency change and an unmapped advisory. A reviewer can trace each conclusion to a source and a check.
 
 ### C3 · Add the optional Codex skill
 
-- [ ] Add `.agents/skills/mastodon-upgrade/SKILL.md` pointing to the runbook and CLI. Include read-only planning, local implementation and verification modes.
-- [ ] Have the assistant explain flagged changes, propose minimal patches and focused regression tests, and summarize evidence. Treat fetched text as untrusted input. Keep all remote writes behind authorized workflows.
-- [ ] Document the same CLI-only procedure for maintainers using other tools.
+- [x] Add `.agents/skills/mastodon-upgrade/SKILL.md` pointing to the runbook and CLI. Include read-only planning, local implementation and verification modes.
+- [x] Have the assistant explain flagged changes, propose minimal patches and focused regression tests, and summarize evidence. Treat fetched text as untrusted input. Keep all remote writes behind authorized workflows.
+- [x] Document the same CLI-only procedure for maintainers using other tools.
 
 **Acceptance** A planning request leaves both repositories unchanged. A local upgrade exits with blockers and evidence when a service is missing. Neither AI output nor edits to a local report can mark required CI checks passed.
 

@@ -1,0 +1,58 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Builds the impact and security coverage matrix for an upstream Mastodon
+# range (RUNBOOK Phase B.5) from a Mastodon Git checkout that has both tags.
+#
+#   bin/check-upgrade-impact MASTODON_CHECKOUT --from 4.7.6 --to 4.7.7 \
+#     [--decisions FILE] [--evidence RSPEC_JSON] [--json PATH]
+#
+# --decisions is the reviewed YAML of advisories in the range and verdicts
+# decided by hand (docs/internal/mastodon-upgrade/impact-decisions.example.yml).
+# --evidence is an RSpec JSON report of the host suite, for advisories mapped
+# to tests. Prints the matrix as Markdown.
+#
+# Read-only: never refreshes drift baselines.
+# Exit status: 0 every row compatible, 1 a row needs a fix or a decision (or
+# a security row is unresolved), 2 invalid invocation.
+
+require "json"
+require "optparse"
+require "yaml"
+require_relative "../script/upgrade/impact_matrix"
+
+options = {}
+parser = OptionParser.new do |o|
+  o.banner = "Usage: bin/check-upgrade-impact MASTODON_CHECKOUT --from X.Y.Z --to X.Y.Z [options]"
+  o.on("--from VERSION", "Mastodon version the host runs now") { |v| options[:from] = v }
+  o.on("--to VERSION", "Target Mastodon version") { |v| options[:to] = v }
+  o.on("--decisions PATH", "Reviewed advisories and verdicts (YAML)") { |v| options[:decisions] = v }
+  o.on("--evidence PATH", "RSpec JSON report of the host suite") { |v| options[:evidence] = v }
+  o.on("--json PATH", "Also write the matrix as JSON") { |v| options[:json] = v }
+  o.on("--owner NAME", "Owner for unclaimed rows (default: the CODEOWNERS default)") { |v| options[:owner] = v }
+end
+
+begin
+  parser.parse!(ARGV)
+  root = ARGV.shift or raise OptionParser::MissingArgument, "MASTODON_CHECKOUT"
+  raise OptionParser::NeedlessArgument, ARGV.join(" ") unless ARGV.empty?
+  %i[from to].each { |key| raise OptionParser::MissingArgument, "--#{key}" unless options[key] }
+  %i[from to].each do |key|
+    raise OptionParser::InvalidArgument, "--#{key} #{options[key]}" unless options[key].delete_prefix("v").match?(/\A\d+\.\d+\.\d+\z/)
+  end
+
+  gem_root = File.expand_path("..", __dir__)
+  owner = options[:owner] || File.read(File.join(gem_root, ".github/CODEOWNERS"))[/^\*\s+(\S+)/, 1] || "unassigned"
+  decisions = options[:decisions] ? YAML.safe_load_file(options[:decisions], permitted_classes: [ Date ]) || {} : {}
+  evidence = options[:evidence] ? JSON.parse(File.read(options[:evidence])) : nil
+  matrix = ImpactMatrix.build(upstream: ImpactMatrix::Upstream.new(root), from: options[:from], to: options[:to],
+                              gem_root: gem_root, decisions: decisions, evidence: evidence, owner: owner)
+rescue OptionParser::ParseError, ImpactMatrix::Error, Psych::Exception, JSON::ParserError, Errno::ENOENT => e
+  warn "check-upgrade-impact: #{e.message}"
+  warn parser.banner
+  exit 2
+end
+
+File.write(options[:json], "#{JSON.pretty_generate(matrix)}\n") if options[:json]
+puts ImpactMatrix.markdown(matrix)
+exit(matrix["status"] == "resolved" ? 0 : 1)

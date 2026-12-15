@@ -68,7 +68,146 @@ version** (`X.Y.Z.N` for Mastodon `X.Y.Z`), so any developer running Mastodon
 
 ### Automation
 
-Two tools do most of the local work. Neither pushes, tags or deploys.
+Three tools do most of the local work. None of them pushes, tags or deploys.
+
+- **`bin/upgrade`** runs a cycle as a resumable run, with recorded state.
+  `plan` checks the gem, an optional host checkout and the prerequisites,
+  then starts a run. `prepare`, `analyze` and `verify` run the steps of the
+  script below in the run's own work directory. `verify` also runs
+  `bin/check-host-diff` against the installed host. `status` shows what
+  passed, failed or went stale, and the next command. `report` writes
+  `report.json` and `report.md` from the recorded results, without rerunning
+  anything:
+
+  ```bash
+  bin/upgrade plan --from <FROM_VERSION> --to <TO_VERSION> [--host PATH]
+  bin/upgrade prepare --to <TO_VERSION> --dry-run
+  bin/upgrade prepare --to <TO_VERSION>
+  bin/upgrade analyze --to <TO_VERSION>
+  bin/upgrade verify --to <TO_VERSION>
+  bin/upgrade status --to <TO_VERSION>
+  bin/upgrade report --to <TO_VERSION>
+  ```
+
+  Each run lives in `tmp/upgrade/<TO_VERSION>/<run-id>/`, which Git ignores.
+  `state.json` is written atomically after every step, so an interrupted
+  phase keeps the steps that finished. A lock stops two commands from using
+  one run at once. When more than one run exists, pass `--run <run-id>`; the
+  command refuses to guess. Each result records what it depended on:
+  - gem and host commits, and a digest of uncommitted changes;
+  - lockfile and policy hashes;
+  - the Ruby, Bundler and Node versions;
+  - the host and port of the services. Never credentials or connection
+    strings.
+
+  A result whose inputs have changed since is stale and has to be run again.
+  So is one whose run-owned tree (`work/pristine` or `work/host`) changed
+  outside `bin/upgrade` after its last step: the run records each tree's
+  commit, uncommitted changes and lockfiles after every step, so the files
+  its own steps generate don't count as a change. Rerunning a step that
+  rewrites a tree or the database (`fetch`, `host-bundle`, `host-install`,
+  `host-db`), or one that no longer passes, makes the results of the steps
+  that depend on it stale. A step runs only after every step it needs,
+  directly or through another, has passed on the current inputs; otherwise
+  it is recorded as blocked. Both pristine drift checks
+  (`method-drift`, `override-drift`) must pass before anything is installed
+  into the host, and `host-diff` must pass before migrations run.
+
+  A run uses only the PostgreSQL and Redis it starts itself. `prepare`,
+  `analyze` and `verify` refuse to start while `DATABASE_URL`, `DB_HOST`,
+  `REDIS_URL`, `CACHE_REDIS_URL`, `SIDEKIQ_REDIS_URL` or similar variables
+  are set, and steps run without them. `verify` stops the services and the
+  search node when it ends, so the next command it suggests for a retry
+  includes `services` (and `search` where the retried steps need it).
+
+  `plan` blocks on missing tools: `git`, `ruby`, `bundle`, and the
+  PostgreSQL and Redis binaries. It also blocks when this checkout has no
+  `v<FROM_VERSION>.N` tag, since then what the host runs now is unknown. It
+  flags a gem checkout that is on a release line itself. Its findings are
+  redacted, since a host pin can hold an authenticated Git URL. `status` and
+  `report` check its blockers again, so one fixed since no longer fails the
+  run; the report keeps the original findings under `plan_history`.
+
+  Before `host-db` and `host-specs` write anything, the run checks that the
+  PostgreSQL and Redis on its sockets keep their data in its own
+  `work/services`. If they don't, the step is blocked.
+
+  `verify` also starts a search node for the run (`search` step), using
+  OpenSearch or Elasticsearch, whichever is on `PATH`. The node listens on
+  127.0.0.1 only, keeps its data in `work/services/search`, and its cluster
+  name is derived from the run id. Before the host steps write anything,
+  the run checks that the node on the recorded port answers with that name.
+  Host steps then run with `ES_ENABLED=true` against it. Without either
+  engine the step is blocked; to accept that, list `search` under
+  `upgrade_steps.not_applicable` in `config/upgrade_policy.yml` with a
+  reason.
+
+  `prepare` reuses the run's `work/` trees only when this run created them
+  and they are still at the commits recorded when they were made. That is
+  the upstream tag's commit for `pristine`, which must also still fetch from
+  upstream Mastodon unchanged, and the snapshot's commit for `host`.
+  It resets the host only when `bin/check-host-diff` says no more than that
+  the install is missing or incomplete. Edited copies, Gemfile edits, any
+  other violation or a checker error stop it, so hand edits are never
+  discarded. The run claims `work/` before `fetch` creates anything, so an
+  interrupted fetch resumes; trees nobody claimed are still refused. No
+  command deletes branches, pushes, publishes or deploys.
+  `host-specs` passes only when `script/ci/check_spec_results.rb` accepts its
+  RSpec report and boot identity under `config/upgrade_policy.yml`: a pending
+  example the policy doesn't list, or a required regression that didn't
+  pass, fails it.
+  `publishable` is true only when every step passed on current inputs from
+  clean trees. A result from a dirty tree never counts as evidence for a
+  release.
+
+  `report` writes evidence with a versioned schema (`schema_version` 1).
+  - Each check records:
+    - its ID and scope;
+    - the command, with secrets redacted;
+    - start and finish times and the exit code;
+    - example, failure and pending counts, and the seed, where it ran RSpec;
+    - the log it wrote;
+    - its input fingerprint.
+  - A check is `pending`, `passed`, `failed`, `blocked`, `stale` or
+    `not_applicable`. A check is not applicable only when
+    `config/upgrade_policy.yml` lists it under
+    `upgrade_steps.not_applicable` with a reason.
+  - The report has four gates, in order: gem release readiness, host
+    readiness, staging acceptance and production approval. The first two
+    are computed from checks. The last two need a human decision, recorded
+    apart from the checks:
+
+    ```bash
+    bin/upgrade decide --to <TO_VERSION> --gate staging_acceptance \
+      --decision approved --by @name --note "<what was checked, with links>"
+    ```
+
+    A gate is never ready while an earlier one isn't. A decision counts only
+    for the inputs and work trees it was recorded on: after the code
+    changes, the gate is pending again until someone decides anew.
+  - The report lists three more things:
+    - the migrations upstream added between the two tags (recorded by
+      `intake`);
+    - how each required regression in the host suite ran (recorded by
+      `host-specs`). A required regression that failed or never passed
+      blocks the report;
+    - the allowed pending exceptions, with their owners and review dates.
+  - The same results and inputs always render the same report.
+  - Re-rendering keeps the `## Reviewer notes` section of `report.md`. To
+    keep a reviewed report, copy it to `reports/report-<TO_VERSION>.md` in
+    a pull request. `bin/upgrade` never writes to `reports/`.
+
+  | Command | Writes | Network |
+  | --- | --- | --- |
+  | `plan` | the new run's `state.json` | no |
+  | `prepare --dry-run`, `status` | nothing | no |
+  | `prepare`, `analyze`, `verify` | the run's `state.json` and `work/` | `prepare` and `analyze` fetch upstream; `verify` runs `bundle install` |
+  | `report` | the run's `report.json` and `report.md` | no |
+  | `decide` | the run's `state.json` | no |
+
+  Exit status: 0 success, 1 a check failed, 2 invalid invocation, 3 blocked.
+  Blocked covers a prerequisite missing, a step skipped because one it needs
+  didn't pass, no run to resume, or the run in use.
 
 - **`script/upgrade/local_host_check.sh`** runs the local gates of Phases
   B.5, C (version sync, migration guard), D and E.1 to E.4 against a fresh
@@ -129,9 +268,9 @@ Mastodon target always resets to `.0`.
 
 | Repo                 | Purpose            | Pattern                       | Example                          |
 | -------------------- | ------------------ | ----------------------------- | -------------------------------- |
-| `newsmast_mastodon`  | upgrade dev branch | `mastodon-X.Y.Z`              | `mastodon-4.6.10`                |
-| `newsmast_mastodon`  | gem patch branch   | `mastodon-X.Y.Z.N`            | `mastodon-4.6.5.3`               |
-| `newsmast_mastodon`  | release tag        | `vX.Y.Z.N`                    | `v4.6.10.0`                      |
+| `newsmast_mastodon`  | release line       | `mastodon-X.Y.Z`              | `mastodon-4.6.10`                |
+| `newsmast_mastodon`  | work branch        | short-lived, merged by PR     | `akp/upgrade-host-diff-check`    |
+| `newsmast_mastodon`  | release tag        | `vX.Y.Z.N` (signed, annotated)| `v4.6.10.0`, patch `v4.6.10.1`   |
 | `patchwork-mastodon` | upgrade branch     | `patchwork-mastodon-X.Y.Z`    | `patchwork-mastodon-4.6.10`      |
 | `patchwork-mastodon` | deploy branch      | `csidnet-X.Y.Z-<stage>`       | `csidnet-4.6.10-production`      |
 
@@ -139,8 +278,12 @@ The `patchwork-mastodon` upgrade branch is a **clean upstream snapshot**
 created from `v<TO_VERSION>` plus only the generated artifacts listed in the
 host modification policy.
 
-Do not introduce ad-hoc suffixes (e.g. `mastodon-4512-signup`); feature work
-belongs on short-lived branches that merge into `mastodon-X.Y.Z` before release.
+Do not introduce ad-hoc suffixes (e.g. `mastodon-4512-signup`). Upgrade work,
+features and patch fixes are made on short-lived branches and merge into
+`mastodon-X.Y.Z` through pull requests, and nothing is pushed directly to a
+release line. A gem patch is another tag on the same line (`vX.Y.Z.N`); there
+are no `mastodon-X.Y.Z.N` branches. See
+[`docs/release-flow.md`](../../release-flow.md).
 
 ---
 
@@ -160,6 +303,29 @@ GEM_VERSION:     4.7.7.0           # released gem version pinned by the host
 HOST_MODIFICATION_POLICY: upstream snapshot + generated gem artifacts only;
                           all customization ships via newsmast_mastodon
 ```
+
+### Finding the next release
+
+The `Mastodon release monitor` workflow
+(`.github/workflows/mastodon-release-monitor.yml`) runs every six hours and on
+demand. It reports which upstream releases are newer than the gemspec's
+`mastodon_version_requirement` on the lines in `config/upstream_releases.yml`.
+Run the same check locally with `bin/check-upstream-releases`, which needs
+`gh` and only reads. The report lists:
+
+- the upgrade target and every intermediate release, each with its tag
+  commit and whether its release notes exist or mention security fixes;
+- maintenance-line releases (backports), which are never targets;
+- prereleases, which are ignored;
+- what needs a human: missing notes or releases, a newer line that isn't
+  tracked, and a tag that moved since the last complete run.
+
+A failed or truncated read makes the report `incomplete` and fails the job.
+An incomplete report is never an all-clear. The monitor opens no issues and
+notifies nobody yet. `--issue-preview PATH` writes the issue it would open:
+one per target under a stable key, rewriting only its generated section and
+keeping notes. Turning that on is a separate change that needs maintainer
+approval.
 
 ## What to collect for each release
 
@@ -233,6 +399,39 @@ Then:
 
 This phase answers: **did upstream change code that the gem customizes?** Do
 it before touching the gem, and record the result in the report.
+
+`bin/check-upgrade-impact` drafts the table for you from a Mastodon checkout
+that has both tags. It reads them with `git show` and changes nothing,
+baselines included:
+
+```bash
+bin/check-upgrade-impact /path/to/mastodon --from <FROM_VERSION> --to <TO_VERSION> \
+  --decisions reports/impact-<TO_VERSION>.yml [--evidence host-specs.json] [--json impact.json]
+```
+
+It writes one row per relevant upstream change. Each row has its source
+link, the gem file or hook it affects, the evidence, a verdict
+(`compatible`, `needs-fix` or `unknown`), the test that must cover it and an
+owner. Rows cover:
+
+- every prepended gem method whose upstream method changed. A replaced body
+  is `needs-fix`, and so is a method renamed or removed, or a changed
+  signature on a method the gem calls `super` on;
+- callbacks and validations of hooked classes;
+- installed overrides that changed;
+- upstream modules an override imports that changed (indirect
+  dependencies);
+- boot configuration, auth policies, Chewy indexes and migrations;
+- every advisory in the range.
+
+The decisions file
+([example](./impact-decisions.example.yml)) lists the range's advisories
+and verdicts decided by hand, each with who decided and why. A security row
+is resolved only by passing evidence for its mapped tests or a reviewed
+not-applicable decision. Without an advisory list it stays open, because
+upstream fix commits rarely say "security" (4.7.7's JSON-LD fix doesn't).
+The command exits 1 until every row is compatible. Keep the steps below for
+what the table can't decide.
 
 1. List upstream Ruby/config files changed in the range:
 
