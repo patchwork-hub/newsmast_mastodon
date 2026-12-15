@@ -407,8 +407,16 @@ baselines included:
 
 ```bash
 bin/check-upgrade-impact /path/to/mastodon --from <FROM_VERSION> --to <TO_VERSION> \
-  --decisions reports/impact-<TO_VERSION>.yml [--evidence host-specs.json] [--json impact.json]
+  --decisions docs/internal/mastodon-upgrade/reports/impact-<TO_VERSION>.yml \
+  [--evidence engine=gem-specs.json] [--evidence upstream=mastodon-specs.json] [--json impact.json]
 ```
+
+Commit that decisions file with the upgrade: list every advisory and fix of the
+release in it, with the tests that cover them. CI's `regressions` job runs those
+tests and the ones in
+[`config/upgrade_coverage.yml`](../../../config/upgrade_coverage.yml), and
+fails until every row resolves to a test that ran and passed. Where a test can
+run on the previous Mastodon, say how it must fail there (`previous`).
 
 It writes one row per relevant upstream change. Each row has its source
 link, the gem file or hook it affects, the evidence, a verdict
@@ -423,6 +431,8 @@ owner. Rows cover:
 - upstream modules an override imports that changed (indirect
   dependencies);
 - boot configuration, auth policies, Chewy indexes and migrations;
+- each area of behaviour (auth, registration, posting, feeds, federation,
+  moderation) whose files upstream changed;
 - every advisory in the range.
 
 The decisions file
@@ -663,7 +673,7 @@ Every **Needs fix** row becomes a Phase C task.
 > The `Upgrade verification` workflow rehearses step 1 with synthetic data: it
 > upgrades a database from the previous release, and one from the newest
 > maintenance-line release, to the checkout under test. Read its
-> `database-upgrade-*` evidence before migrating the staging clone. When it
+> `verification-database-upgrade-*` evidence before migrating the staging clone. When it
 > reports a change to existing data or to the schema's shape that upstream
 > intended, add the printed key to `database_upgrade.allowed_changes` in
 > [`config/upgrade_policy.yml`](../../../config/upgrade_policy.yml) with a
@@ -763,7 +773,7 @@ example.
    that `bin/tootctl search deploy` succeeds. The `search` jobs of the
    `Upgrade verification` workflow run that command on synthetic records, with
    Elasticsearch and OpenSearch, and check what each index and search returns.
-   Both `search-*` artifacts must say `passed`; `blocked` means the check did
+   Both `verification-search-*` artifacts must say `passed`; `blocked` means the check did
    not run. Account search SQL in `account_search_concern.rb` is a copy the
    drift checks don't cover; `spec/integration/search_spec.rb` compares it with
    upstream's.
@@ -776,6 +786,18 @@ example.
    ```bash
    cd patchwork-mastodon && bundle exec rspec
    ```
+
+   CI's `host-core` job does this for a clean Mastodon with the gem installed.
+   Its `verification-host-core` artifact must say `passed`. When an example
+   fails because the gem changes that behaviour on purpose, list it under
+   `host_core.known_failures` in
+   [`config/upgrade_policy.yml`](../../../config/upgrade_policy.yml) with a
+   reason, owner and expiry date. Anything else is a regression to fix. An
+   example that covers an advisory or a fix by name can't be listed.
+
+   The `regressions` job runs the tests of this release's changes on the
+   previous Mastodon and on the target. Its `verification-regressions`
+   artifact has both results and the resolved impact matrix (`impact.md`).
 
 8. Manual smoke checklist:
    - [ ] Login / session (web)

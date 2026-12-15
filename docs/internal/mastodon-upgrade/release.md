@@ -115,9 +115,11 @@ git commit -S -m "chore(release): vX.Y.Z.N"
 
 5. Before signing, check that CI passed on the exact commit you will tag. The
    merge's push to `mastodon-X.Y.Z` runs CI; this needs its newest run for that
-   commit to have passed every required job with valid spec evidence. A green
+   commit to have passed every required job with valid spec evidence,
+   including each job of the upgrade verification and its `verification-*`
+   evidence. A green
    run on an earlier commit, the pull request run or a manual run doesn't
-   count. Add `--wait 2700` to wait for a run in progress.
+   count. Add `--wait 5400` to wait for a run in progress.
 
 ```bash
 git checkout mastodon-X.Y.Z
@@ -146,7 +148,7 @@ It fails when the tag doesn't match `lib/newsmast_mastodon/version.rb`, the
 tagged commit isn't on `mastodon-X.Y.Z`, `CHANGELOG.md` has no dated
 `## [X.Y.Z.N]` heading, or the specs, RuboCop or the gem build fail. Its
 `ci-evidence` job also runs the check from step 5 on the tag's commit
-(`script/release/check_ci_evidence.rb`). That job waits up to 45 minutes for a
+(`script/release/check_ci_evidence.rb`). That job waits up to 90 minutes for a
 CI run that hasn't finished, then fails with the command to re-run it:
 `gh run rerun <run id> --failed`. No GitHub Release is created for a tag that
 fails.

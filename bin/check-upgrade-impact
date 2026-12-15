@@ -5,29 +5,36 @@
 # range (RUNBOOK Phase B.5) from a Mastodon Git checkout that has both tags.
 #
 #   bin/check-upgrade-impact MASTODON_CHECKOUT --from 4.7.6 --to 4.7.7 \
-#     [--decisions FILE] [--evidence RSPEC_JSON] [--json PATH]
+#     [--decisions FILE] [--evidence [SUITE=]RSPEC_JSON ...] [--json PATH]
 #
-# --decisions is the reviewed YAML of advisories in the range and verdicts
-# decided by hand (docs/internal/mastodon-upgrade/impact-decisions.example.yml).
-# --evidence is an RSpec JSON report of the host suite, for advisories mapped
-# to tests. Prints the matrix as Markdown.
+# --decisions is the reviewed YAML of the range's advisories and fixes, the
+# tests that cover them, and verdicts decided by hand
+# (docs/internal/mastodon-upgrade/impact-decisions.example.yml). --evidence is
+# an RSpec JSON report run inside the upgraded host: of this gem's specs
+# (engine=PATH, or just PATH) or of Mastodon's own (upstream=PATH). Areas of
+# behaviour and their tests come from config/upgrade_coverage.yml. Prints the
+# matrix as Markdown. CI's `regressions` job does the same from its own runs.
 #
 # Read-only: never refreshes drift baselines.
 # Exit status: 0 every row compatible, 1 a row needs a fix or a decision (or
 # a security row is unresolved), 2 invalid invocation.
 
+require "date"
 require "json"
 require "optparse"
 require "yaml"
 require_relative "../script/upgrade/impact_matrix"
 
-options = {}
+options = { evidence: {} }
 parser = OptionParser.new do |o|
   o.banner = "Usage: bin/check-upgrade-impact MASTODON_CHECKOUT --from X.Y.Z --to X.Y.Z [options]"
   o.on("--from VERSION", "Mastodon version the host runs now") { |v| options[:from] = v }
   o.on("--to VERSION", "Target Mastodon version") { |v| options[:to] = v }
   o.on("--decisions PATH", "Reviewed advisories and verdicts (YAML)") { |v| options[:decisions] = v }
-  o.on("--evidence PATH", "RSpec JSON report of the host suite") { |v| options[:evidence] = v }
+  o.on("--evidence [SUITE=]PATH", "RSpec JSON report from the host; SUITE is engine (default) or upstream") do |v|
+    suite, path = v.match(/\A(?:(engine|upstream)=)?(.+)\z/).captures
+    options[:evidence][suite || "engine"] = path
+  end
   o.on("--json PATH", "Also write the matrix as JSON") { |v| options[:json] = v }
   o.on("--owner NAME", "Owner for unclaimed rows (default: the CODEOWNERS default)") { |v| options[:owner] = v }
 end
@@ -44,10 +51,13 @@ begin
   gem_root = File.expand_path("..", __dir__)
   owner = options[:owner] || File.read(File.join(gem_root, ".github/CODEOWNERS"))[/^\*\s+(\S+)/, 1] || "unassigned"
   decisions = options[:decisions] ? YAML.safe_load_file(options[:decisions], permitted_classes: [ Date ]) || {} : {}
-  evidence = options[:evidence] ? JSON.parse(File.read(options[:evidence])) : nil
+  evidence = options[:evidence].transform_values { |path| JSON.parse(File.read(path)) }
+  load = ->(path) { YAML.safe_load_file(File.join(gem_root, path), permitted_classes: [ Date ]) }
   matrix = ImpactMatrix.build(upstream: ImpactMatrix::Upstream.new(root), from: options[:from], to: options[:to],
-                              gem_root: gem_root, decisions: decisions, evidence: evidence, owner: owner)
-rescue OptionParser::ParseError, ImpactMatrix::Error, Psych::Exception, JSON::ParserError, Errno::ENOENT => e
+                              gem_root: gem_root, decisions: decisions, evidence: evidence.empty? ? nil : evidence, owner: owner,
+                              areas: CoverageTests.load_areas(load.call("config/upgrade_coverage.yml")),
+                              excused: load.call("config/upgrade_policy.yml").dig("host_core", "known_failures"))
+rescue OptionParser::ParseError, ImpactMatrix::Error, CoverageTests::Error, Psych::Exception, JSON::ParserError, Errno::ENOENT => e
   warn "check-upgrade-impact: #{e.message}"
   warn parser.banner
   exit 2

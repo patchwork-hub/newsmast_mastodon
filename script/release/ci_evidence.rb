@@ -13,9 +13,14 @@ module CiEvidence
   EVENT = "push"
   HOST_ARTIFACT = "spec-evidence-host"
   STANDALONE_ARTIFACT = /\Aspec-evidence-standalone-ruby-(.+)\z/
+  # Jobs of the upgrade verification, which CI calls as one reusable workflow.
+  # GitHub names them "upgrade-verification / <job>". Each must have run.
+  VERIFICATION = "upgrade-verification"
+  VERIFICATION_JOBS = %w[versions database-upgrade frontend search regressions host-core].map { |job| "#{VERIFICATION} / #{job}" }.freeze
   # The jobs every release-branch push run must have succeeded: all of
   # ci-ok's jobs except the ones skipped on push, plus ci-ok itself.
-  REQUIRED_JOBS = (RequiredJobs::SKIPPABLE.reject { |_job, events| events.include?(EVENT) }.keys + [ "ci-ok" ]).freeze
+  REQUIRED_JOBS = (RequiredJobs::SKIPPABLE.reject { |_job, events| events.include?(EVENT) }.keys - [ VERIFICATION ] +
+                   VERIFICATION_JOBS + [ "ci-ok" ]).freeze
 
   Selection = Struct.new(:run, :state, :errors, :notices) do
     def ok? = state == :success
@@ -89,8 +94,8 @@ module CiEvidence
   end
 
   # summaries: { artifact name => parsed summary.json, or nil if unreadable }
-  # for the run's spec-evidence-* artifacts. jobs: as for .check_jobs, to know
-  # which standalone Ruby versions ran.
+  # for the run's spec-evidence-* and verification-* artifacts. jobs: as for
+  # .check_jobs, to know which Ruby versions and verification jobs ran.
   def check_evidence(summaries, jobs:, version:)
     errors = []
     line = version.to_s.split(".").first(3).join(".")
@@ -110,7 +115,40 @@ module CiEvidence
       errors.concat(check_summary(name, summaries[name], line, version))
     end
 
+    verification_artifacts(jobs).each do |name|
+      if !summaries.key?(name)
+        errors << "Evidence artifact `#{name}` is missing or expired. Re-run CI on the release branch for this commit."
+      elsif !summaries[name].is_a?(Hash)
+        errors << "Evidence `#{name}` has no readable summary.json."
+      else
+        errors.concat(check_verification_summary(name, summaries[name], line, version))
+      end
+    end
+
     Result.new(errors, [])
+  end
+
+  # "upgrade-verification / search (opensearch)" uploads
+  # "verification-search-opensearch". `versions` uploads nothing.
+  def verification_artifacts(jobs)
+    Array(jobs).filter_map do |job|
+      match = job["name"].to_s.match(%r{\A#{VERIFICATION} / ([a-z-]+)(?: \((.+)\))?\z})
+      next if match.nil? || match[1] == "versions"
+
+      [ "verification", match[1], match[2] ].compact.join("-")
+    end
+  end
+
+  def check_verification_summary(name, summary, line, version)
+    errors = []
+    errors << "Evidence `#{name}` says #{summary['verdict'].inspect}, not \"passed\"." unless summary["verdict"] == "passed"
+    return errors unless summary.key?("identity")
+
+    { "gem_version" => version, "mastodon_version" => line }.each do |key, wanted|
+      actual = summary["identity"].is_a?(Hash) ? summary["identity"][key] : nil
+      errors << "Evidence `#{name}` tested #{key.tr('_', ' ')} #{actual.inspect}, not #{wanted}." unless actual == wanted
+    end
+    errors
   end
 
   def check_summary(name, summary, line, version)

@@ -543,6 +543,43 @@ jobs:
           path: gem/tmp/spec-evidence/checked
           if-no-files-found: warn
 
+  # Whether this change can affect an upgrade. Pull requests that only touch
+  # documentation or repository settings skip the verification, and so do
+  # pushes to main. The rules are in script/ci/verification_scope.rb.
+  verification-scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      applies: ${{ steps.scope.outputs.applies }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # --no-renames also lists the old path of a moved file.
+      - name: Decide whether the upgrade verification applies
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          CHANGED_FILES=""
+          if [ -n "$BASE_SHA" ]; then
+            CHANGED_FILES="$(git diff --name-only --no-renames "$BASE_SHA"...HEAD)"
+          fi
+          export CHANGED_FILES
+          ruby script/ci/verification_scope.rb
+
+  upgrade-verification:
+    needs: verification-scope
+    if: ${{ needs.verification-scope.outputs.applies == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/upgrade-verification.yml
+
   ci-ok:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -556,6 +593,8 @@ jobs:
       - compatibility
       - override-drift
       - host-integration
+      - verification-scope
+      - upgrade-verification
     if: always()
     steps:
       - name: Checkout code
@@ -566,7 +605,8 @@ jobs:
 
       # Every job must succeed. Only the skips listed in
       # script/ci/required_jobs.rb are allowed (release-flow outside pull
-      # requests, changelog-policy on manual dispatch).
+      # requests, changelog-policy on manual dispatch, upgrade-verification
+      # when verification-scope says it doesn't apply).
       - name: Verify required CI jobs passed
         env:
           NEEDS_JSON: ${{ toJson(needs) }}

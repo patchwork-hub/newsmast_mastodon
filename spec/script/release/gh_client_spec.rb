@@ -76,12 +76,12 @@ RSpec.describe CheckCiEvidence::GhClient do
       .to raise_error(CheckCiEvidence::ApiError, %r{gh api repos/#{repo}/git/ref/tags/v9.9.9.9 failed: gh: Not Found \(HTTP 404\)})
   end
 
-  it "downloads only spec-evidence artifacts and reads each summary, tolerating a broken one" do
+  it "downloads only evidence artifacts and reads each summary, tolerating a broken one" do
     artifact("spec-evidence-host", { "suite" => "host", "verdict" => "passed" })
     artifact("spec-evidence-standalone-ruby-3.4", "{not json")
     expect(client.evidence_summaries(42)).to eq("spec-evidence-host" => { "suite" => "host", "verdict" => "passed" },
                                                 "spec-evidence-standalone-ruby-3.4" => nil)
-    expect(calls.first).to match(%r{\Arun download 42 --repo #{repo} --pattern spec-evidence-\* --dir \S+\z})
+    expect(calls.first).to match(%r{\Arun download 42 --repo #{repo} --pattern spec-evidence-\* --pattern verification-\* --dir \S+\z})
   end
 
   it "returns no summaries when the run has no evidence artifacts" do
@@ -101,6 +101,8 @@ RSpec.describe CheckCiEvidence::GhClient do
     artifact("spec-evidence-host", { "suite" => "host", "verdict" => "passed", "errors" => [], "identity" => identity.call("host") })
     artifact("spec-evidence-standalone-ruby-3.4",
              { "suite" => "standalone", "verdict" => "passed", "errors" => [], "identity" => identity.call("standalone") })
+
+    %w[database-upgrade frontend search regressions host-core].each { |job| artifact("verification-#{job}", { "verdict" => "passed" }) }
 
     out = StringIO.new
     status = CheckCiEvidence.run([ "--repo", repo, "--tag", "v4.7.7.1" ], env: {}, out: out)

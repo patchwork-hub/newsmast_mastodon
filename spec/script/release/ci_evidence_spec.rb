@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "stringio"
+require "yaml"
 require_relative "../../../script/release/ci_evidence"
 require_relative "../../../script/release/check_ci_evidence"
 
@@ -40,7 +41,9 @@ RSpec.describe CheckCiEvidence do
   end
 
   def jobs(**conclusions)
-    names = CiEvidence::REQUIRED_JOBS.flat_map { |job| job == "test" ? [ "test (3.3)", "test (3.4)", "test (4.0)" ] : [ job ] }
+    matrices = { "test" => %w[3.3 3.4 4.0], "upgrade-verification / search" => %w[elasticsearch opensearch],
+                 "upgrade-verification / database-upgrade" => %w[v4.7.6.0] }
+    names = CiEvidence::REQUIRED_JOBS.flat_map { |job| matrices.key?(job) ? matrices[job].map { |value| "#{job} (#{value})" } : [ job ] }
     names.map { |name| { "name" => name, "conclusion" => conclusions.fetch(name.to_sym, "success") } }
   end
 
@@ -49,12 +52,22 @@ RSpec.describe CheckCiEvidence do
       "identity" => { "mode" => suite, "gem_version" => gem_version, "mastodon_version" => suite == "host" ? mastodon_version : nil } }
   end
 
+  def verification(verdict: "passed", mastodon_version: "4.7.7")
+    { "verdict" => verdict, "identity" => { "gem_version" => version, "mastodon_version" => mastodon_version } }
+  end
+
   def summaries(**overrides)
     {
       "spec-evidence-host" => summary("host"),
       "spec-evidence-standalone-ruby-3.3" => summary("standalone"),
       "spec-evidence-standalone-ruby-3.4" => summary("standalone"),
-      "spec-evidence-standalone-ruby-4.0" => summary("standalone")
+      "spec-evidence-standalone-ruby-4.0" => summary("standalone"),
+      "verification-database-upgrade-v4.7.6.0" => { "verdict" => "passed" },
+      "verification-frontend" => { "verdict" => "passed" },
+      "verification-search-elasticsearch" => { "verdict" => "passed" },
+      "verification-search-opensearch" => { "verdict" => "passed" },
+      "verification-regressions" => verification,
+      "verification-host-core" => verification
     }.merge(overrides.transform_keys(&:to_s)).compact
   end
 
@@ -180,6 +193,37 @@ RSpec.describe CheckCiEvidence do
     it "requires standalone evidence for every Ruby the test job ran" do
       output = check(client(evidence: summaries("spec-evidence-standalone-ruby-4.0" => nil))).last
       expect(output).to include("Evidence artifact `spec-evidence-standalone-ruby-4.0` is missing")
+    end
+  end
+
+  describe "the upgrade verification" do
+    it "requires each of its jobs by name, so a skipped or missing one blocks" do
+      without = jobs.reject { |job| job["name"].start_with?("upgrade-verification /") } + [ { "name" => "upgrade-verification", "conclusion" => "skipped" } ]
+      output = check(client(run_jobs: without)).last
+      %w[versions database-upgrade frontend search regressions host-core].each do |job|
+        expect(output).to include("Required CI job `upgrade-verification / #{job}` is not in the run")
+      end
+      expect(check(client(run_jobs: jobs("upgrade-verification / search (opensearch)": "failure"))).last)
+        .to include("CI job `upgrade-verification / search (opensearch)` concluded \"failure\"")
+    end
+
+    it "requires a passed verdict from each job's evidence, for the released versions" do
+      evidence = summaries("verification-search-opensearch" => nil, "verification-frontend" => { "verdict" => "blocked" },
+                           "verification-regressions" => verification(mastodon_version: "4.7.6"), "verification-host-core" => "broken")
+      status, output = check(client(evidence: evidence))
+      expect(status).to eq(1)
+      expect(output).to include("Evidence artifact `verification-search-opensearch` is missing", "`verification-frontend` says \"blocked\"",
+                                "`verification-regressions` tested mastodon version \"4.7.6\", not 4.7.7", "`verification-host-core` has no readable summary.json")
+    end
+
+    it "lists exactly the jobs of the workflow, and the artifacts they upload" do
+      workflow = YAML.safe_load_file(File.expand_path("../../../.github/workflows/upgrade-verification.yml", __dir__), aliases: true)
+      names = workflow["jobs"].keys
+      expect(CiEvidence::VERIFICATION_JOBS).to match_array(names.map { |name| "upgrade-verification / #{name}" })
+
+      uploads = workflow["jobs"].transform_values { |job| job["steps"].map { |step| step.dig("with", "name") }.compact }
+      expect(uploads.delete("versions")).to be_empty
+      uploads.each { |name, artifacts| expect(artifacts).to contain_exactly(a_string_matching(/\Averification-#{name}(-\$\{\{.*\}\})?\z/)) }
     end
   end
 

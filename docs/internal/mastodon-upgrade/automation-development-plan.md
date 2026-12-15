@@ -126,7 +126,7 @@ Implement `bin/upgrade` in Ruby with small modules under `script/upgrade/`. Reus
 - [x] Seed synthetic accounts, roles, posts and Newsmast records. Record counts, associations, ownership and migration versions. Switch to the candidate and follow release-specific pre-deployment and post-deployment ordering.
 - [x] Verify boot, data integrity, migration ownership, duplicate versions, indexes, materialized views and remaining migrations. Preserve sanitized diagnostics on failure.
 
-The job upgrades from two releases: the previous one, and the newest one on the newest maintenance line. Mastodon 4.7.6 and 4.7.7 have the same schema, so the previous release alone would exercise no migration. 4.6.10 to 4.7.7 adds 27 upstream migrations. The job is advisory until D3 adds it to the required checks.
+The job upgrades from two releases: the previous one, and the newest one on the newest maintenance line. Mastodon 4.7.6 and 4.7.7 have the same schema, so the previous release alone would exercise no migration. 4.6.10 to 4.7.7 adds 27 upstream migrations.
 
 **Acceptance** Fresh and upgrade scenarios both pass. Fixtures with lost rows, wrong ownership or a pending migration fail independently. No production snapshot or shared database is used.
 
@@ -136,15 +136,17 @@ The job upgrades from two releases: the previous one, and the newest one on the 
 - [x] Run the search deployment against a disposable compatible search service. Index synthetic records and verify allowed results and banned-keyword filtering.
 - [x] Capture service versions, build logs and test evidence. Establish a reviewed baseline for existing warnings.
 
-The `frontend` and `search` jobs of `.github/workflows/upgrade-verification.yml` do this. Search runs against Elasticsearch 8 and OpenSearch 2. Building the checks found four bugs that earlier gates missed: partial hashtag search, banned accounts in the deployed index, database account search and the composer's federation labels. Both jobs are advisory until D3.
+The `frontend` and `search` jobs of `.github/workflows/upgrade-verification.yml` do this. Search runs against Elasticsearch 8 and OpenSearch 2. Building the checks found four bugs that earlier gates missed: partial hashtag search, banned accounts in the deployed index, database account search and the composer's federation labels.
 
 **Acceptance** A broken import, unexpected translation drift, failed index deployment and incorrect search result each block readiness. Missing infrastructure is reported as blocked.
 
 ### D3 · Run focused regressions and upstream tests
 
-- [ ] Map C2 rows to targeted upstream and engine tests with the installed engine active. Exercise auth, federation, registration, posting, feeds and moderation according to the release impact.
-- [ ] Where practical, demonstrate the regression on the previous version and verify the fix on the candidate. Record both results separately. Run the host core suite according to Phase E.
-- [ ] Make the upgrade verification workflow reusable from trusted release-line CI. Include its required results in A2. Keep expensive jobs off unrelated PRs only through explicit, tested applicability rules.
+- [x] Map C2 rows to targeted upstream and engine tests with the installed engine active. Exercise auth, federation, registration, posting, feeds and moderation according to the release impact.
+- [x] Where practical, demonstrate the regression on the previous version and verify the fix on the candidate. Record both results separately. Run the host core suite according to Phase E.
+- [x] Make the upgrade verification workflow reusable from trusted release-line CI. Include its required results in A2. Keep expensive jobs off unrelated PRs only through explicit, tested applicability rules.
+
+The `regressions` and `host-core` jobs do this. Tests are mapped in `config/upgrade_coverage.yml` (areas) and `reports/impact-<version>.yml` (one release). For 4.7.7, the LD-signature fix and the three other upstream fixes must fail on 4.7.6 and pass on 4.7.7. `ci.yml` calls the workflow, `script/ci/verification_scope.rb` decides which pull requests skip it, and the release check requires each job and its evidence.
 
 **Acceptance** Every required coverage row resolves to executed evidence. An unrelated passing suite cannot satisfy a missing required example. Reproduce the documented 4.7.7 regression test outcome where compatible fixtures are available.
 
