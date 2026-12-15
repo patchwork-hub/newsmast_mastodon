@@ -604,7 +604,10 @@ if wanted host-boot && needs host-boot host-db; then
   run_step host-boot "boots as $TO with the local gem" step_host_boot
 fi
 if wanted host-specs && needs host-specs host-db; then
-  (host_env; rspec_step host-specs "$GEM_ROOT" MASTODON_ROOT="$HOST" NEWSMAST_STRICT_HOST_BOOT=1 RAILS_ENV=test DB_NAME="$DB_BASENAME" --)
+  # The boot identity lets bin/upgrade check the run with script/ci/check_spec_results.rb.
+  rm -f "$LOGS/host-specs.identity.json"
+  (host_env; rspec_step host-specs "$GEM_ROOT" MASTODON_ROOT="$HOST" NEWSMAST_STRICT_HOST_BOOT=1 RAILS_ENV=test DB_NAME="$DB_BASENAME" \
+    NEWSMAST_SPEC_IDENTITY_PATH="$LOGS/host-specs.identity.json" --)
   # The subshell kept host_env out of the steps above; its result is in results.tsv.
 fi
 

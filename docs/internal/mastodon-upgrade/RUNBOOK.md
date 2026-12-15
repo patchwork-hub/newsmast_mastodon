@@ -101,19 +101,32 @@ Three tools do most of the local work. None of them pushes, tags or deploys.
     strings.
 
   A result whose inputs have changed since is stale and has to be run again.
-  A step runs only after the steps it needs have passed on the current
-  inputs; otherwise it is recorded as blocked. Both pristine drift checks
+  So is one whose run-owned tree (`work/pristine` or `work/host`) changed
+  outside `bin/upgrade` after its last step: the run records each tree's
+  commit, uncommitted changes and lockfiles after every step, so the files
+  its own steps generate don't count as a change. Rerunning a step that
+  rewrites a tree or the database (`fetch`, `host-bundle`, `host-install`,
+  `host-db`), or one that no longer passes, makes the results of the steps
+  that depend on it stale. A step runs only after every step it needs,
+  directly or through another, has passed on the current inputs; otherwise
+  it is recorded as blocked. Both pristine drift checks
   (`method-drift`, `override-drift`) must pass before anything is installed
   into the host, and `host-diff` must pass before migrations run.
 
   A run uses only the PostgreSQL and Redis it starts itself. `prepare`,
   `analyze` and `verify` refuse to start while `DATABASE_URL`, `DB_HOST`,
-  `REDIS_URL` or similar variables are set.
+  `REDIS_URL`, `CACHE_REDIS_URL`, `SIDEKIQ_REDIS_URL` or similar variables
+  are set, and steps run without them. `verify` stops the services and the
+  search node when it ends, so the next command it suggests for a retry
+  includes `services` (and `search` where the retried steps need it).
 
   `plan` blocks on missing tools: `git`, `ruby`, `bundle`, and the
   PostgreSQL and Redis binaries. It also blocks when this checkout has no
   `v<FROM_VERSION>.N` tag, since then what the host runs now is unknown. It
-  flags a gem checkout that is on a release line itself.
+  flags a gem checkout that is on a release line itself. Its findings are
+  redacted, since a host pin can hold an authenticated Git URL. `status` and
+  `report` check its blockers again, so one fixed since no longer fails the
+  run; the report keeps the original findings under `plan_history`.
 
   Before `host-db` and `host-specs` write anything, the run checks that the
   PostgreSQL and Redis on its sockets keep their data in its own
@@ -133,9 +146,16 @@ Three tools do most of the local work. None of them pushes, tags or deploys.
   and they are still at the commits recorded when they were made. That is
   the upstream tag's commit for `pristine`, which must also still fetch from
   upstream Mastodon unchanged, and the snapshot's commit for `host`.
-  It resets the host only when its changes are ones the installer
-  generates; anything else stops it, so hand edits are never discarded. No
+  It resets the host only when `bin/check-host-diff` says no more than that
+  the install is missing or incomplete. Edited copies, Gemfile edits, any
+  other violation or a checker error stop it, so hand edits are never
+  discarded. The run claims `work/` before `fetch` creates anything, so an
+  interrupted fetch resumes; trees nobody claimed are still refused. No
   command deletes branches, pushes, publishes or deploys.
+  `host-specs` passes only when `script/ci/check_spec_results.rb` accepts its
+  RSpec report and boot identity under `config/upgrade_policy.yml`: a pending
+  example the policy doesn't list, or a required regression that didn't
+  pass, fails it.
   `publishable` is true only when every step passed on current inputs from
   clean trees. A result from a dirty tree never counts as evidence for a
   release.
@@ -162,7 +182,9 @@ Three tools do most of the local work. None of them pushes, tags or deploys.
       --decision approved --by @name --note "<what was checked, with links>"
     ```
 
-    A gate is never ready while an earlier one isn't.
+    A gate is never ready while an earlier one isn't. A decision counts only
+    for the inputs and work trees it was recorded on: after the code
+    changes, the gate is pending again until someone decides anew.
   - The report lists three more things:
     - the migrations upstream added between the two tags (recorded by
       `intake`);

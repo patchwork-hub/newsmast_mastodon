@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "date"
+require "digest"
 require "json"
 require "yaml"
 require_relative "inputs"
@@ -32,6 +33,15 @@ module NewsmastUpgrade
       { "id" => "production_approval", "title" => "Production approval", "decision" => true }
     ].freeze
     GATE_IDS = GATES.map { |g| g["id"] }.freeze
+
+    # The run-owned work trees each check's result depends on. A result is
+    # stale when its tree changed outside bin/upgrade after it ran.
+    TREES = {
+      "fetch" => %w[pristine host], "intake" => %w[pristine], "method-drift" => %w[pristine],
+      "override-drift" => %w[pristine], "compat-specs" => %w[pristine], "host-bundle" => %w[host],
+      "host-install" => %w[host], "host-diff" => %w[host], "host-db" => %w[host], "host-boot" => %w[host],
+      "host-specs" => %w[host]
+    }.freeze
     DECISIONS = %w[approved rejected].freeze
 
     URL_USERINFO = %r{(\b[a-z][a-z0-9+.-]*://)[^/\s@]+@}i
@@ -61,14 +71,33 @@ module NewsmastUpgrade
       File.file?(path) ? YAML.safe_load_file(path, permitted_classes: [ Date ]) : {}
     end
 
-    def build(run_id:, state:, inputs:, not_applicable: {}, policy: {})
+    # What a human decision is about: the check inputs and the run's work
+    # trees. A decision recorded on other inputs no longer counts.
+    def decision_fingerprint(inputs, work_trees)
+      Digest::SHA256.hexdigest(JSON.generate([ Inputs.fingerprint(inputs), Inputs.canonical(work_trees.to_h) ]))
+    end
+
+    # Work trees (pristine, host) that differ from what bin/upgrade last left.
+    def drifted_trees(recorded, current)
+      return [] unless recorded
+
+      (recorded.keys | current.keys).sort.reject { |tree| recorded[tree] == current[tree] }
+    end
+
+    # plan: the planning findings as they apply now (tools, tags), when the
+    # caller re-checked them; the ones recorded by `plan` are kept as history.
+    # work_trees: the run's current work tree digests.
+    def build(run_id:, state:, inputs:, not_applicable: {}, policy: {}, plan: nil, work_trees: {})
       fingerprint = Inputs.fingerprint(inputs)
       changed = Inputs.changed(state["inputs"], inputs)
-      checks = SCOPES.keys.map { |id| check(id, state["results"][id], fingerprint, changed, not_applicable[id]) }
+      drifted = drifted_trees(state["work_trees"], work_trees)
+      checks = SCOPES.keys.map do |id|
+        check(id, state["results"][id], fingerprint, changed, not_applicable[id], drifted & TREES.fetch(id, []))
+      end
       by_id = checks.to_h { |c| [ c["id"], c ] }
       decisions = Array(state["decisions"])
-      gates = gates(by_id, decisions)
-      blockers = Array(state["plan"]).select { |f| f["level"] == "blocker" }.map { |f| f["message"] }
+      gates = gates(by_id, decisions, decision_fingerprint(inputs, work_trees))
+      blockers = Array(plan || state["plan"]).select { |f| f["level"] == "blocker" }.map { |f| f["message"] }
       blockers += checks.select { |c| c["status"] == "failed" }.map { |c| "#{c['id']} failed: #{c['detail']}" }
       security(policy, state.dig("results", "host-specs")).each do |r|
         blockers << "#{r['file']} (required regression) #{r['status']}" if [ "failed", "no examples passed" ].include?(r["status"])
@@ -90,6 +119,7 @@ module NewsmastUpgrade
         "gates" => gates,
         "decisions" => decisions,
         "blockers" => blockers,
+        "plan_history" => Array(state["plan"]),
         "outstanding" => outstanding(checks, gates),
         "migrations" => state.dig("results", "intake", "facts", "migrations"),
         "security" => security(policy, state.dig("results", "host-specs")),
@@ -97,7 +127,7 @@ module NewsmastUpgrade
       }
     end
 
-    def check(id, result, fingerprint, changed, reason)
+    def check(id, result, fingerprint, changed, reason, drifted = [])
       record = { "id" => id, "scope" => SCOPES.fetch(id) }
       return record.merge("status" => "not_applicable", "detail" => reason) if reason
       return record.merge("status" => "pending", "detail" => "not run") unless result
@@ -106,22 +136,31 @@ module NewsmastUpgrade
                                  "evidence", "inputs_fingerprint", "dirty", "phase"))
       record["finished_at"] ||= result["recorded_at"]
       status = result["status"]
-      if result["inputs_fingerprint"] != fingerprint && status != "pending"
+      inputs_changed = result["inputs_fingerprint"] != fingerprint
+      stale_inputs = (inputs_changed ? changed : []) + drifted.map { |tree| "work/#{tree}" }
+      stale_inputs << result["invalidated_by"] if result["invalidated_by"]
+      if (inputs_changed || stale_inputs.any?) && status != "pending"
         record["recorded_status"] = status
-        record["stale_inputs"] = changed
+        record["stale_inputs"] = stale_inputs
         status = "stale"
       end
       record["status"] = STATUSES.include?(status) ? status : "failed"
       record
     end
 
-    def gates(checks, decisions)
+    def gates(checks, decisions, fingerprint = nil)
       earlier_ready = true
       GATES.map do |gate|
         status, detail =
           if gate["decision"]
             decision = decisions.reverse.find { |d| d["gate"] == gate["id"] }
-            decision ? [ decision["decision"], "#{decision['by']}: #{decision['note']}" ] : [ "pending", "needs a recorded decision" ]
+            if decision.nil?
+              [ "pending", "needs a recorded decision" ]
+            elsif decision["inputs_fingerprint"] != fingerprint
+              [ "pending", "#{decision['by']} #{decision['decision']} other inputs; the code or trees changed since, so decide again" ]
+            else
+              [ decision["decision"], "#{decision['by']}: #{decision['note']}" ]
+            end
           else
             open = gate["checks"].map { |id| checks[id] }.reject { |c| %w[passed not_applicable].include?(c["status"]) }
             open.empty? ? [ "ready", "all checks passed" ] : [ "not_ready", open.map { |c| "#{c['id']} #{c['status']}" }.join(", ") ]

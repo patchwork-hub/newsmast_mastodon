@@ -67,7 +67,8 @@ RSpec.describe NewsmastUpgrade::Evidence do
 
   it "keeps decisions apart from checks, and never lets a later gate stand in for an earlier one" do
     approve = lambda do |id|
-      { "gate" => id, "decision" => "approved", "by" => "@maintainer", "note" => "ok", "at" => "2026-12-15T09:00:00Z" }
+      { "gate" => id, "decision" => "approved", "by" => "@maintainer", "note" => "ok", "at" => "2026-12-15T09:00:00Z",
+        "inputs_fingerprint" => described_class.decision_fingerprint(inputs, {}) }
     end
     results = state["results"].merge("host-specs" => result("failed"))
     report = build(state(results, decisions: [ approve.call("staging_acceptance"), approve.call("production_approval") ]))
@@ -197,7 +198,8 @@ RSpec.describe NewsmastUpgrade::Evidence do
       decisions = JSON.parse(File.read(File.join(run_dir, "state.json")))["decisions"]
       expect(decisions).to eq([ { "gate" => "staging_acceptance", "decision" => "approved", "by" => "@qa",
                                   "note" => "smoke checks passed, see https://[REDACTED]@ci.example/run/1",
-                                  "at" => "2026-12-14T12:00:00Z" } ])
+                                  "at" => "2026-12-14T12:00:00Z", "gem_commit" => "abc",
+                                  "inputs_fingerprint" => described_class.decision_fingerprint(inputs, { "pristine" => nil, "host" => nil }) } ])
     end
 
     it "skips checks the policy marks not applicable and lets later steps run" do
