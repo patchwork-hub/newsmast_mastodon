@@ -154,9 +154,9 @@ The `regressions` and `host-core` jobs do this. Tests are mapped in `config/upgr
 
 ### E1 · Prepare a reviewed host pin
 
-- [ ] Confirm host branch protections, default workflows and permitted automation identity. Keep orchestration in the gem repository or approved external tooling to preserve the clean host snapshot.
-- [ ] After the full signed release workflow succeeds, verify the tag and resolved commit again. Generate the host candidate from the official upstream snapshot with the released Git dependency, install files, regenerate artifacts and run A3 and integration checks.
-- [ ] Start with a local patch and PR description. Enable draft PR creation only after explicitly authorizing scoped host writes. Target the approved clean snapshot branch, preserve unrelated work and update the same draft on retry.
+- [x] Confirm host branch protections, default workflows and permitted automation identity. Keep orchestration in the gem repository or approved external tooling to preserve the clean host snapshot. _Recorded in [release.md](release.md), section 7: the host has no branch protection and no approved automation identity._
+- [ ] After the full signed release workflow succeeds, verify the tag and resolved commit again. Generate the host candidate from the official upstream snapshot with the released Git dependency, install files, regenerate artifacts and run A3 and integration checks. _Built as the `Prepare host pin` workflow. It needs a release whose CI ran the upgrade verification, so its first real run is with the release after 4.7.7.0._
+- [ ] Start with a local patch and PR description. Enable draft PR creation only after explicitly authorizing scoped host writes. Target the approved clean snapshot branch, preserve unrelated work and update the same draft on retry. _The patch and description are built; creating the draft PR awaits authorization._
 
 **Acceptance** A failed release, changed tag target, unexpected file or local dependency prevents handoff. A successful rehearsal yields one reviewable diff with links to both repositories' evidence. No automatic merge or deployment occurs.
 
