@@ -198,8 +198,8 @@ RSpec.describe NewsmastUpgrade::CLI do
 
       out.truncate(0)
       upgrade("status", "--to", "4.7.8")
-      expect(out.string).to include("--only host-bundle,host-install,host-diff,host-db,host-boot,host-specs")
-      expect(upgrade("verify", "--to", "4.7.8", "--only", "host-bundle,host-install,host-diff,host-db,host-boot,host-specs")).to eq(0)
+      expect(out.string).to include("--only services,host-bundle,host-install,host-diff,host-db,host-boot,host-specs")
+      expect(upgrade("verify", "--to", "4.7.8", "--only", "services,host-bundle,host-install,host-diff,host-db,host-boot,host-specs")).to eq(0)
     end
 
     it "rejects state written by another schema version" do
@@ -287,6 +287,124 @@ RSpec.describe NewsmastUpgrade::CLI do
       report = JSON.parse(File.read(File.join(@gem, "tmp/upgrade/4.7.8", run_id, "report.json")))
       expect(report).to include("verdict" => "passed", "publishable" => false)
       expect(report["checks"]).to all(include("dirty" => true))
+    end
+  end
+
+  describe "review hardening" do
+    let(:trees) { { "pristine" => { "commit" => "p1" }, "host" => { "commit" => "h1" } } }
+    let(:work_trees) { ->(_work) { Marshal.load(Marshal.dump(trees)) } }
+
+    def report_json = JSON.parse(File.read(File.join(@gem, "tmp/upgrade/4.7.8", run_id, "report.json")))
+
+    def check(id) = report_json["checks"].find { |c| c["id"] == id }
+
+    it "refuses and strips the cache and Sidekiq Redis endpoints" do
+      upgrade("plan", "--to", "4.7.8")
+      %w[CACHE_REDIS_URL SIDEKIQ_REDIS_URL CACHE_REDIS_HOST SIDEKIQ_REDIS_PORT REDIS_NAMESPACE CACHE_REDIS_NAMESPACE].each do |name|
+        expect(upgrade("prepare", "--to", "4.7.8", env: { name => "redis://shared:6379" })).to eq(3)
+        expect(err.string).to include("#{name} is set")
+        expect(NewsmastUpgrade::CLEAN_ENV).to include(name => nil)
+      end
+    end
+
+    it "redacts credentials in plan findings" do
+      Dir.mktmpdir do |host|
+        git(host, "init", "-q")
+        File.write(File.join(host, "Gemfile"), %(gem "newsmast_mastodon", git: "https://bot:ghp_s3cret@github.com/x/y.git"\n))
+        git(host, "add", "-A")
+        git(host, "commit", "-qm", "host")
+        upgrade("plan", "--to", "4.7.8", "--host", host)
+        expect(out.string).to include("https://[REDACTED]@github.com/x/y.git")
+        expect(out.string + File.read(File.join(@gem, "tmp/upgrade/4.7.8", run_id, "state.json"))).not_to include("ghp_s3cret")
+      end
+    end
+
+    it "treats results as stale when a work tree changes outside bin/upgrade" do
+      upgrade("plan", "--to", "4.7.8")
+      %w[prepare analyze verify].each { |phase| expect(upgrade(phase, "--to", "4.7.8", work_trees: work_trees)).to eq(0) }
+      trees["host"] = { "commit" => "h1", "tree_sha256" => "edited" }
+
+      upgrade("report", "--to", "4.7.8", work_trees: work_trees)
+      expect(report_json).to include("verdict" => "incomplete", "publishable" => false)
+      expect(check("host-diff")).to include("status" => "stale", "stale_inputs" => [ "work/host" ])
+      expect(check("method-drift")["status"]).to eq("passed")
+
+      expect(upgrade("verify", "--to", "4.7.8", "--only", "host-db", work_trees: work_trees)).to eq(3)
+      expect(state.dig("results", "host-db", "detail")).to match(/needs host-\w+ \(stale: work\/host changed outside bin\/upgrade\)/)
+    end
+
+    it "invalidates dependents when a prerequisite reruns, and checks the whole chain" do
+      upgrade("plan", "--to", "4.7.8")
+      pass_everything
+      outcomes["override-drift"] = { "status" => "failed", "detail" => "drift" }
+      upgrade("analyze", "--to", "4.7.8", "--only", "override-drift")
+      ran = []
+      expect(upgrade("verify", "--to", "4.7.8", "--only", "host-install", runner: ->(step, _c) { ran << step && outcomes[step] })).to eq(3)
+      expect(ran).to be_empty
+      expect(state.dig("results", "host-install", "detail")).to start_with("needs host-bundle (stale: override-drift reran)")
+
+      outcomes.delete("override-drift")
+      pass_everything
+      upgrade("prepare", "--to", "4.7.8", "--only", "fetch")
+      upgrade("report", "--to", "4.7.8")
+      expect(check("host-specs")).to include("status" => "stale", "stale_inputs" => [ "fetch reran" ])
+      expect(check("services")["status"]).to eq("passed")
+    end
+
+    it "does not invalidate dependents when services restart" do
+      upgrade("plan", "--to", "4.7.8")
+      pass_everything
+      upgrade("verify", "--to", "4.7.8", "--only", "services")
+      upgrade("report", "--to", "4.7.8")
+      expect(report_json["verdict"]).to eq("passed")
+    end
+
+    it "counts a decision only for the inputs it was made on" do
+      upgrade("plan", "--to", "4.7.8")
+      pass_everything
+      upgrade("decide", "--to", "4.7.8", "--gate", "staging_acceptance", "--decision", "approved", "--by", "@qa", "--note", "ok")
+      upgrade("report", "--to", "4.7.8")
+      expect(report_json["gates"].find { |g| g["id"] == "staging_acceptance" }["status"]).to eq("approved")
+
+      File.write(File.join(@gem, "lib.rb"), "# new\n")
+      git(@gem, "add", "lib.rb")
+      git(@gem, "commit", "-qm", "change")
+      pass_everything
+      upgrade("report", "--to", "4.7.8")
+      gate = report_json["gates"].find { |g| g["id"] == "staging_acceptance" }
+      expect(gate).to include("status" => "pending")
+      expect(gate["detail"]).to include("decide again")
+    end
+
+    it "suggests restarting services with a retry of steps that need them" do
+      upgrade("plan", "--to", "4.7.8")
+      upgrade("prepare", "--to", "4.7.8")
+      upgrade("analyze", "--to", "4.7.8")
+      outcomes["host-specs"] = { "status" => "failed", "detail" => "1 failure" }
+      upgrade("verify", "--to", "4.7.8")
+      out.truncate(0)
+      upgrade("status", "--to", "4.7.8")
+      expect(out.string).to include("Next: bin/upgrade verify --to 4.7.8 --run #{run_id} --only services,host-specs")
+    end
+
+    it "reads a policy with dates" do
+      File.write(File.join(@gem, "config/upgrade_policy.yml"), "version: 1\nsuites:\n  host:\n    pending_exceptions:\n" \
+                                                              "      - file: a_spec.rb\n        expires: 2027-06-30\n")
+      git(@gem, "commit", "-qam", "policy")
+      upgrade("plan", "--to", "4.7.8")
+      expect(upgrade("prepare", "--to", "4.7.8")).to eq(0)
+      expect(upgrade("status", "--to", "4.7.8")).to eq(0)
+    end
+
+    it "checks planning blockers again when reporting, and keeps the originals as history" do
+      expect(upgrade("plan", "--to", "4.7.8", tool: ->(name) { name != "redis-server" })).to eq(3)
+      pass_everything
+      upgrade("report", "--to", "4.7.8")
+      expect(report_json).to include("verdict" => "passed", "blockers" => [])
+      expect(report_json["plan_history"]).to include(include("level" => "blocker", "message" => /redis-server not on PATH/))
+
+      upgrade("report", "--to", "4.7.8", tool: ->(name) { name != "redis-server" })
+      expect(report_json["verdict"]).to eq("failed")
     end
   end
 
