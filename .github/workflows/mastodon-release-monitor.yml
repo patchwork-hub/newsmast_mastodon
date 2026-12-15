@@ -1,0 +1,84 @@
+name: Mastodon release monitor
+
+# Report-only: reads upstream Mastodon releases and tags
+# (config/upstream_releases.yml) and writes the report to the job summary
+# and an artifact. It opens no issues and notifies nobody; an issue-writing
+# job is a separate, later change that needs maintainer approval
+# (docs/internal/mastodon-upgrade/automation-development-plan.md, C1).
+#
+# The job fails when the feed is incomplete (never an all-clear) or when a
+# tag moved since the last complete run. Scheduled runs use the workflow on
+# the default branch.
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Proposed: every six hours.
+    - cron: "17 */6 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mastodon-release-monitor
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+        with:
+          ruby-version: "3.4"
+
+      # Tag targets from the last complete run, to spot a tag that moved.
+      # The cache is saved only when this job succeeds.
+      - name: Restore tag snapshot
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: tmp/release-monitor/snapshot.json
+          key: mastodon-release-snapshot-${{ github.run_id }}
+          restore-keys: mastodon-release-snapshot-
+
+      - name: Check upstream releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p tmp/release-monitor
+          set +e
+          bin/check-upstream-releases \
+            --snapshot tmp/release-monitor/snapshot.json \
+            --write-snapshot tmp/release-monitor/snapshot.next.json \
+            --json tmp/release-monitor/report.json \
+            --issue-preview tmp/release-monitor/issue-preview.md > tmp/release-monitor/report.md
+          code=$?
+          set -e
+          cat tmp/release-monitor/report.md >> "$GITHUB_STEP_SUMMARY"
+          if [ -f tmp/release-monitor/snapshot.next.json ] && [ "$code" -eq 0 ]; then
+            mv tmp/release-monitor/snapshot.next.json tmp/release-monitor/snapshot.json
+          fi
+          case "$code" in
+            0) ;;
+            1) echo "::error::An upstream tag moved since the last complete run; review it before upgrading."; exit 1 ;;
+            3) echo "::error::The upstream feed was incomplete, so this run is not an all-clear."; exit 1 ;;
+            *) echo "::error::bin/check-upstream-releases exited $code."; exit 1 ;;
+          esac
+
+      - name: Upload report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mastodon-release-report
+          path: |
+            tmp/release-monitor/report.md
+            tmp/release-monitor/report.json
+            tmp/release-monitor/issue-preview.md
+          if-no-files-found: warn
+          retention-days: 30
