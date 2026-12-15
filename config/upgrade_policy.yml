@@ -41,3 +41,16 @@ suites:
     required:
       - file: spec/integration/upstream_security_spec.rb
         reason: Mastodon 4.7.7 LD-signature fix (signed ambiguous JSON-LD documents are rejected).
+
+# Changes to existing data or to the database's shape that an upgrade from the
+# previous release may make (script/ci/check_database_upgrade.rb). Each entry
+# needs the key the check printed, a reason, an owner and an expiry date. Only
+# rows, record, relation, column, index and foreign_key keys are accepted:
+# pending migrations, wrong owners and orphaned rows can't be excused.
+#
+#   - key: rows:example_table
+#     reason: Mastodon X.Y.Z removes duplicate rows (link to the migration).
+#     owner: "@TheNewsmastFoundation/newsmast"
+#     expires: 2027-06-30
+database_upgrade:
+  allowed_changes: []
