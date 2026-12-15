@@ -57,6 +57,7 @@ Rails.application.config.to_prepare do
   REST::V1::InstanceSerializer.prepend(LongPost::InstanceSerializerExtension)
   REST::InstanceSerializer.prepend(LongPost::InstanceSerializerExtension)
   StatusLengthValidator.prepend(LongPost::StatusLengthValidatorPatch)
+  DisallowedHashtagsValidator.prepend(NewsmastMastodon::Overrides::DisallowedHashtagsValidatorExtension)
 
   # --- Filter / Controller overrides ---
   AccountStatusesFilter.prepend(NewsmastMastodon::Overrides::ExtendedAccountStatusesFilter)

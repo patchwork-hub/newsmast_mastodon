@@ -354,6 +354,11 @@ methods:
   upstream: true
   upstream_file: app/services/batched_remove_status_service.rb
   baseline_sha256: f41996b3e3c90f453e1da210ee5bad603095bc07921063ad99faa64e0f126d6f
+- key: DisallowedHashtagsValidator#validate
+  gem_module: NewsmastMastodon::Overrides::DisallowedHashtagsValidatorExtension
+  upstream: true
+  upstream_file: app/validators/disallowed_hashtags_validator.rb
+  baseline_sha256: a9fbfa7ce4a89a0ebb1e4f3f277f0b0435182ee89c1c9a70f3d8f38668bb9c48
 - key: Feed#fetch_grouped_admin_account_ids
   gem_module: NewsmastMastodon::Concerns::FeedConcern
   upstream: false
