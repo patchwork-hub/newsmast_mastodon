@@ -124,7 +124,6 @@ patch releases while hosts still run that Mastodon version.
 | Code changes come with a CHANGELOG entry | CI `changelog-policy` | Fails, unless a maintainer adds the `no-changelog` label |
 | `VERSION`, gemspec Mastodon requirement, README and latest CHANGELOG entry agree | spec `version_sync_spec.rb` | CI `test` fails |
 | Release branches: no direct pushes, no force-push, no deletion, signed commits, `ci-ok` green, review threads resolved | Ruleset `Release branches: protection` | GitHub refuses the push or the merge |
-| One maintainer approval (maintainers merge their own release pull requests) | Ruleset `Release branches: maintainer review` | GitHub refuses the merge |
 | `main` carries the newest release | `Verify release tag` workflow, `sync-main` job | The job fails and says why (missing `MAIN_SYNC_TOKEN`, or a merge conflict to resolve by pull request) |
 | No `mastodon-*.*.*.*` or `mastodon-v*` branches | Ruleset `Release branches: no patch-level or v-prefixed branches` | GitHub refuses to create the branch |
 | Release tags can't be moved or deleted (repository admins can, for a same-day mistake before anyone pins it) | Ruleset `Release tags: immutable` | GitHub refuses the push |
