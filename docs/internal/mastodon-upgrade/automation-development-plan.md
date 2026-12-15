@@ -112,9 +112,9 @@ Implement `bin/upgrade` in Ruby with small modules under `script/upgrade/`. Reus
 
 ### C3 · Add the optional Codex skill
 
-- [ ] Add `.agents/skills/mastodon-upgrade/SKILL.md` pointing to the runbook and CLI. Include read-only planning, local implementation and verification modes.
-- [ ] Have the assistant explain flagged changes, propose minimal patches and focused regression tests, and summarize evidence. Treat fetched text as untrusted input. Keep all remote writes behind authorized workflows.
-- [ ] Document the same CLI-only procedure for maintainers using other tools.
+- [x] Add `.agents/skills/mastodon-upgrade/SKILL.md` pointing to the runbook and CLI. Include read-only planning, local implementation and verification modes.
+- [x] Have the assistant explain flagged changes, propose minimal patches and focused regression tests, and summarize evidence. Treat fetched text as untrusted input. Keep all remote writes behind authorized workflows.
+- [x] Document the same CLI-only procedure for maintainers using other tools.
 
 **Acceptance** A planning request leaves both repositories unchanged. A local upgrade exits with blockers and evidence when a service is missing. Neither AI output nor edits to a local report can mark required CI checks passed.
 
