@@ -23,8 +23,8 @@ RSpec.describe NewsmastUpgrade::SearchService do
     File.chmod(0o755, File.join(@bin, binary))
   end
 
-  def service(answers: ->(_port) { { "cluster_name" => name, "version" => { "number" => "7.17.4" } } }, spawn_ok: true)
-    described_class.new(@work, run_id, env: { "PATH" => @bin }, http: answers, sleeper: ->(_) { },
+  def service(answers: ->(_port) { { "cluster_name" => name, "version" => { "number" => "7.17.4" } } }, spawn_ok: true, process: ->(_pid) { "" })
+    described_class.new(@work, run_id, env: { "PATH" => @bin }, http: answers, sleeper: ->(_) { }, process: process,
                                        spawn: ->(*command) { spawned << command && [ "started", spawn_ok ] },
                                        port: -> { @next_port = (@next_port || 19_200) + 1 }, timeout: 4)
   end
@@ -67,6 +67,40 @@ RSpec.describe NewsmastUpgrade::SearchService do
     expect(service.problem).to be_nil
     expect(service(answers: ->(_) { }).problem).to match(/not answering/)
     expect(service(answers: ->(_) { { "cluster_name" => "other" } }).problem).to include("cluster \"other\"")
+  end
+
+  describe "#stop" do
+    let(:pid_file) { File.join(@work, "services/search/pid") }
+    let(:silent) { ->(_port) { } }
+
+    before do
+      install("elasticsearch")
+      service.start
+      File.write(pid_file, "4242\n")
+      allow(Process).to receive(:kill)
+    end
+
+    it "stops the run's node, and keeps the record that later steps check" do
+      service.stop
+      expect(Process).to have_received(:kill).with("TERM", 4242)
+      expect(File).not_to exist(pid_file)
+      expect(service(answers: silent).problem).to match(/not answering/)
+    end
+
+    it "stops a node that does not answer when its command line is the run's" do
+      service(answers: silent, process: ->(_) { "java -E cluster.name=#{name}" }).stop
+      expect(Process).to have_received(:kill).with("TERM", 4242)
+    end
+
+    it "leaves a process alone that took over the PID of a crashed node" do
+      service(answers: silent, process: ->(_) { "/usr/bin/vim notes.txt" }).stop
+      service(answers: ->(_) { { "cluster_name" => "other" } }).stop
+      expect(Process).not_to have_received(:kill)
+    end
+  end
+
+  it "never lets a step inherit a search port" do
+    expect(NewsmastUpgrade::CLEAN_ENV).to include("NEWSMAST_UPGRADE_ES_PORT" => nil)
   end
 
   it "has no host settings, and nothing to check, before it starts" do

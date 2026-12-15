@@ -130,9 +130,24 @@ RSpec.describe NewsmastUpgrade::Evidence do
       expect(with_host_specs({ "passed" => 0, "failed" => 0, "pending" => 2 })["verdict"]).to eq("failed")
     end
 
+    it "blocks when a required regression has pending examples, or is missing from a suite that passed" do
+      expect(with_host_specs({ "passed" => 2, "failed" => 0, "pending" => 1 })["blockers"])
+        .to eq([ "spec/integration/upstream_security_spec.rb (required regression) has pending examples" ])
+      expect(with_host_specs(nil)["blockers"]).to eq([ "spec/integration/upstream_security_spec.rb (required regression) not run" ])
+    end
+
+    it "blocks when the policy exempts the host suite, even with an older result" do
+      counts = { "spec/integration/upstream_security_spec.rb" => { "passed" => 3, "failed" => 0, "pending" => 0 } }
+      results = state["results"].merge("host-specs" => result(facts: { "examples" => counts }))
+      report = build(state(results), policy: policy, not_applicable: { "host-specs" => "no host here" })
+      expect(report).to include("verdict" => "failed", "publishable" => false,
+                                "blockers" => [ "spec/integration/upstream_security_spec.rb (required regression) not run" ])
+    end
+
     it "says what is missing before the steps ran" do
       report = build(state({}), policy: policy)
       expect(report["security"].first["status"]).to eq("not run")
+      expect(report).to include("verdict" => "incomplete", "blockers" => [])
       expect(described_class.markdown(report)).to include("Not recorded: run `intake` with `--from`.")
     end
   end

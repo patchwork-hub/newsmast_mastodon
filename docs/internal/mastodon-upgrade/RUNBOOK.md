@@ -189,8 +189,9 @@ Three tools do most of the local work. None of them pushes, tags or deploys.
     - the migrations upstream added between the two tags (recorded by
       `intake`);
     - how each required regression in the host suite ran (recorded by
-      `host-specs`). A required regression that failed or never passed
-      blocks the report;
+      `host-specs`). One that failed, has pending examples or is missing
+      from a finished suite blocks the report, also when the policy marks
+      `host-specs` not applicable;
     - the allowed pending exceptions, with their owners and review dates.
   - The same results and inputs always render the same report.
   - Re-rendering keeps the `## Reviewer notes` section of `report.md`. To

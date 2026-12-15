@@ -335,10 +335,11 @@ module NewsmastUpgrade
           inputs = @inputs.call(gem_root: @gem_root, host_root: state["host_path"])
           started = @clock.call.iso8601
           blocked = unmet_dependency(state, step, Inputs.fingerprint(inputs), not_applicable)
+          begin_rewrite(run, state, step, phase, started, inputs) if blocked.nil? && TREE_WRITERS.include?(step)
           result = blocked ||
                    @runner.call(step, { "run_dir" => run.dir, "target" => state["target"], "from" => state["from"],
                                         "run_id" => run.id })
-          invalidate_dependents(state, step) if blocked.nil? && (TREE_WRITERS.include?(step) || result["status"] != "passed")
+          invalidate_dependents(state, step) if blocked.nil? && result["status"] != "passed"
           record = result.slice("status", "command", "exit_code", "counts", "seed", "evidence", "facts")
           record["detail"] = Evidence.redact(result["detail"], @env)
           record["command"] = Evidence.redact(record["command"], @env) if record["command"]
@@ -401,6 +402,18 @@ module NewsmastUpgrade
         result = state["results"][dependent]
         result["invalidated_by"] ||= "#{step} reran" if result
       end
+    end
+
+    # A step that rewrites a work tree or the database makes the earlier
+    # results for it untrue as soon as it starts. That is saved first, so an
+    # interrupted rerun leaves no old pass behind.
+    def begin_rewrite(run, state, step, phase, started, inputs)
+      invalidate_dependents(state, step)
+      state["results"][step] = {
+        "status" => "pending", "detail" => "started but did not finish; run it again", "phase" => phase,
+        "started_at" => started, "inputs_fingerprint" => Inputs.fingerprint(inputs)
+      }
+      run.write_state(state)
     end
 
     # Results that depend on a work tree changed outside bin/upgrade since
@@ -484,6 +497,11 @@ module NewsmastUpgrade
       # Planning blockers (a missing tool, an unknown previous release) are
       # checked again: one fixed since `plan` no longer vetoes the verdict.
       plan = plan_findings({ to: state["target"], from: state["from"], host: state["host_path"] })
+      # Planning expects the gemspec to lag behind, but a gem that still
+      # targets another version refuses to boot on this one.
+      unless (target = gemspec_target) == state["target"]
+        plan << { "level" => "blocker", "message" => "The gemspec targets Mastodon #{target || '?'}, not #{state['target']}." }
+      end
       report = Evidence.build(run_id: run.id, state: state, inputs: inputs, not_applicable: not_applicable, policy: policy,
                               plan: plan, work_trees: @work_trees.call(work_dir(run)))
       report.merge("next" => next_command(state, report["checks"], run, not_applicable))
@@ -510,7 +528,8 @@ module NewsmastUpgrade
   end
 
   # Variables a step must not inherit: the script starts its own services.
-  CLEAN_ENV = ([ "DATABASE_URL" ] + CLI::ENDPOINT_VARIABLES).to_h { |k| [ k, nil ] }.freeze
+  # The search port is set only from the run's own recorded node.
+  CLEAN_ENV = ([ "DATABASE_URL", SearchService::PORT_VARIABLE ] + CLI::ENDPOINT_VARIABLES).to_h { |k| [ k, nil ] }.freeze
 
   # Confirms, before a step writes to a database, that the PostgreSQL and
   # Redis on the run's sockets are the ones this run started: PostgreSQL's

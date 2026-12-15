@@ -15,12 +15,16 @@ module NewsmastUpgrade
   class SearchService
     BINARIES = %w[opensearch elasticsearch].freeze
     STATE = "search.json"
+    # Tells local_host_check.sh which search node to use.
+    PORT_VARIABLE = "NEWSMAST_UPGRADE_ES_PORT"
 
     # http: ->(port) { parsed JSON from GET / or nil }
     # spawn: ->(*command) { [output, success] }
     # port: -> { a free TCP port on 127.0.0.1 }
-    def initialize(work, run_id, env: ENV, http: nil, spawn: nil, port: nil, sleeper: ->(s) { sleep(s) }, timeout: 120)
+    # process: ->(pid) { the command line of a running process, or "" }
+    def initialize(work, run_id, env: ENV, http: nil, spawn: nil, port: nil, process: nil, sleeper: ->(s) { sleep(s) }, timeout: 120)
       @port = port || method(:free_port)
+      @process = process || ->(pid) { Open3.capture2e("ps", "-ww", "-p", pid.to_s, "-o", "command=").first }
       @dir = File.join(work, "services", "search")
       @run_id = run_id
       @env = env
@@ -42,7 +46,7 @@ module NewsmastUpgrade
     # has none.
     def host_env
       current = state
-      current ? { "NEWSMAST_UPGRADE_ES_PORT" => current["port"].to_s } : {}
+      current ? { PORT_VARIABLE => current["port"].to_s } : {}
     end
 
     def start
@@ -92,14 +96,31 @@ module NewsmastUpgrade
       identity["cluster_name"] == cluster_name ? nil : mismatch(identity)
     end
 
+    # Stops the run's node. A crashed node leaves its PID file behind and the
+    # system may give that PID to another process, so nothing is signalled
+    # unless it is this run's. search.json stays: it makes later steps refuse
+    # to run without the node.
     def stop
-      pid = File.read(File.join(@dir, "pid")).to_i
-      Process.kill("TERM", pid) if pid.positive?
-    rescue Errno::ENOENT, Errno::ESRCH
+      path = File.join(@dir, "pid")
+      pid = File.read(path).to_i
+      return unless pid.positive? && own_process?(pid)
+
+      Process.kill("TERM", pid)
+      FileUtils.rm_f(path)
+    rescue Errno::ENOENT, Errno::ESRCH, Errno::EPERM
       nil
     end
 
     private
+
+    # The node answers under the run's name, or (while it can't answer) the
+    # process was started with that name or with the run's directory.
+    def own_process?(pid)
+      return true if state && problem.nil?
+
+      command = @process.call(pid).to_s
+      command.include?("cluster.name=#{cluster_name}") || command.include?("#{@dir}/")
+    end
 
     def mismatch(identity)
       "the search node answering is cluster #{identity['cluster_name'].inspect}, not this run's #{cluster_name}"

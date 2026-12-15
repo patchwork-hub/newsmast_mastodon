@@ -31,6 +31,18 @@ RSpec.describe NewsmastUpgrade::CLI do
 
   def state = JSON.parse(File.read(File.join(@gem, "tmp/upgrade/4.7.8", run_id, "state.json")))
 
+  def write_gemspec(target)
+    File.write(File.join(@gem, "newsmast_mastodon.gemspec"), <<~RUBY)
+      Gem::Specification.new do |s|
+        s.name = "newsmast_mastodon"
+        s.version = "#{target}.0"
+        s.summary = "spec"
+        s.authors = [ "spec" ]
+        s.metadata["mastodon_version_requirement"] = "#{target}"
+      end
+    RUBY
+  end
+
   def pass_everything
     expect(upgrade("prepare", "--to", "4.7.8")).to eq(0)
     expect(upgrade("analyze", "--to", "4.7.8")).to eq(0)
@@ -42,15 +54,7 @@ RSpec.describe NewsmastUpgrade::CLI do
       @gem = gem
       git(gem, "init", "-q")
       File.write(File.join(gem, ".gitignore"), "/tmp/\n")
-      File.write(File.join(gem, "newsmast_mastodon.gemspec"), <<~RUBY)
-        Gem::Specification.new do |s|
-          s.name = "newsmast_mastodon"
-          s.version = "4.7.7.1"
-          s.summary = "spec"
-          s.authors = [ "spec" ]
-          s.metadata["mastodon_version_requirement"] = "4.7.7"
-        end
-      RUBY
+      write_gemspec("4.7.8")
       FileUtils.mkdir_p(File.join(gem, "config"))
       File.write(File.join(gem, "config/upgrade_policy.yml"), "version: 1\n")
       git(gem, "add", "-A")
@@ -82,6 +86,8 @@ RSpec.describe NewsmastUpgrade::CLI do
 
   describe "plan" do
     it "records inputs without credentials, and proposes the next command" do
+      write_gemspec("4.7.7")
+      git(@gem, "commit", "-qam", "old target")
       ENV["DB_HOST"] = "db.internal"
       ENV["REDIS_URL"] = "redis://user:hunter2@cache.internal:6380/1"
       expect(upgrade("plan", "--from", "4.7.7", "--to", "4.7.8")).to eq(0)
@@ -349,6 +355,29 @@ RSpec.describe NewsmastUpgrade::CLI do
       upgrade("report", "--to", "4.7.8")
       expect(check("host-specs")).to include("status" => "stale", "stale_inputs" => [ "fetch reran" ])
       expect(check("services")["status"]).to eq("passed")
+    end
+
+    it "keeps no old pass when a rerun that rewrites the database is interrupted" do
+      upgrade("plan", "--to", "4.7.8")
+      pass_everything
+      expect { upgrade("verify", "--to", "4.7.8", "--only", "host-db", runner: ->(*) { raise Interrupt }) }.to raise_error(Interrupt)
+
+      upgrade("report", "--to", "4.7.8")
+      expect(report_json).to include("verdict" => "incomplete", "publishable" => false)
+      expect(check("host-db")).to include("status" => "pending", "detail" => "started but did not finish; run it again")
+      expect(check("host-specs")).to include("status" => "stale", "stale_inputs" => [ "host-db reran" ])
+      expect(check("host-diff")["status"]).to eq("passed")
+      expect(upgrade("verify", "--to", "4.7.8", "--only", "host-specs")).to eq(3)
+    end
+
+    it "never publishes a gem whose gemspec targets another Mastodon version" do
+      write_gemspec("4.7.7")
+      git(@gem, "commit", "-qam", "old target")
+      expect(upgrade("plan", "--to", "4.7.8")).to eq(0)
+      pass_everything
+      upgrade("report", "--to", "4.7.8")
+      expect(report_json).to include("verdict" => "failed", "publishable" => false,
+                                     "blockers" => [ "The gemspec targets Mastodon 4.7.7, not 4.7.8." ])
     end
 
     it "does not invalidate dependents when services restart" do

@@ -99,8 +99,15 @@ module NewsmastUpgrade
       gates = gates(by_id, decisions, decision_fingerprint(inputs, work_trees))
       blockers = Array(plan || state["plan"]).select { |f| f["level"] == "blocker" }.map { |f| f["message"] }
       blockers += checks.select { |c| c["status"] == "failed" }.map { |c| "#{c['id']} failed: #{c['detail']}" }
-      security(policy, state.dig("results", "host-specs")).each do |r|
-        blockers << "#{r['file']} (required regression) #{r['status']}" if [ "failed", "no examples passed" ].include?(r["status"])
+      # An exempted host suite is no evidence, not even a result from before.
+      host_specs = state.dig("results", "host-specs") unless not_applicable.key?("host-specs")
+      security = security(policy, host_specs)
+      # "not run" is merely incomplete while host-specs still has to pass.
+      specs_settled = %w[passed not_applicable].include?(by_id["host-specs"]["status"])
+      security.each do |r|
+        next if r["status"] == "passed" || (r["status"] == "not run" && !specs_settled)
+
+        blockers << "#{r['file']} (required regression) #{r['status']}"
       end
       verdict = verdict(checks, blockers)
 
@@ -122,7 +129,7 @@ module NewsmastUpgrade
         "plan_history" => Array(state["plan"]),
         "outstanding" => outstanding(checks, gates),
         "migrations" => state.dig("results", "intake", "facts", "migrations"),
-        "security" => security(policy, state.dig("results", "host-specs")),
+        "security" => security,
         "exceptions" => exceptions(policy)
       }
     end
@@ -200,6 +207,7 @@ module NewsmastUpgrade
       return "not run" if counts.nil?
       return "failed" if counts["failed"].positive?
       return "no examples passed" if counts["passed"].zero?
+      return "has pending examples" if counts["pending"].to_i.positive?
 
       "passed"
     end
