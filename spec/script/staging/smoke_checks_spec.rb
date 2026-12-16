@@ -127,7 +127,9 @@ class FakeStagingHost
       when "statuses" then @statuses.values.select { |status| status["content"].include?(query["q"]) }
       when "hashtags"
         tags = @statuses.values.flat_map { |status| status["content"].scan(/#(\w+)/).flatten }
-        tags.select { |tag| @broken == :whole_hashtags ? tag == query["q"] : tag.start_with?(query["q"]) }.map { |tag| { "name" => tag } }
+        # Like Mastodon's index, which splits a term between letters and digits.
+        terms = query["q"].scan(/\d+|\D+/)
+        tags.select { |tag| tag == query["q"] || (@broken != :whole_hashtags && terms.all? { |term| tag.start_with?(term) }) }.map { |tag| { "name" => tag } }
       end
     answer(200, { query["type"] => results })
   end

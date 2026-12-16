@@ -35,6 +35,7 @@ module StagingSmoke
     FEED_WAIT = 60
     # Mastodon adds new records to the search index once a minute.
     INDEX_WAIT = 180
+    CONSONANTS = %w[b c d f g h j k l m n p q r s t v w x z].freeze
 
     attr_reader :notices
 
@@ -274,7 +275,10 @@ module StagingSmoke
 
     def new_hashtag
       # Short enough that its beginning fits the search index (15 characters).
-      tag = "smoke#{SecureRandom.hex(4)}"
+      # Without digits: the search splits a term between letters and digits,
+      # and then finds it only as a whole. Without vowels, so that it
+      # can't contain a filtered word.
+      tag = "smoke#{Array.new(8) { CONSONANTS.sample(random: SecureRandom) }.join}"
       publish({ "status" => "Synthetic tagged post ##{tag}" })
       tag
     end
