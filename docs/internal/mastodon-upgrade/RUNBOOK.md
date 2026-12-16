@@ -911,12 +911,21 @@ Only after all Phase E gates pass on the gem dev branch:
 3. Commit, push `<UPGRADE_BRANCH>`, deploy `csidnet-<TO_VERSION>-staging`.
 4. Run the [staging checks](staging-checks.md), then the rest of the smoke
    checklist by hand.
-5. Record the go/no-go decision in your report.
+5. Record the decision on staging in the go/no-go record
+   ([step 6](staging-checks.md#6-decide-on-staging)), and add `decision.md` to
+   your report.
 
 ## Phase G — Production
 
-1. Deploy `csidnet-<TO_VERSION>-production` once staging passes.
-2. Record deployment time and any issues in the report.
+1. Complete the production part of the go/no-go record
+   ([step 7](staging-checks.md#7-decide-on-production)): restore rehearsal,
+   backup, rollback owner and steps, restart steps, and a separate go decision.
+   Don't deploy while `check --stage production` reports anything.
+2. Deploy `csidnet-<TO_VERSION>-production`.
+3. Confirm the deployment
+   ([step 8](staging-checks.md#8-confirm-the-production-deployment)). If it is
+   blocked, the rollback owner decides.
+4. Record deployment time and any issues in the report.
 
 ---
 

@@ -207,6 +207,28 @@ jobs:
           cat "$RUNNER_TEMP/smoke/smoke.md" >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
 
+      # A healthy host must give a healthy sample, and a rehearsal's report must
+      # never start a go/no-go record.
+      - name: Sample the host's health and refuse a record
+        working-directory: host
+        env:
+          VERSION: ${{ steps.target.outputs.version }}
+          # No proxy with a certificate here.
+          HEALTH_URL: http://localhost:3000/health
+        run: |
+          {
+            bin/rails runner "$SCRIPTS/deployment_health.rb" "$RUNNER_TEMP/health.jsonl"
+            cat "$RUNNER_TEMP/health.jsonl"
+            jq -e --arg version "$VERSION" '.web_health == 200 and .mastodon_version == $version and .pending_migrations == 0
+              and (.search == "green" or .search == "yellow") and .sidekiq.processes > 0 and .sidekiq.missing_queues == []
+              and .sidekiq.processed > 0 and (.sidekiq.queues | type) == "object"' "$RUNNER_TEMP/health.jsonl"
+            code=0
+            ruby "$SCRIPTS/deployment_decision.rb" start --smoke "$RUNNER_TEMP/smoke/smoke.json" --record "$RUNNER_TEMP/record.yml" > "$RUNNER_TEMP/refused.txt" || code=$?
+            # Without the ::error:: marks: this refusal is what should happen.
+            sed 's/^::error:://' "$RUNNER_TEMP/refused.txt"
+            [ "$code" = 2 ] && grep -q "rehearsal on a local host" "$RUNNER_TEMP/refused.txt" && [ ! -e "$RUNNER_TEMP/record.yml" ]
+          } 2>&1 | tee "$LOGS/health.log"
+
       - name: Remove the accounts
         if: ${{ !cancelled() }}
         working-directory: host

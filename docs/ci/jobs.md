@@ -48,7 +48,9 @@ part of `ci-ok`.
 
 `Staging smoke rehearsal` runs the [staging checks](../internal/mastodon-upgrade/staging-checks.md)
 against a production-mode Mastodon with this checkout installed. It runs on pull
-requests that change the checks or the gem's code, and by hand. It never contacts
+requests that change the checks or the gem's code, and by hand. It also takes a
+health sample of that host, and checks that its report can't start a go/no-go
+record. It never contacts
 a deployed host, and isn't part of `ci-ok`.
 
 ## Host integration
