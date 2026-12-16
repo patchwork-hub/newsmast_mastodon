@@ -5,6 +5,9 @@
 > GitHub Copilot, Cursor, Codex, Gemini CLI or another), and how to check
 > its work. The [RUNBOOK](./RUNBOOK.md) stays the source of truth; you stay
 > responsible for review, release and deployment.
+>
+> This covers steps 2 to 4 of the [upgrade and release guide](./GUIDE.md), which has
+> the whole flow.
 
 ## How the pieces fit
 
@@ -29,7 +32,7 @@ four stops:
 
 ## 1. Prepare your machine (once per Mastodon version)
 
-The script needs the target host's own runtimes. For 4.7.8 that is Ruby
+The script needs the target host's own runtimes. For 4.7.9 that is Ruby
 4.0.10 and Node 24; check `.ruby-version` and `.nvmrc` at the tag.
 
 ```bash
@@ -53,7 +56,7 @@ Then check the machine without any AI involved. This runs everything up to
 the host specs and takes a few minutes the first time:
 
 ```bash
-script/upgrade/local_host_check.sh --from 4.7.7 --to 4.7.8
+script/upgrade/local_host_check.sh --from 4.7.7 --to 4.7.9
 ```
 
 If that passes, any later failure is about the upgrade, not your machine.
@@ -68,7 +71,7 @@ one production credentials or data.
 
 | Tool | Can it run the whole procedure? | How to start |
 | --- | --- | --- |
-| Claude Code (CLI, desktop, IDE) | Yes | `/upgrade-mastodon 4.7.7 4.7.8` |
+| Claude Code (CLI, desktop, IDE) | Yes | `/upgrade-mastodon 4.7.7 4.7.9` |
 | GitHub Copilot, agent mode (VS Code, JetBrains) | Yes | `/upgrade-mastodon` in Copilot Chat, then enter the versions |
 | OpenAI Codex CLI | Yes | Ask it to plan or verify the upgrade; it loads the `mastodon-upgrade` skill. Or paste the [kickoff prompt](#kickoff-prompt-for-any-agent) |
 | Cursor, Windsurf, Gemini CLI, Aider or another agent with a terminal | Yes | Paste the [kickoff prompt](#kickoff-prompt-for-any-agent) |
@@ -81,7 +84,7 @@ touches a gem override, authentication or federation.
 ### Kickoff prompt for any agent
 
 ```text
-Upgrade newsmast_mastodon from Mastodon 4.7.7 to 4.7.8.
+Upgrade newsmast_mastodon from Mastodon 4.7.7 to 4.7.9.
 
 Read docs/internal/mastodon-upgrade/ai-upgrade-procedure.md and follow it
 stage by stage. It is the whole task: don't search the repo beyond the files
@@ -97,10 +100,10 @@ wait for my answer. Never paste dev-credentials.env.
 Run the commands yourself and paste their output; never paste
 `dev-credentials.env`, `.env` files or production data.
 
-1. Run `script/upgrade/local_host_check.sh --from 4.7.7 --to 4.7.8`.
-2. Paste the procedure's Stage 1 section, `~/.cache/newsmast-upgrade/4.7.8/intake.md`,
+1. Run `script/upgrade/local_host_check.sh --from 4.7.7 --to 4.7.9`.
+2. Paste the procedure's Stage 1 section, `~/.cache/newsmast-upgrade/4.7.9/intake.md`,
    `summary.md`, the release notes, and the diff of each hooked file
-   (`git -C ~/.cache/newsmast-upgrade/4.7.8/pristine diff v4.7.7 v4.7.8 -- <file>`)
+   (`git -C ~/.cache/newsmast-upgrade/4.7.9/pristine diff v4.7.7 v4.7.9 -- <file>`)
    together with the gem module that hooks it.
 3. Ask for the impact table. Make the code changes and run the rest yourself,
    as for an upgrade by hand.
@@ -129,11 +132,11 @@ Start the assistant with the versions. While it works:
   it running:
 
   ```bash
-  ~/.cache/newsmast-upgrade/4.7.8/start-dev.sh
+  ~/.cache/newsmast-upgrade/4.7.9/start-dev.sh
   ```
 
   The admin login for `http://localhost:3000` is in
-  `~/.cache/newsmast-upgrade/4.7.8/dev-credentials.env`. If your assistant has
+  `~/.cache/newsmast-upgrade/4.7.9/dev-credentials.env`. If your assistant has
   no browser tool, it gives you the checklist and you click through it.
 - **STOP 3.** Do the checks in section 4 before you say yes.
 
@@ -145,7 +148,7 @@ STOP 3:
 1. **Re-run the gates yourself** on the branch the assistant made:
 
    ```bash
-   script/upgrade/local_host_check.sh --from 4.7.7 --to 4.7.8 --fresh
+   script/upgrade/local_host_check.sh --from 4.7.7 --to 4.7.9 --fresh
    ```
 
    The verdict and counts must match the report. `--fresh` rebuilds the host
@@ -175,15 +178,15 @@ command says what it needs and what to run next:
 
 ```bash
 bin/check-upstream-releases                                  # target and intermediate releases (read-only)
-bin/upgrade plan --from 4.7.7 --to 4.7.8 [--host PATH]       # prerequisites and blockers; starts a run
-bin/check-upgrade-impact /path/to/mastodon --from 4.7.7 --to 4.7.8 \
-  --decisions docs/internal/mastodon-upgrade/reports/impact-4.7.8.yml  # impact and security coverage matrix
-bin/upgrade prepare --to 4.7.8 --dry-run                     # what prepare would do
-bin/upgrade prepare --to 4.7.8
-bin/upgrade analyze --to 4.7.8
-bin/upgrade verify --to 4.7.8
-bin/upgrade status --to 4.7.8                                # stale or failed checks, and the next command
-bin/upgrade report --to 4.7.8                                # report.json and report.md for the run
+bin/upgrade plan --from 4.7.7 --to 4.7.9 [--host PATH]       # prerequisites and blockers; starts a run
+bin/check-upgrade-impact /path/to/mastodon --from 4.7.7 --to 4.7.9 \
+  --decisions docs/internal/mastodon-upgrade/reports/impact-4.7.9.yml  # impact and security coverage matrix
+bin/upgrade prepare --to 4.7.9 --dry-run                     # what prepare would do
+bin/upgrade prepare --to 4.7.9
+bin/upgrade analyze --to 4.7.9
+bin/upgrade verify --to 4.7.9
+bin/upgrade status --to 4.7.9                                # stale or failed checks, and the next command
+bin/upgrade report --to 4.7.9                                # report.json and report.md for the run
 ```
 
 None of these push, tag, open pull requests, file issues or deploy. Exit
@@ -195,7 +198,7 @@ gate.
 ## 6. Clean up
 
 ```bash
-script/upgrade/local_host_check.sh --to 4.7.8 --stop-services
+script/upgrade/local_host_check.sh --to 4.7.9 --stop-services
 ```
 
 The workdir `~/.cache/newsmast-upgrade/<TO>` is kept so the next run is

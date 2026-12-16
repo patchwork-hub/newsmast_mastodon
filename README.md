@@ -67,6 +67,12 @@ See [https://github.com/TheNewsmastFoundation/documentation/blob/main/newsmast-m
 
 ## Contributing
 
+To change, upgrade or release the gem:
+
+* [Development setup and pull requests](CONTRIBUTING.md)
+* [Branch, version and release rules](docs/release-flow.md)
+* [Upgrade and release guide](docs/internal/mastodon-upgrade/GUIDE.md): from a new Mastodon version to production, step by step
+
 Our governance policies and contributor guides are located in our main documentation repo:
 
 * [Contributing to Newsmast](https://github.com/TheNewsmastFoundation/documentation/blob/main/CONTRIBUTING.md)
