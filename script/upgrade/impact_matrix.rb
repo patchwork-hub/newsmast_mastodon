@@ -32,6 +32,11 @@ module ImpactMatrix
 
   class Error < StandardError; end
 
+  Tree = Struct.new(:upstream, :tag) do
+    def read(path) = upstream.read(tag, path)
+    def list(dir) = upstream.list(tag, dir)
+  end
+
   # Reads files at a tag of an upstream checkout.
   class Upstream
     attr_reader :root
@@ -46,12 +51,20 @@ module ImpactMatrix
     def changed(from, to) = git("diff", "--name-only", from, to).lines.map(&:strip).reject(&:empty?)
 
     def read(tag, path)
-      @cache[[ tag, path ]] ||= begin
+      # Also remembers a file that doesn't exist: most candidate paths don't.
+      @cache.fetch([ tag, path ]) do |key|
         # A blob only: `git show` also succeeds for a directory.
         out, _err, status = Open3.capture3("git", "-C", @root, "cat-file", "blob", "#{tag}:#{path}")
-        status.success? ? out.force_encoding(Encoding::UTF_8).scrub : nil
+        @cache[key] = status.success? ? out.force_encoding(Encoding::UTF_8).scrub : nil
       end
     end
+
+    def list(tag, dir)
+      @cache[[ tag, dir, :list ]] ||= git("ls-tree", "--name-only", tag, "#{dir}/").lines.map(&:strip)
+    end
+
+    # The files at one tag, as MethodDrift reads them.
+    def at(tag) = Tree.new(self, tag)
 
     def log(from, to) = git("log", "--format=%H %s", "#{from}..#{to}").lines.map(&:strip)
 
@@ -133,17 +146,17 @@ module ImpactMatrix
 
   def tag(version) = version.start_with?("v") ? version : "v#{version}"
 
-  # --- methods: every prepended gem method against the upstream method ----
+  # --- methods: every gem method in a host class against the upstream method ----
 
   def method_rows(upstream, from_tag, to_tag, gem_root, link)
     modules = MethodDrift.gem_modules(gem_root)
     initializer = File.join(gem_root, "config/initializers/prepend_concerns.rb")
-    MethodDrift.prepends(initializer).flat_map do |host_class, module_ref|
+    MethodDrift.hooks(initializer).flat_map do |host_class, module_ref, kind|
       resolved = MethodDrift.resolve_module(module_ref, modules)
       next [] unless resolved
 
       modules[resolved].flat_map do |mod|
-        MethodDrift.instance_definitions(mod).filter_map do |defn|
+        MethodDrift.overriding_definitions(mod, kind).filter_map do |defn|
           method_row(upstream, from_tag, to_tag, host_class, resolved, defn, gem_root, link)
         end
       end
@@ -151,13 +164,14 @@ module ImpactMatrix
   end
 
   def method_row(upstream, from_tag, to_tag, host_class, gem_module, defn, gem_root, link)
-    before = upstream_definition(upstream, from_tag, host_class, defn.name)
-    after = upstream_definition(upstream, to_tag, host_class, defn.name)
+    override = MethodDrift::Override.new(host_class: host_class, gem_module: gem_module, method_name: defn.name, singleton: defn.singleton)
+    before = upstream_definition(upstream.at(from_tag), override)
+    after = upstream_definition(upstream.at(to_tag), override)
     return nil if before.nil? && after.nil?
     return nil if before && after && before[:source] == after[:source]
 
-    calls_super = defn.node && MethodDrift.calls_super?(defn.node)
-    key = "#{host_class}##{defn.name}"
+    calls_super = defn.wraps
+    key = override.key
     gem_file = module_file(gem_root, gem_module)
     verdict, evidence =
       if after.nil?
@@ -175,18 +189,13 @@ module ImpactMatrix
             evidence: evidence, verdict: verdict, test: spec_for(gem_root, gem_file))
   end
 
-  # { file:, source:, params: } for an instance method in a class's own body.
-  def upstream_definition(upstream, tag, host_class, name)
-    MethodDrift.candidate_files(host_class).each do |path|
-      text = upstream.read(tag, path) or next
-      scopes = MethodDrift.index_scopes(Prism.parse(text).value)[host_class]
-      defs = scopes.flat_map { |scope| MethodDrift.instance_definitions(scope) }.select { |d| d.name == name }
-      next if defs.empty?
+  # { file:, source:, params: } of the upstream method that the gem's overrides.
+  def upstream_definition(files, override)
+    file, defs = MethodDrift.upstream_definitions(files, override)
+    return nil unless file
 
-      params = defs.map { |d| d.node&.parameters&.slice.to_s }.join(" | ")
-      return { file: path, source: defs.map(&:source).join("\n"), params: params }
-    end
-    nil
+    params = defs.map { |d| d.node&.parameters&.slice.to_s }.join(" | ")
+    { file: file, source: defs.map(&:source).join("\n"), params: params }
   end
 
   def module_file(gem_root, gem_module)
@@ -207,7 +216,7 @@ module ImpactMatrix
 
   def callback_rows(upstream, from_tag, to_tag, gem_root, changed, link)
     initializer = File.join(gem_root, "config/initializers/prepend_concerns.rb")
-    hooked = MethodDrift.prepends(initializer).map(&:first) + File.read(initializer, encoding: "UTF-8").scan(/^\s*([A-Z][\w:]*)\.(?:include|class_eval)\b/).flatten
+    hooked = MethodDrift.hooks(initializer).map(&:first) + File.read(initializer, encoding: "UTF-8").scan(/^\s*([A-Z][\w:]*)\.(?:include|class_eval)\b/).flatten
     hooked.uniq.sort.filter_map do |host_class|
       path = MethodDrift.candidate_files(host_class).find { |p| upstream.read(to_tag, p) || upstream.read(from_tag, p) }
       next unless path && changed.include?(path)
