@@ -507,8 +507,11 @@ step_dev_admin() {
     end
     user.password = password
     user.confirmed_at ||= Time.now.utc
-    user.approved = true
     user.save!
+    # After saving: Mastodon decides about a new user itself, from the
+    # registration mode, and an admin who waits for approval can do nothing.
+    user.update!(approved: true)
+    raise "The admin account cannot be used" unless user.functional?
     app = Doorkeeper::Application.find_or_create_by!(name: "newsmast upgrade check") do |a|
       a.redirect_uri = "urn:ietf:wg:oauth:2.0:oob"
       a.scopes = "read write follow push admin:read admin:write"

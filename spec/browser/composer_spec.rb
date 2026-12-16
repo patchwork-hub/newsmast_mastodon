@@ -58,12 +58,38 @@ RSpec.describe "The composer" do
     expect(page).to have_css(".detailed-status__meta .icon-link-off-icon")
 
     open_menu_and_click "Edit"
-    within(".compose-form") { expect(page).to have_button("Federated", disabled: true) }
+    within(".compose-form") { expect(page).to have_button("Local Only", disabled: true) }
     compose "Still only for us"
     within(".compose-form") { click_on "Update" }
     expect(page).to have_post("Still only for us")
     expect(status.reload).to be_local_only
     expect(ActivityPub::StatusUpdateDistributionWorker).to_not have_received(:perform_async)
+  end
+
+  it "keeps a reply to a local only post local, and then goes back to the author's choice" do
+    server_setting("Local only posts", true)
+    open_status post_by(bob.account, "Only for us", local_only: true)
+    within(".detailed-status__wrapper, .detailed-status__action-bar", match: :first) { expect(page).to have_content("Only for us") }
+    find(".detailed-status__action-bar").click_on "Reply"
+    within(".compose-form") { expect(page).to have_button("Local Only") }
+    compose "My answer"
+    within(".compose-form") { click_on "Reply" }
+    expect(page).to have_post("My answer")
+    expect(Status.find_by!(text: "My answer")).to be_local_only
+
+    within(".compose-form") { expect(page).to have_button("Federated") }
+  end
+
+  it "keeps a local only post local when it is redrafted" do
+    server_setting("Local only posts", true)
+    open_status post_by(bob.account, "Only for us", local_only: true)
+    open_menu_and_click "Delete & re-draft"
+    within(".modal-root__container") { click_on "Delete & redraft" }
+    within(".compose-form") { expect(page).to have_button("Local Only") }
+    compose "Again only for us"
+    publish
+    expect(page).to have_post("Again only for us")
+    expect(Status.sole).to have_attributes(text: "Again only for us", local_only: true)
   end
 
   it "offers no choice when local only posts are off" do

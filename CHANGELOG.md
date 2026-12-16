@@ -12,6 +12,7 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ### Added
 
+- An AI assistant, or a developer, can explore the upgraded app in a browser before a release (`docs/internal/mastodon-upgrade/ai-exploration.md`). `script/explore/start.sh` starts a local Mastodon with test accounts and content, `script/explore/missions.yml` lists what to try, and `script/explore/exploration.rb check` says what is still missing: a mission without a verdict or screenshot, a fix without a test, an unexplained error in the server's log, or a finding that a person has to decide about. The first report is `reports/exploration-4.7.9.yml`.
 - Browser tests of what the gem changes in Mastodon's web app (`spec/browser`), run by the `host-core` job on a clean Mastodon: the composer, feeds, filters and search, accounts, and admin pages. A test also fails on errors in the browser's console, server errors, failed jobs and logged errors, and each failure keeps a screenshot and a recording. `config/override_tests.yml` names the tests of every override, and the gem's specs fail when one has none. Overrides that only the apps use got API tests (`spec/requests/overridden_api_spec.rb`).
 - CI runs Mastodon's own browser and streaming tests with the gem installed, as part of the `host-core` job. Mastodon leaves them out by default, so nothing had tested its web app in a browser with the gem's composer. The job is blocked when they don't run or a file has no result, and keeps screenshots of failures.
 - The `Mastodon release monitor` workflow opens an issue for each new upgrade target, "Upgrade to Mastodon X.Y.Z", and one for a newer release line that isn't tracked yet (`script/upstream/write_release_issues.rb`). It updates only the generated section of issues it opened itself, keeps notes, and leaves closed issues alone. It writes nothing from an incomplete feed or when it can't read every existing issue. Only its `issues` job may write, and only issues. The repository variable `MASTODON_RELEASE_ISSUES` set to `off` stops it.
@@ -50,6 +51,9 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ### Fixed
 
+- A reply to a local only post, and a local only post that is deleted and redrafted, stay on this server. The web app sent both to other servers unless the author changed the choice by hand. The form to edit such a post now says "Local Only", not "Federated".
+- Content filters find a word next to punctuation, such as "casino!" or "(casino)". Before, only a space, `#`, `,` or `.` could follow it.
+- `script/upgrade/local_host_check.sh --prepare-dev` creates an admin account that can be used at once. On a new database it waited for approval, so the admin pages and its access token were refused.
 - Posts in a thread (`GET /api/v1/statuses/:id/context`) have their `patchwork_post_reactions` again. Mastodon 4.6 moved this endpoint to another controller, so the gem's addition no longer ran. A new spec fails when the gem adds to a method that Mastodon no longer has.
 - The label of local-only posts on admin pages has a translation.
 - The gem's copies of three pieces of Mastodon code take over the 4.7.9 fix for long hashtags. The two status search indexes leave out hashtags over 512 characters, and `Tag.find_or_create_by_names` skips an invalid hashtag instead of raising an error.
