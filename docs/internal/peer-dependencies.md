@@ -1,14 +1,14 @@
 # Peer dependencies
 
 This engine is designed to be mounted inside a Mastodon host application
-(Mastodon 4.7.7). Several runtime concerns are intentionally **not** declared as
+(Mastodon 4.7.9). Several runtime concerns are intentionally **not** declared as
 runtime dependencies in `newsmast_mastodon.gemspec` because the host Mastodon
 application already provides them. The engine expects the host application to
 include these gems at the versions the current host Mastodon release uses.
 
 ## Gems provided by the host Mastodon application
 
-| Gem | Host Mastodon 4.7.7 version | Why it is a peer dependency |
+| Gem | Host Mastodon 4.7.9 version | Why it is a peer dependency |
 | --- | --- | --- |
 | `sidekiq` | `8.1.6` | Background workers rely on `Sidekiq::Worker`. Kept as a development dependency in the gemspec only for local engine testing. |
 | `chewy` | `8.4.1` | Chewy indexes live under `app/chewy/newsmast_mastodon/` and the engine integrates with host Chewy configuration. |
@@ -19,7 +19,7 @@ include these gems at the versions the current host Mastodon release uses.
 
 The following gems are referenced directly in engine code and are now declared
 as runtime dependencies in `newsmast_mastodon.gemspec`, pinned to the versions
-used by Mastodon 4.7.7:
+used by Mastodon 4.7.9:
 
 | Gem | Gemspec constraint | Host version | Direct usage in engine |
 | --- | --- | --- | --- |

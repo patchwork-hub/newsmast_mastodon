@@ -1,0 +1,93 @@
+# Reviewed coverage of Mastodon 4.7.7 -> 4.7.9 (4.7.8 and 4.7.9). The format is
+# described in ../impact-decisions.example.yml. CI's `regressions` job runs
+# every test listed here and resolves the impact matrix from the results.
+advisories:
+  - id: GHSA-38fc-4fgh-83hr
+    summary: Open redirect for logged-out visitors via /deck//<domain>/<path>.json
+    url: https://github.com/mastodon/mastodon/security/advisories/GHSA-38fc-4fgh-83hr
+    fixed_in: [4.7.8]
+    commits: [4990c02b24]
+    gem_refs: [spec/integration/upstream_security_spec.rb]
+    tests:
+      # Mastodon has no test of its own for this.
+      - file: spec/integration/upstream_security_spec.rb
+        description: Upstream open redirect fix keeps logged-out visitors of /deck//<domain>/<path>.json on this server
+        previous:
+          fails_with: not to match
+    owner: "@TheNewsmastFoundation/newsmast"
+
+fixes:
+  # A security fix that Mastodon published without an advisory.
+  - id: "42329"
+    summary: A long hashtag stops posts from being indexed for search
+    url: https://github.com/mastodon/mastodon/pull/42329
+    tests:
+      - file: spec/models/concerns/tag_concern_spec.rb
+        description: NewsmastMastodon::Concerns::TagConcern in Mastodon skips a hashtag that is too long to be indexed
+        previous:
+          fails_with: "expected: [512]"
+      # Can't run on 4.7.7, which has no Tag.indexable.
+      - file: spec/integration/search_index_spec.rb
+  - id: "42215"
+    summary: A disabled user can change who may quote a post and revoke quotes
+    url: https://github.com/mastodon/mastodon/pull/42215
+    tests:
+      - suite: upstream
+        file: spec/requests/api/v1/statuses/interaction_policies_spec.rb
+        description: Interaction policies PUT /api/v1/statuses/:status_id/interaction_policy with a disabled user returns http forbidden
+        previous:
+          fails_with: not to have changed
+      - suite: upstream
+        file: spec/requests/api/v1/statuses/quotes_spec.rb
+        description: API V1 Statuses Quotes POST /api/v1/statuses/:status_id/quotes/:id/revoke with an OAuth token with a disabled user returns http forbidden
+        previous:
+          fails_with: not to have changed
+
+decisions:
+  # The three pieces of Mastodon code that the gem replaces, approved on 2026-12-16.
+  - row: method:Tag.find_or_create_by_names
+    verdict: compatible
+    by: Aung Kyaw Phyo
+    reason: The gem's copy skips an invalid hashtag, like Mastodon's. It still finds banned hashtags instead of creating them again.
+    tests:
+      - spec/models/concerns/tag_concern_spec.rb
+  - row: override:app/chewy/statuses_index.rb
+    verdict: compatible
+    by: Aung Kyaw Phyo
+    reason: The gem's copy has Mastodon's change (tags.indexable). It still differs only by leaving out banned posts.
+    tests:
+      - spec/integration/search_index_spec.rb
+      - spec/integration/prepend_concerns_spec.rb
+  - row: override:app/chewy/public_statuses_index.rb
+    verdict: compatible
+    by: Aung Kyaw Phyo
+    reason: The gem's copy has Mastodon's change (tags.indexable). It still differs only by leaving out banned posts.
+    tests:
+      - spec/integration/search_index_spec.rb
+      - spec/integration/prepend_concerns_spec.rb
+  # The new length validation: the gem's copy of find_or_create_by_names skips
+  # a hashtag that fails it.
+  - row: callback:Tag
+    tests:
+      - spec/models/concerns/tag_concern_spec.rb
+  - row: chewy:app/chewy/statuses_index.rb
+    tests:
+      - spec/integration/search_index_spec.rb
+      - spec/integration/prepend_concerns_spec.rb
+  - row: chewy:app/chewy/public_statuses_index.rb
+    tests:
+      - spec/integration/search_index_spec.rb
+      - spec/integration/prepend_concerns_spec.rb
+  # Mastodon's own file; the gem has no copy of it.
+  - row: chewy:app/chewy/tags_index.rb
+    tests:
+      - spec/integration/search_index_spec.rb
+  # SAML options only. The gem has no SAML code.
+  - row: initializer:config/initializers/3_omniauth.rb
+    tests:
+      - spec/integration/prepend_concerns_spec.rb
+  # Preloads a JSON-LD context for federation.
+  - row: initializer:config/initializers/json_ld_vcdi2.rb
+    tests:
+      - spec/integration/prepend_concerns_spec.rb
+      - { suite: upstream, file: spec/services/activitypub/process_activity_service_spec.rb }

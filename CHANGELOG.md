@@ -8,6 +8,8 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ## [Unreleased]
 
+## [4.7.9.0] - 2026-12-16
+
 ### Added
 
 - The `Mastodon release monitor` workflow opens an issue for each new upgrade target, "Upgrade to Mastodon X.Y.Z", and one for a newer release line that isn't tracked yet (`script/upstream/write_release_issues.rb`). It updates only the generated section of issues it opened itself, keeps notes, and leaves closed issues alone. It writes nothing from an incomplete feed or when it can't read every existing issue. Only its `issues` job may write, and only issues. The repository variable `MASTODON_RELEASE_ISSUES` set to `off` stops it.
@@ -39,12 +41,14 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ### Changed
 
+- Target Mastodon 4.7.9. Its security fixes (4.7.8: an open redirect, GHSA-38fc-4fgh-83hr; 4.7.9: long hashtags that stop search indexing; both: updated dependencies) need the 4.7.9 host. Updating this gem alone does not apply them.
 - `main` takes changes only by pull request with `ci-ok` green, for admins too (new ruleset `.github/rulesets/main.json`, in effect once an admin runs `script/ci/apply_rulesets.sh`). The release workflow's `sync-main` job therefore opens a pull request with the released commit and merges it when GitHub allows (`script/release/sync_main.rb`), instead of writing to `main`. `MAIN_SYNC_TOKEN` now also needs Pull requests write.
 - More checks are required before a change can be merged into a release branch or released. `ci-ok` and the release check now need the staging smoke rehearsal, which CI runs for every change that isn't only documentation or repository settings. A new ruleset, `.github/rulesets/release-branches-security.json`, requires `CodeQL` (new alerts, not only that the analysis ran), `dependency-review` and `lint-workflows`. It takes effect when an admin runs `script/ci/apply_rulesets.sh`. `bundler-audit` stays advisory.
 - The upgrade verification is required. `CI` calls it, `ci-ok` needs it, and `Verify release tag` requires each of its jobs and their evidence for the tagged commit, waiting up to 90 minutes instead of 45. Pull requests that only touch documentation or repository settings skip it (`script/ci/verification_scope.rb`), and so does `main`. Its artifacts are now named `verification-*`.
 
 ### Fixed
 
+- The gem's copies of three pieces of Mastodon code take over the 4.7.9 fix for long hashtags. The two status search indexes leave out hashtags over 512 characters, and `Tag.find_or_create_by_names` skips an invalid hashtag instead of raising an error.
 - `bin/check-method-drift` and `bin/check-upgrade-impact` (dev tooling, not packaged) no longer miss class methods, scopes, and methods defined in `included do` or `self.prepended`. They also find Mastodon's methods in a class's concerns (`Account::Search`). The check now tracks 35 more methods, 10 of which replace Mastodon's, such as `Tag.find_or_create_by_names`, which Mastodon changed in a 4.7.9 security fix.
 - The ruleset for release branches accepts a passing `ci-ok` only from GitHub Actions. Before, anyone with write access could post that status without CI having run. It takes effect when an admin runs `script/ci/apply_rulesets.sh`. New tests check that the required job exists and runs on every pull request, that a release waits for its evidence, and that only approved workflow jobs have write access. `docs/internal/mastodon-upgrade/failure-cases.md` lists every case that must be blocked, with its test.
 - `bin/upgrade verify` works on a machine that uses rbenv and a current Elasticsearch or OpenSearch. Replaying the 4.7.6 to 4.7.7 upgrade showed four problems. Host steps ran with the Ruby that started `bin/upgrade` instead of the host's. The `search` step never returned, because the search node kept the pipe it was read through open. The gem's specs failed in a host started with search on; they now use the database search, like Mastodon's own specs. And a missing host Ruby or a search engine without a working Java was only found minutes into `verify`: `plan` and `analyze` now report them.

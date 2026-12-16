@@ -35,9 +35,7 @@ module NewsmastMastodon
           def find_or_create_by_names(name_or_names)
             names = Array(name_or_names).map { |str| [ normalize_tag_name(str), str ] }.uniq(&:first)
 
-            names.map do |(normalized_name, display_name)|
-              # create!, like Mastodon: callers skip a hashtag that raises
-              # RecordInvalid. An unsaved tag would fail their whole update.
+            names.filter_map do |(normalized_name, display_name)|
               tag = begin
                 matching_name(normalized_name, false).first || create!(
                   name: normalized_name,
@@ -45,6 +43,10 @@ module NewsmastMastodon
                 )
               rescue ActiveRecord::RecordNotUnique
                 matching_name(normalized_name, false).first
+              rescue ActiveRecord::RecordInvalid
+                # Skip an invalid hashtag, like Mastodon: for example one that
+                # is too long to be indexed for search.
+                next
               end
               yield tag if block_given?
               tag
