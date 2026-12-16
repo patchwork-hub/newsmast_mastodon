@@ -22,7 +22,7 @@ RSpec.describe NewsmastUpgrade::CLI do
   end
 
   def cli(**options)
-    described_class.new(gem_root: @gem, out: out, err: err, runner: runner, clock: clock, env: {}, tool: ->(_) { true }, **options)
+    described_class.new(gem_root: @gem, out: out, err: err, runner: runner, clock: clock, env: {}, tool: ->(_) { true }, search: -> { }, **options)
   end
 
   def upgrade(*argv, **options) = cli(**options).run(argv)
@@ -120,6 +120,15 @@ RSpec.describe NewsmastUpgrade::CLI do
         expect(tool.call("x; touch #{bin}/pwned")).to be(false)
         expect(File).not_to exist(File.join(bin, "pwned"))
       end
+    end
+
+    it "blocks on a search engine that can't run, unless the policy says search doesn't apply" do
+      broken = -> { "elasticsearch doesn't run here: no java" }
+      expect(upgrade("plan", "--to", "4.7.8", search: broken)).to eq(3)
+      expect(out.string).to include("BLOCKER: elasticsearch doesn't run here: no java. verify needs")
+
+      File.write(File.join(@gem, "config/upgrade_policy.yml"), "upgrade_steps:\n  not_applicable:\n    - step: search\n      reason: none here\n")
+      expect(upgrade("plan", "--to", "4.7.8", search: broken)).to eq(0)
     end
 
     it "flags work on the release line itself" do

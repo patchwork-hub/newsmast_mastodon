@@ -18,6 +18,25 @@ module NewsmastUpgrade
     # Tells local_host_check.sh which search node to use.
     PORT_VARIABLE = "NEWSMAST_UPGRADE_ES_PORT"
 
+    # Why no search engine can start on this machine, or nil. Asking for the
+    # version runs its Java, which is what is usually missing.
+    def self.unusable(env: ENV, spawn: nil)
+      binary = BINARIES.find { |name| find_executable(name, env) }
+      return "Neither opensearch nor elasticsearch is on PATH" unless binary
+
+      spawn ||= ->(*command) { Open3.capture2e(*command).then { |out, st| [ out, st.success? ] } }
+      out, ok = spawn.call(find_executable(binary, env), "--version")
+      return if ok
+
+      variable = binary == "opensearch" ? "OPENSEARCH_JAVA_HOME" : "ES_JAVA_HOME"
+      "#{binary} doesn't run here: #{out.to_s.strip.lines.last.to_s.strip} (to use another Java, set #{variable})"
+    end
+
+    def self.find_executable(name, env)
+      env.fetch("PATH", "").split(File::PATH_SEPARATOR).map { |dir| File.join(dir, name) }
+         .find { |path| File.file?(path) && File.executable?(path) }
+    end
+
     # http: ->(port) { parsed JSON from GET / or nil }
     # spawn: ->(*command) { [output, success] }
     # port: -> { a free TCP port on 127.0.0.1 }
@@ -29,7 +48,7 @@ module NewsmastUpgrade
       @run_id = run_id
       @env = env
       @http = http || method(:get_root)
-      @spawn = spawn || ->(*command) { Open3.capture2e(*command).then { |out, st| [ out, st.success? ] } }
+      @spawn = spawn || method(:run_to_file)
       @sleeper = sleeper
       @timeout = timeout
     end
@@ -126,10 +145,15 @@ module NewsmastUpgrade
       "the search node answering is cluster #{identity['cluster_name'].inspect}, not this run's #{cluster_name}"
     end
 
-    def executable(name)
-      @env.fetch("PATH", "").split(File::PATH_SEPARATOR).map { |dir| File.join(dir, name) }
-          .find { |path| File.file?(path) && File.executable?(path) }
+    # The node goes on in the background with its starter's output. Reading that
+    # through a pipe would wait until the node stops, so it goes to a file.
+    def run_to_file(*command)
+      path = File.join(@dir, "logs", "start.log")
+      success = system(*command, in: File::NULL, out: path, err: %i[child out])
+      [ File.read(path), success == true ]
     end
+
+    def executable(name) = self.class.find_executable(name, @env)
 
     def free_port
       server = TCPServer.new("127.0.0.1", 0)

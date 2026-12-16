@@ -42,6 +42,7 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ### Fixed
 
+- `bin/upgrade verify` works on a machine that uses rbenv and a current Elasticsearch or OpenSearch. Replaying the 4.7.6 to 4.7.7 upgrade showed four problems. Host steps ran with the Ruby that started `bin/upgrade` instead of the host's. The `search` step never returned, because the search node kept the pipe it was read through open. The gem's specs failed in a host started with search on; they now use the database search, like Mastodon's own specs. And a missing host Ruby or a search engine without a working Java was only found minutes into `verify`: `plan` and `analyze` now report them.
 - Hashtag search with Elasticsearch or OpenSearch finds partial matches again. The gem filtered on an `is_banned` field that the hashtag index doesn't have, so only a hashtag typed in full was found. Mastodon's own search is used now; banned hashtags are unlisted, which keeps them out of the index.
 - `tootctl search deploy` no longer puts banned accounts into the account index. Mastodon's importer ignores the scope of the gem's index, so each deployment brought them back into search. Accounts that earlier deployments added stay in the index until it is rebuilt: run `bin/tootctl search deploy --reset-chewy` once. Search is incomplete while that runs.
 - Account search through the database leaves out accounts that asked to be deleted, as Mastodon 4.7 does, and `local_only` account search leaves out banned accounts.

@@ -172,7 +172,7 @@ RSpec.describe NewsmastUpgrade::Evidence do
     let(:fixed_inputs) { ->(**) { inputs } }
 
     def upgrade(*argv, clock: -> { Time.utc(2026, 12, 14, 12) }, env: {})
-      NewsmastUpgrade::CLI.new(gem_root: @gem, out: out, err: err, runner: ->(step, _c) { outcomes[step] }, inputs: fixed_inputs,
+      NewsmastUpgrade::CLI.new(gem_root: @gem, out: out, err: err, runner: ->(step, _c) { outcomes[step] }, inputs: fixed_inputs, search: -> { },
                                clock: clock, env: env, tool: ->(_) { true }).run(argv)
     end
 
