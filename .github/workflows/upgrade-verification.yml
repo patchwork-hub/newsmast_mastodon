@@ -841,6 +841,7 @@ jobs:
         run: ruby ../gem/script/ci/run_host_core.rb --dir "$EVIDENCE" --processes "$PROCESSES"
 
       - name: Install the browser
+        id: browser
         working-directory: host
         run: yarn run playwright install --with-deps chromium
 
@@ -857,6 +858,19 @@ jobs:
           CAS_ENABLED: "false"
         run: ruby ../gem/script/ci/run_host_core.rb --dir "$EVIDENCE" --browser "$((PROCESSES + 1))"
 
+      # spec/browser: what the gem changes, clicked through in the same browser.
+      - name: Run the gem's browser tests
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        working-directory: host
+        env:
+          LOCAL_DOMAIN: localhost:3000
+          LOCAL_HTTPS: "false"
+          PAM_ENABLED: "false"
+          OIDC_ENABLED: "false"
+          SAML_ENABLED: "false"
+          CAS_ENABLED: "false"
+        run: ruby ../gem/script/ci/run_host_core.rb --dir "$EVIDENCE" --gem-browser "$((PROCESSES + 1))"
+
       # Tests that never ran show up here as blocked.
       - name: Check the results
         if: ${{ !cancelled() }}
@@ -867,7 +881,8 @@ jobs:
           ruby gem/script/ci/check_coverage.rb host-core --dir "$EVIDENCE" \
             --to "$TO_MASTODON" --gem-version "$GEM_VERSION" --evidence-dir "$RUNNER_TEMP/checked"
 
-      # What the browser showed when a test failed.
+      # What the browser showed when a test failed, and for the gem's tests a
+      # recording (`playwright show-trace FILE`).
       - name: Keep the screenshots
         if: ${{ failure() }}
         run: |

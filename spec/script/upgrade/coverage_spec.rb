@@ -152,15 +152,17 @@ RSpec.describe "Upgrade coverage" do
 
     it "passes the host suite when every process did, and lists the failures in an annotation" do
       write("workers.json", [ { "name" => "1", "files" => [ "spec/a_spec.rb" ] }, { "name" => "2", "files" => [ "spec/b_spec.rb" ] },
-                              { "name" => "browser", "files" => [ "spec/b_spec.rb" ] } ])
+                              { "name" => "browser", "files" => [ "spec/b_spec.rb" ] },
+                              { "name" => "gem-browser", "files" => [ "/gem/spec/browser/c_spec.rb" ] } ])
       write_run("1", "upstream", example("spec/a_spec.rb"))
+      write_run("gem-browser", "upstream", example("/gem/spec/browser/c_spec.rb"))
       write_run("browser", "upstream", example("spec/b_spec.rb", description: "Clicks"))
       expect(run("host-core", "--dir", @dir, "--gem-version", "4.7.7.0")).to match([ 3, /blocked: Process 2: the upstream tests did not run/ ])
 
       write_run("2", "upstream", example("spec/b_spec.rb"))
       expect(run("host-core", "--dir", @dir, "--gem-version", "4.7.7.0", "--evidence-dir", "#{@dir}/out").first).to eq(0)
       expect(JSON.parse(File.read("#{@dir}/out/summary.json"))).to include(
-        "verdict" => "passed", "processes" => 3, "spec_files" => 2, "identity" => { "mastodon_version" => "4.7.7", "gem_version" => "4.7.7.0" }
+        "verdict" => "passed", "processes" => 4, "spec_files" => 3, "identity" => { "mastodon_version" => "4.7.7", "gem_version" => "4.7.7.0" }
       )
 
       write_run("2", "upstream", example("spec/b_spec.rb", "failed", message: "100% wrong"), example("spec/b_spec.rb", "failed", description: "B"))
@@ -175,7 +177,11 @@ RSpec.describe "Upgrade coverage" do
       write("workers.json", [ { "name" => "1", "files" => [ "spec/a_spec.rb" ] } ])
       expect(check.call).to match([ 3, /blocked: Mastodon's browser tests did not run/ ])
 
-      write("workers.json", [ { "name" => "1", "files" => [ "spec/a_spec.rb" ] }, { "name" => "browser", "files" => %w[spec/b_spec.rb spec/c_spec.rb] } ])
+      expect(check.call.last).to match(/blocked: The gem's browser tests did not run/)
+
+      write("workers.json", [ { "name" => "1", "files" => [ "spec/a_spec.rb" ] }, { "name" => "browser", "files" => %w[spec/b_spec.rb spec/c_spec.rb] },
+                              { "name" => "gem-browser", "files" => [ "/gem/spec/browser/d_spec.rb" ] } ])
+      write_run("gem-browser", "upstream", example("/gem/spec/browser/d_spec.rb"))
       write_run("browser", "upstream", example("spec/b_spec.rb"), example("spec/c_spec.rb", "pending"))
       expect(check.call).to match([ 3, /blocked: No browser test ran in spec\/c_spec.rb$/ ])
 
@@ -184,6 +190,10 @@ RSpec.describe "Upgrade coverage" do
 
       write_run("browser", "upstream", example("spec/b_spec.rb"), example("spec/c_spec.rb"))
       expect(check.call.first).to eq(0)
+
+      # Of the gem's own, not even one may be left out.
+      write_run("gem-browser", "upstream", example("/gem/spec/browser/d_spec.rb"), example("/gem/spec/browser/d_spec.rb", "pending", description: "Posts"))
+      expect(check.call).to match([ 3, /blocked: The browser test "Posts" was skipped/ ])
     end
 
     it "spreads many failures over annotations that GitHub keeps whole" do
@@ -245,6 +255,10 @@ RSpec.describe "Upgrade coverage" do
         expect(workers.last["files"]).to eq(%w[spec/a_spec.rb spec/b_spec.rb spec/d_spec.rb])
         expect(File.read("#{dir}/out/browser/console.log")).to match(/\A5\n--tag js --tag streaming .*spec\/d_spec.rb$/)
         expect(File.read("#{dir}/out/1/console.log")).not_to include("--tag")
+
+        expect(run.call("--gem-browser", "5")).to eq(0)
+        own = JSON.parse(File.read("#{dir}/out/workers.json")).last
+        expect(own).to include("name" => "gem-browser", "files" => include(end_with("/spec/browser/composer_spec.rb")).and(all(include("/spec/browser/"))))
 
         %w[a b d].each { |name| File.delete("#{dir}/host/spec/#{name}_spec.rb") }
         expect(run.call("--browser", "5")).to eq(2)
