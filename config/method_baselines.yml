@@ -1,6 +1,7 @@
 # Baselines for upstream Mastodon methods that newsmast_mastodon *replaces*:
-# instance methods (including attr_* accessors) defined in a module prepended
-# by config/initializers/prepend_concerns.rb that never call `super`.
+# methods that a module in config/initializers/prepend_concerns.rb puts in
+# their place without calling them. `Account#name` is an instance method or
+# attr_* accessor, `Account.name` a class method or scope.
 # Upstream changes inside these methods do not reach the running app, so
 # every upstream change must be reviewed and, if needed, ported into the
 # gem copy.
@@ -14,6 +15,36 @@
 # Entries are generated: edit only by running --update.
 ---
 methods:
+- key: Account#excluded_domain_by_server_setting_federation
+  gem_module: NewsmastMastodon::Concerns::AccountConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Account#follow_account?
+  gem_module: NewsmastMastodon::Concerns::AccountConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Account.advanced_search_for
+  gem_module: NewsmastMastodon::Concerns::AccountSearchConcern
+  upstream: true
+  upstream_file: app/models/concerns/account/search.rb
+  baseline_sha256: ecb3f1b269f5970ebcf2cd609c6b5b927b96cc8652c814ad74a9b016d9ad017e
+- key: Account.channel_admins
+  gem_module: NewsmastMastodon::Concerns::AccountConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Account.search_for
+  gem_module: NewsmastMastodon::Concerns::AccountSearchConcern
+  upstream: true
+  upstream_file: app/models/concerns/account/search.rb
+  baseline_sha256: e88519945400fad63e7584fcdf03b2ab9121a7ea03ac8a12607de89f52defc98
+- key: Account.without_banned
+  gem_module: NewsmastMastodon::Concerns::AccountConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
 - key: AccountSearchService#local_only_sql
   gem_module: NewsmastMastodon::Overrides::AccountSearchServiceExtension
   upstream: false
@@ -379,6 +410,46 @@ methods:
   upstream: true
   upstream_file: app/models/feed.rb
   baseline_sha256: b4faa064b2034a9ceb8ae3bb73669c8ea43c13c7b5503cd11c578886d6d37ec4
+- key: MediaAttachment#can_generate_alt?
+  gem_module: NewsmastMastodon::Concerns::MediaAttachmentConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: MediaAttachment#check_alt_text_enabled?
+  gem_module: NewsmastMastodon::Concerns::MediaAttachmentConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: MediaAttachment#check_user_desc?
+  gem_module: NewsmastMastodon::Concerns::MediaAttachmentConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: MediaAttachment#is_valid_content_type?
+  gem_module: NewsmastMastodon::Concerns::MediaAttachmentConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: MediaAttachment#locally_authored?
+  gem_module: NewsmastMastodon::Concerns::MediaAttachmentConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: MediaAttachment.attached
+  gem_module: NewsmastMastodon::Concerns::MediaAttachmentConcern
+  upstream: true
+  upstream_file: app/models/media_attachment.rb
+  baseline_sha256: 9cb6565be2b3adbb90bb442f8a32f169a3390280f82095ddf9674166cd16e905
+- key: MediaAttachment.unattached
+  gem_module: NewsmastMastodon::Concerns::MediaAttachmentConcern
+  upstream: true
+  upstream_file: app/models/media_attachment.rb
+  baseline_sha256: b6fec889b070bf498b2cb8c2416a46b32e3aeed9f6dd074ca2dc69474c20d405
+- key: Notification.direct_mentions_only
+  gem_module: NewsmastMastodon::Concerns::NotificationConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
 - key: NotifyService#call
   gem_module: NewsmastMastodon::Overrides::NotifyServiceExtension
   upstream: true
@@ -584,6 +655,91 @@ methods:
   upstream: true
   upstream_file: app/services/search_service.rb
   baseline_sha256: dc3f5272bde089d94e11bb51fc6f7b0848e952afb4e3f7e27822437f3b42c03b
+- key: Status#local_only?
+  gem_module: NewsmastMastodon::Concerns::StatusConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Status#mentioned_account?
+  gem_module: NewsmastMastodon::Concerns::StatusConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Status.domain_filter_by_server_setting_scope
+  gem_module: NewsmastMastodon::Concerns::StatusConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Status.fetch_reblogs
+  gem_module: NewsmastMastodon::Concerns::StatusConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Status.indexable
+  gem_module: NewsmastMastodon::Concerns::StatusConcern
+  upstream: true
+  upstream_file: app/models/concerns/status/search_concern.rb
+  baseline_sha256: bfc7ab8dc0c7c921409846e52f7a399ff024162f9353bbef2730a89037c78324
+- key: Status.tagged_without
+  gem_module: NewsmastMastodon::Concerns::StatusConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Status.without_banned
+  gem_module: NewsmastMastodon::Concerns::StatusConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Status.without_direct_statuses
+  gem_module: NewsmastMastodon::Concerns::StatusConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Status.without_local_only
+  gem_module: NewsmastMastodon::Concerns::StatusConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Status.without_original_statuses
+  gem_module: NewsmastMastodon::Concerns::StatusConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: StatusLengthValidator#default_max_chars
+  gem_module: LongPost::StatusLengthValidatorPatch
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: StatusLengthValidator#get_max_chars
+  gem_module: LongPost::StatusLengthValidatorPatch
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: StatusLengthValidator#too_long?
+  gem_module: LongPost::StatusLengthValidatorPatch
+  upstream: true
+  upstream_file: app/validators/status_length_validator.rb
+  baseline_sha256: 47924de9a24be6b615f348ef3a390762fd5eea9f42f10345fe44e73bfad31e08
+- key: StatusLengthValidator#validate
+  gem_module: LongPost::StatusLengthValidatorPatch
+  upstream: true
+  upstream_file: app/validators/status_length_validator.rb
+  baseline_sha256: e90a559afb6cb415ce0120e72c2f939ffafad5e55c2bba77032b4eddaeffcd0f
+- key: Tag.find_or_create_by_names
+  gem_module: NewsmastMastodon::Concerns::TagConcern
+  upstream: true
+  upstream_file: app/models/tag.rb
+  baseline_sha256: fc74dad2ac7832ffbd20baadac5688d8381c659435a3d272d5893d6825f1de96
+- key: Tag.matching_name
+  gem_module: NewsmastMastodon::Concerns::TagConcern
+  upstream: true
+  upstream_file: app/models/tag.rb
+  baseline_sha256: ff8a5a468e6718c001d2a423dfd4d2450dc2ee0a34ae6a532301efa7f4170e9e
+- key: Tag.normalize_tag_name
+  gem_module: NewsmastMastodon::Concerns::TagConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
 - key: UpdateStatusService#broadcast_updates!
   gem_module: NewsmastMastodon::Overrides::UpdateStatusServiceExtension
   upstream: true
@@ -594,6 +750,26 @@ methods:
   upstream: true
   upstream_file: app/models/user.rb
   baseline_sha256: 3b34db1b660a2a4081a9a0f3e57c45db2b2e4c8a30d26e0c864c0978cb947ece
+- key: User#render_and_send_devise_message
+  gem_module: NewsmastMastodon::Concerns::OverrideChangedPassword
+  upstream: true
+  upstream_file: app/models/user.rb
+  baseline_sha256: f93563cc865e41ef737e125f349de65b0393f6c3bf46bd16c1ac415aaf7a9506
+- key: User#send_password_change_notification
+  gem_module: NewsmastMastodon::Concerns::OverrideChangedPassword
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: User#skip_password_change_notification
+  gem_module: NewsmastMastodon::Concerns::OverrideChangedPassword
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: User#skip_password_change_notification=
+  gem_module: NewsmastMastodon::Concerns::OverrideChangedPassword
+  upstream: false
+  upstream_file:
+  baseline_sha256:
 - key: User::HasSettings#setting_default_privacy
   gem_module: NewsmastMastodon::Concerns::UserSettingExtend
   upstream: true

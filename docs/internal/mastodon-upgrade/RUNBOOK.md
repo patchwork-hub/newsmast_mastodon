@@ -482,9 +482,11 @@ what the table can't decide.
      versions side by side.
 
 4. Run the **replaced-method drift check** against a pristine checkout of
-   `v<TO_VERSION>`. A prepended gem method that never calls `super` replaces
-   the upstream method, so upstream fixes inside it (security fixes included)
-   are silently dropped. The check finds every such method automatically from
+   `v<TO_VERSION>`. A gem method that takes the place of Mastodon's without
+   calling it replaces the upstream method, so upstream fixes inside it
+   (security fixes included) are silently dropped. The check finds every such
+   instance method (`Account#name`), class method and scope (`Account.name`)
+   automatically from
    `config/initializers/prepend_concerns.rb` and compares each upstream method
    body with the baseline in
    [`config/method_baselines.yml`](../../../config/method_baselines.yml):
