@@ -120,8 +120,11 @@ Three tools do most of the local work. None of them pushes, tags or deploys.
   search node when it ends, so the next command it suggests for a retry
   includes `services` (and `search` where the retried steps need it).
 
-  `plan` blocks on missing tools: `git`, `ruby`, `bundle`, and the
-  PostgreSQL and Redis binaries. It also blocks when this checkout has no
+  `plan` blocks on missing tools: `git`, `ruby`, `bundle`, the PostgreSQL
+  and Redis binaries, and a search engine that can start. Homebrew's
+  Elasticsearch 7 has lost its own Java: set `ES_JAVA_HOME` to an installed
+  one. Once the host is fetched, `analyze` also fails when the Ruby it needs
+  isn't installed. `plan` also blocks when this checkout has no
   `v<FROM_VERSION>.N` tag, since then what the host runs now is unknown. It
   flags a gem checkout that is on a release line itself. Its findings are
   redacted, since a host pin can hold an authenticated Git URL. `status` and
@@ -137,7 +140,8 @@ Three tools do most of the local work. None of them pushes, tags or deploys.
   127.0.0.1 only, keeps its data in `work/services/search`, and its cluster
   name is derived from the run id. Before the host steps write anything,
   the run checks that the node on the recorded port answers with that name.
-  Host steps then run with `ES_ENABLED=true` against it. Without either
+  Host steps then run with `ES_ENABLED=true` against it. The gem's specs
+  don't use the index, as most of Mastodon's own don't. Without either
   engine the step is blocked; to accept that, list `search` under
   `upgrade_steps.not_applicable` in `config/upgrade_policy.yml` with a
   reason.
