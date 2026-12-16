@@ -4,6 +4,9 @@
 > and releases the `newsmast_mastodon` engine gem. It is **not** a guide for
 > downstream consumers upgrading the gem dependency in their own app.
 
+New here? Start with the [guide](./GUIDE.md), which has the whole flow as a short
+checklist.
+
 This is the single source of truth for upgrading the host Mastodon snapshot
 (`patchwork-mastodon`) together with the `newsmast_mastodon` engine gem.
 
@@ -295,16 +298,17 @@ are no `mastodon-X.Y.Z.N` branches. See
 ## Release intake (update at the start of each cycle — copy into your report)
 
 ```text
-FROM_VERSION:    4.7.6
-TO_VERSION:      4.7.7
-TARGET_TAG:      https://github.com/mastodon/mastodon/releases/tag/v4.7.7
-BASE_BRANCH:     patchwork-mastodon-4.7.6
-UPGRADE_BRANCH:  patchwork-mastodon-4.7.7
+FROM_VERSION:    4.7.7
+TO_VERSION:      4.7.9
+TARGET_TAG:      https://github.com/mastodon/mastodon/releases/tag/v4.7.9
+BASE_BRANCH:     patchwork-mastodon-4.7.7
+UPGRADE_BRANCH:  patchwork-mastodon-4.7.9
 CORE_REMOTE:     https://github.com/mastodon/mastodon.git
 GEM_REPO:        https://github.com/patchwork-hub/newsmast_mastodon
-GEM_BASE_BRANCH: mastodon-4.7.6    # latest gem branch for FROM_VERSION (or main if merged)
-GEM_DEV_BRANCH:  mastodon-4.7.7    # mastodon-<TO_VERSION>
-GEM_VERSION:     4.7.7.0           # released gem version pinned by the host
+GEM_BASE_BRANCH: mastodon-4.7.7    # release line for FROM_VERSION
+GEM_DEV_BRANCH:  mastodon-4.7.9    # release line for TO_VERSION; changes land by PR only
+GEM_WORK_BRANCH: feat/mastodon-4.7.9 # where the upgrade is made; never mastodon-…
+GEM_VERSION:     4.7.9.0           # released gem version pinned by the host
 HOST_MODIFICATION_POLICY: upstream snapshot + generated gem artifacts only;
                           all customization ships via newsmast_mastodon
 ```
@@ -367,7 +371,7 @@ The upgrade spans two repos and must happen in this order:
 ```mermaid
 flowchart TD
     A[Phase A-B: host creates clean branch from upstream tag] --> A2[Phase B.5: hook-point impact analysis]
-    A2 --> B[Phase C: gem dev branch + host points at branch]
+    A2 --> B[Phase C: gem work branch + host points at branch]
     B --> C[Phase D-E: migrate, boot, verify, drift check]
     C --> D[Phase RELEASE: signed tag vX.Y.Z.N on mastodon-X.Y.Z]
     D --> E[Phase F: host swaps branch -> release tag pin, ship to staging]
@@ -556,12 +560,21 @@ Every **Needs fix** row becomes a Phase C task.
 
 ## Phase C — Gem changes & temporary wiring
 
-1. In the gem, branch from `GEM_BASE_BRANCH`:
+1. A maintainer creates the release line from the head of `GEM_BASE_BRANCH`. It
+   is protected at once: changes land by pull request, and it can't be deleted.
 
    ```bash
    cd newsmast_mastodon
-   git checkout <GEM_BASE_BRANCH> && git pull --ff-only
-   git checkout -b <GEM_DEV_BRANCH>
+   git fetch origin
+   git push origin origin/<GEM_BASE_BRANCH>:refs/heads/<GEM_DEV_BRANCH>
+   ```
+
+   Make the upgrade on a work branch, and merge it by pull request into
+   `GEM_DEV_BRANCH`:
+
+   ```bash
+   git fetch origin
+   git switch --no-track -c <GEM_WORK_BRANCH> origin/<GEM_DEV_BRANCH>
    ```
 
 2. Update the compatibility contract:
@@ -593,13 +606,13 @@ Every **Needs fix** row becomes a Phase C task.
    bundle exec rspec spec/compatibility/migration_guard_spec.rb
    ```
 
-6. **Temporarily** point the host Gemfile at the dev branch for integration,
+6. **Temporarily** point the host Gemfile at the pushed work branch for integration,
    using the same repository defined in `GEM_REPO` from the Release intake block:
 
    ```ruby
    gem "newsmast_mastodon",
        git: "<GEM_REPO>",
-       branch: "<GEM_DEV_BRANCH>"
+       branch: "<GEM_WORK_BRANCH>"
    ```
 
    ```bash
@@ -840,7 +853,8 @@ example.
 
 ## Phase RELEASE — Tag the gem
 
-Only after all Phase E gates pass on the gem dev branch:
+Only after all Phase E gates pass and the upgrade pull request is merged into
+`<GEM_DEV_BRANCH>`:
 
 1. Confirm the consumer-facing deliverables, so any Mastodon `<TO_VERSION>`
    instance can install the gem without extra help:
@@ -864,9 +878,10 @@ Only after all Phase E gates pass on the gem dev branch:
      yarn build:production
      ```
 
-2. Date the `<GEM_VERSION>` entry in `CHANGELOG.md` through a PR into
-   `<GEM_DEV_BRANCH>`; require green CI.
-3. Merge, then tag the merged commit per [`release.md`](./release.md):
+2. Check that the `<GEM_VERSION>` entry in `CHANGELOG.md` has the release date. If
+   not, correct it through a PR into `<GEM_DEV_BRANCH>`; require green CI.
+3. Check that CI passed on the merged commit, then tag it, per
+   [`release.md`](./release.md#5-release-procedure):
 
    ```bash
    git checkout <GEM_DEV_BRANCH> && git pull --ff-only
