@@ -826,11 +826,12 @@ jobs:
           bin/rails assets:precompile
 
       # Creating a database runs the gem's migrations and rewrites
-      # db/schema.rb, so start each one from the released schema.
+      # db/schema.rb, so start each one from the released schema. The browser
+      # tests use the last one.
       - name: Create a database for each process
         working-directory: host
         run: |
-          for number in $(seq "$PROCESSES"); do
+          for number in $(seq "$((PROCESSES + 1))"); do
             TEST_ENV_NUMBER="$number" bin/rails db:prepare
             git checkout -- db/schema.rb
           done
@@ -838,6 +839,23 @@ jobs:
       - name: Run Mastodon's own specs
         working-directory: host
         run: ruby ../gem/script/ci/run_host_core.rb --dir "$EVIDENCE" --processes "$PROCESSES"
+
+      - name: Install the browser
+        working-directory: host
+        run: yarn run playwright install --with-deps chromium
+
+      # As in Mastodon's own test workflow: the address that the browser opens,
+      # and no single sign-on.
+      - name: Run Mastodon's browser and streaming tests
+        working-directory: host
+        env:
+          LOCAL_DOMAIN: localhost:3000
+          LOCAL_HTTPS: "false"
+          PAM_ENABLED: "false"
+          OIDC_ENABLED: "false"
+          SAML_ENABLED: "false"
+          CAS_ENABLED: "false"
+        run: ruby ../gem/script/ci/run_host_core.rb --dir "$EVIDENCE" --browser "$((PROCESSES + 1))"
 
       # Tests that never ran show up here as blocked.
       - name: Check the results
@@ -848,6 +866,15 @@ jobs:
         run: |
           ruby gem/script/ci/check_coverage.rb host-core --dir "$EVIDENCE" \
             --to "$TO_MASTODON" --gem-version "$GEM_VERSION" --evidence-dir "$RUNNER_TEMP/checked"
+
+      # What the browser showed when a test failed.
+      - name: Keep the screenshots
+        if: ${{ failure() }}
+        run: |
+          if [ -d host/tmp/capybara ]; then
+            mkdir -p "$RUNNER_TEMP/checked"
+            cp -R host/tmp/capybara "$RUNNER_TEMP/checked/screenshots"
+          fi
 
       - name: Upload host core evidence
         if: ${{ !cancelled() }}
