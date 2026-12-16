@@ -40,7 +40,7 @@ overrides:
   baseline_sha256: 04c40f2115ffd8be2df6974502231f18f451a1ee41a23d8e28748980d51dfbcc
 - path: app/chewy/statuses_index.rb
   upstream: true
-  baseline_sha256: 6c1d0973c72e90185fd99f06c4e58d1d355350c0c5ab277418b1c1ec874ad7d6
+  baseline_sha256: c57f253b0b32597c98995e7d93623a6eebe6465ac89062c647e38e245770b5a0
 - path: app/chewy/public_statuses_index.rb
   upstream: true
-  baseline_sha256: d4d4d30a9c8876db92510ddb0572135e729c3d06ecddf939361254330f1fdd55
+  baseline_sha256: 7ebf2b95497ee9b047e63cf96a53f79b66b02c8d6549ac688cdef0814b1ba1e4

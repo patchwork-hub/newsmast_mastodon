@@ -729,7 +729,7 @@ methods:
   gem_module: NewsmastMastodon::Concerns::TagConcern
   upstream: true
   upstream_file: app/models/tag.rb
-  baseline_sha256: fc74dad2ac7832ffbd20baadac5688d8381c659435a3d272d5893d6825f1de96
+  baseline_sha256: 3fb1c0afbeee32d9bb1180807592ed1a65a01f228eae71e92ab614939247915a
 - key: Tag.matching_name
   gem_module: NewsmastMastodon::Concerns::TagConcern
   upstream: true

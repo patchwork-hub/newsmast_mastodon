@@ -17,6 +17,7 @@ instructions; use the current runbook for a new cycle.
 | v4.6.5 → v4.6.10   | [report-4.6.10.md](./report-4.6.10.md) |
 | v4.6.10 → v4.7.6   | [report-4.7.6.md](./report-4.7.6.md) |
 | v4.7.6 → v4.7.7    | [report-4.7.7.md](./report-4.7.7.md) |
+| v4.7.7 → v4.7.9    | [report-4.7.9.md](./report-4.7.9.md) |
 
-[replay-4.7.7.md](./replay-4.7.7.md) is a later rehearsal of the last one with
+[replay-4.7.7.md](./replay-4.7.7.md) is a later rehearsal of v4.7.6 → v4.7.7 with
 `bin/upgrade`, not an upgrade.

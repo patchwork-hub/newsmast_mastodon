@@ -25,8 +25,10 @@ Examples:
 - `4.7.6.0` is the first gem release for Mastodon `4.7.6`.
 - `4.7.7` is for Mastodon `4.7.7`.
 - `4.7.7.0` is the first gem release for Mastodon `4.7.7`.
+- `4.7.9` is for Mastodon `4.7.9`.
+- `4.7.9.0` is the first gem release for Mastodon `4.7.9`.
 
-The `4.7.7.0` compatibility line is in development; verify publication before
+The `4.7.9.0` compatibility line is in development; verify publication before
 pinning it in a host.
 
 ## Prerequisites

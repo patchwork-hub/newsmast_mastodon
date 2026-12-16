@@ -41,7 +41,7 @@ Follow [`docs/release-flow.md`](docs/release-flow.md). In short:
    the branch `feat/…`, `fix/…`, `docs/…` or `chore/…` (never `mastodon-…`):
 
    ```bash
-   git switch mastodon-4.7.7 && git pull --ff-only
+   git switch mastodon-4.7.9 && git pull --ff-only
    git switch -c fix/my-change
    ```
 
