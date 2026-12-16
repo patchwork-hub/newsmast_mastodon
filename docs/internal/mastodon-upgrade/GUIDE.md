@@ -130,6 +130,8 @@ bin/upgrade report --to 4.7.9 --run <run-id>
 `verify` takes about 15 minutes.
 
 - [ ] The verdict is `passed`.
+- [ ] Let an AI assistant [explore the app in a browser](./ai-exploration.md), or do it by
+      hand. Decide about every open finding.
 - [ ] Write `reports/report-4.7.9.md` from the [template](./reports/report-template.md)
       and add it to the [list](./reports/README.md). Name what wasn't tested.
 
@@ -226,6 +228,7 @@ gh workflow run prepare-host-pin.yml --repo patchwork-hub/newsmast_mastodon -f t
 | [Runbook](./RUNBOOK.md) | Every upgrade step in detail; the source of truth |
 | [AI guide](./ai-upgrade-guide.md) | Machine setup, working with an AI assistant and checking its work |
 | [AI procedure](./ai-upgrade-procedure.md) | What the assistant itself follows |
+| [Exploring an upgrade](./ai-exploration.md) | Trying the upgraded app in a browser before a release |
 | [Release runbook](./release.md) | Tagging, the release workflow and the host handoff |
 | [Staging checks](./staging-checks.md) | Smoke checks and the go/no-go record |
 | [Failure cases](./failure-cases.md) | What must block an upgrade or a release, and the tests for it |

@@ -851,7 +851,8 @@ example.
    previous Mastodon and on the target. Its `verification-regressions`
    artifact has both results and the resolved impact matrix (`impact.md`).
 
-8. Manual smoke checklist:
+8. Manual smoke checklist. [Exploring an upgrade](./ai-exploration.md) covers
+   most of it with a browser, by an AI assistant or by hand:
    - [ ] Login / session (web)
    - [ ] Login with 2FA enabled
    - [ ] LDAP / PAM / SSO login (if enabled for this deployment)

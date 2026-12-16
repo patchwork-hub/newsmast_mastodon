@@ -52,7 +52,9 @@ module NewsmastMastodon
       def search_word_in_status(keyword)
         sanitized_text = text.gsub(/<br\s*\/?>/, " ").gsub(/<\/?p>/, " ")
         sanitized_text = ActionView::Base.full_sanitizer.sanitize(sanitized_text)
-        regex = /(?:^|\s)#{Regexp.escape(keyword)}(?:\s|[#,.]|(?=\z))/i
+        # As a word of its own, also next to punctuation ("casino!", "(casino)").
+        # Not in a hashtag, which has its own filter, nor in a mention or a link.
+        regex = /(?:^|[\s("'“‘«\[{¿¡])#{Regexp.escape(keyword)}(?:[\s#,.!?;:…)"'”’»\]}]|\z)/i
         !!(sanitized_text =~ regex)
       end
 

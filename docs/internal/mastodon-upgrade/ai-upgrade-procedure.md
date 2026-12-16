@@ -153,9 +153,12 @@ Wait until `http://localhost:3000` answers. Then:
    double-submit, local-only post, home/public/tag/list/account timelines,
    banned-keyword search, admin dashboard and the disabled-moderator denial,
    deep links, and one check per security entry.
-   - With a browser tool, sign in as the upgrade admin (the password in
-     `dev-credentials.env` is test data on localhost, so it may be typed into
-     the local login form) and take a screenshot for each item.
+   - With a browser tool, follow [Exploring an upgrade](./ai-exploration.md)
+     instead: the developer starts `script/explore/start.sh` in place of
+     `start-dev.sh`, and you work through its missions and the checklist items
+     they leave out. The password in `dev-credentials.env` is test data on
+     localhost, so it may be typed into the local login form.
+     `script/explore/exploration.rb check` must have no `MISSING` line.
    - Without one, give the developer the checklist and record their results.
    Record pass, fail or "not testable locally" (LDAP/SSO, ES-backed search)
    with the reason.

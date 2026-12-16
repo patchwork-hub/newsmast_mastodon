@@ -95,6 +95,7 @@ const initialState = ImmutableMap({
   idempotencyKey: null,
   tagHistory: ImmutableList(),
   federated: true,
+  default_federated: true, // The author's own choice, for new posts.
   localOnlyFeatureEnabled: false,
 
   // Quotes
@@ -139,6 +140,7 @@ function clearAll(state) {
     map.set('quoted_status_id', null);
     map.set('quote_policy', state.get('default_quote_policy'));
     map.set('isDragDisabled', false);
+    map.set('federated', state.get('default_federated'));
   });
 }
 
@@ -426,6 +428,8 @@ export const composeReducer = (state = initialState, action) => {
   case COMPOSE_FEDERATED_CHANGE:
     return state
       .set('federated', action.value)
+      // A choice for one reply is not a choice for the posts after it.
+      .update('default_federated', value => state.get('in_reply_to') ? value : action.value)
       .set('idempotencyKey', uuid());
   case COMPOSE_FEDERATED_INIT:
     return state
@@ -435,6 +439,8 @@ export const composeReducer = (state = initialState, action) => {
     return state.withMutations(map => {
       map.set('id', null);
       map.set('in_reply_to', action.status.get('id'));
+      // A reply to a local only post stays local too, unless the author says otherwise.
+      map.set('federated', state.get('default_federated') && !action.status.get('local_only'));
       map.set('text', statusToTextMentions(state, action.status));
       map.set('privacy', privacyPreference(action.status.get('visibility'), state.get('default_privacy')));
       map.set('focusDate', new Date());
@@ -545,6 +551,7 @@ export const composeReducer = (state = initialState, action) => {
     return state.withMutations(map => {
       map.set('text', action.raw_text || unescapeHTML(expandMentions(action.status)));
       map.set('in_reply_to', action.status.get('in_reply_to_id'));
+      map.set('federated', !action.status.get('local_only'));
       map.set('privacy', action.status.get('visibility'));
       map.set('media_attachments', action.status.get('media_attachments').map((media) => media.set('unattached', true)));
       map.set('focusDate', new Date());
@@ -583,6 +590,7 @@ export const composeReducer = (state = initialState, action) => {
       map.set('id', action.status.get('id'));
       map.set('text', action.text);
       map.set('in_reply_to', action.status.get('in_reply_to_id'));
+      map.set('federated', !action.status.get('local_only'));
       map.set('privacy', action.status.get('visibility'));
       map.set('media_attachments', action.status.get('media_attachments'));
       map.set('focusDate', new Date());
