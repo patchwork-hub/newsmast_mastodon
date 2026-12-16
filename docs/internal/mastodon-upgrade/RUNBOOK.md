@@ -823,8 +823,23 @@ example.
    LOCAL_DOMAIN=localhost:3000 LOCAL_HTTPS=false bundle exec rspec spec/system --tag js --tag streaming
    ```
 
-   CI's `host-core` job runs both for a clean Mastodon with the gem installed. When a
-   browser test fails, the artifact's `screenshots` folder shows what the browser did.
+   The gem's own browser tests are in `spec/browser` of this repository: the composer,
+   feeds, filters and search, accounts, and the admin pages that the gem changes. They
+   also fail when the server answers with an error, a job fails, or anything is logged as
+   an error. Run them from the host too:
+
+   ```bash
+   LOCAL_DOMAIN=localhost:3000 LOCAL_HTTPS=false \
+     ruby <gem>/script/ci/run_host_core.rb --dir tmp/gem-browser --gem-browser 1
+   ```
+
+   [`config/override_tests.yml`](../../../config/override_tests.yml) names the tests of
+   everything the gem changes in Mastodon. Add a line there with each new override: the
+   gem's specs fail without one, or when a test it names is gone.
+
+   CI's `host-core` job runs all of these for a clean Mastodon with the gem installed. When
+   a browser test fails, the artifact's `screenshots` folder shows what the browser did. For
+   the gem's tests it also has a recording, for `yarn run playwright show-trace FILE`.
    Its `verification-host-core` artifact must say `passed`. When an example
    fails because the gem changes that behaviour on purpose, list it under
    `host_core.known_failures` in

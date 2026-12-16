@@ -11,6 +11,8 @@ en:
       direct_message: "%{name} sent you a message"
       direct_message_attachment: "%{name} sent you an attachment"
       conversation_request: You have a new conversation request.
+  status:
+    local_only: Local only
   custom_passwords_mailer:
     reset_password_confirmation:
       greeting: Dear %{name},

@@ -14,7 +14,7 @@
 #
 #   ruby script/ci/check_coverage.rb host-core --dir DIR --to X.Y.Z --gem-version X.Y.Z.N [--evidence-dir OUT]
 #       DIR holds one numbered directory per process of run_host_core.rb, and
-#       workers.json. One of them must be the browser tests.
+#       workers.json. Mastodon's browser tests and the gem's must be among them.
 #
 # Exit status: 0 passed, 1 failed, 2 invalid invocation or configuration, 3
 # blocked: tests didn't run, which is not a pass.
@@ -152,14 +152,18 @@ module CheckCoverage
   end
 
   # Mastodon leaves these tests out by default, so that they ran has to be shown:
-  # each file needs an example that wasn't skipped.
+  # each file needs an example that wasn't skipped. None of the gem's may be.
   def browser_findings(workers, runs)
-    worker = workers.find { |entry| entry["name"] == RunHostCore::BROWSER }
-    return [ Verification.blocked("Mastodon's browser tests did not run") ] unless worker
+    { RunHostCore::BROWSER => "Mastodon's", RunHostCore::GEM_BROWSER => "The gem's" }.flat_map do |name, whose|
+      worker = workers.find { |entry| entry["name"] == name }
+      next [ Verification.blocked("#{whose} browser tests did not run") ] unless worker
 
-    examples = Array(runs.fetch(worker["name"]).report&.fetch("examples", nil)).reject { |example| example["status"] == "pending" }
-    missing = worker["files"] - examples.map { |example| CoverageCheck.path(example) }
-    missing.any? ? [ Verification.blocked("No browser test ran in #{missing.join(', ')}") ] : []
+      pending, ran = Array(runs.fetch(name).report&.fetch("examples", nil)).partition { |example| example["status"] == "pending" }
+      missing = worker["files"] - ran.map { |example| CoverageCheck.path(example) }
+      findings = missing.any? ? [ Verification.blocked("No browser test ran in #{missing.join(', ')}") ] : []
+      pending = [] unless name == RunHostCore::GEM_BROWSER
+      findings + pending.map { |example| Verification.blocked("The browser test #{example['full_description'].inspect} was skipped") }
+    end
   end
 
   def read_run(dir)

@@ -12,9 +12,13 @@
 #
 # They need the built frontend and Playwright's Chromium, and use port 3000.
 #
+# This gem's own browser tests (spec/browser) run the same way, as process 5:
+#
+#   ruby ../gem/script/ci/run_host_core.rb --dir DIR --gem-browser 5
+#
 # Process N uses the database that TEST_ENV_NUMBER=N selects, and its own Redis
 # database, so REDIS_URL must not be set (Mastodon prefers it). Writes
-# DIR/workers.json and DIR/<N or browser>/{results.json,identity.json,exit-code,console.log}
+# DIR/workers.json and DIR/<N, browser or gem-browser>/{results.json,identity.json,exit-code,console.log}
 # for script/ci/check_coverage.rb, which decides what the results mean.
 #
 # Exit status: 0 when every process ran to the end, whatever its examples did,
@@ -27,6 +31,8 @@ require "optparse"
 module RunHostCore
   IDENTITY = File.expand_path("../upgrade/suite_identity.rb", __dir__)
   BROWSER = "browser"
+  GEM_BROWSER = "gem-browser"
+  GEM_TESTS = File.expand_path("../../spec/browser", __dir__)
   # Mastodon's spec/rails_helper.rb excludes these tags.
   BROWSER_TAGS = %w[js streaming].freeze
   BROWSER_TEST = /[\s,(](?::(?:#{BROWSER_TAGS.join('|')})\b|(?:#{BROWSER_TAGS.join('|')}): true)/
@@ -38,19 +44,20 @@ module RunHostCore
     OptionParser.new do |o|
       o.on("--dir DIR") { |value| options[:dir] = File.expand_path(value) }
       o.on("--processes N", Integer) { |value| options[:processes] = value }
-      o.on("--browser N", Integer) { |value| options[:browser] = value }
+      o.on("--browser N", Integer) { |value| options.merge!(browser: value, name: BROWSER) }
+      o.on("--gem-browser N", Integer) { |value| options.merge!(browser: value, name: GEM_BROWSER) }
     end.parse!(argv)
     raise OptionParser::MissingArgument, "--dir" unless options[:dir]
     raise OptionParser::InvalidArgument, "--processes must be at least 1" unless options[:processes].positive?
-    raise OptionParser::InvalidArgument, "--browser must be at least 1" unless options[:browser].nil? || options[:browser].positive?
+    raise OptionParser::InvalidArgument, "--#{options[:name]} must be at least 1" unless options[:browser].nil? || options[:browser].positive?
     raise OptionParser::InvalidArgument, "unset REDIS_URL: the processes would share one Redis database" unless env["REDIS_URL"].to_s.empty?
 
-    files = Dir.glob("spec/**/*_spec.rb")
-    files.select! { |file| File.read(file, encoding: "UTF-8").match?(BROWSER_TEST) } if options[:browser]
+    files = Dir.glob(options[:name] == GEM_BROWSER ? "#{GEM_TESTS}/**/*_spec.rb" : "spec/**/*_spec.rb")
+    files.select! { |file| File.read(file, encoding: "UTF-8").match?(BROWSER_TEST) } if options[:name] == BROWSER
     raise OptionParser::InvalidArgument, "no #{'browser ' if options[:browser]}spec files here" if files.empty?
 
     workers =
-      if options[:browser] then [ { "name" => BROWSER, "number" => options[:browser].to_s, "files" => files.sort } ]
+      if options[:browser] then [ { "name" => options[:name], "number" => options[:browser].to_s, "files" => files.sort } ]
       else partition(files, options[:processes]).each.with_index(1).map { |group, number| { "name" => number.to_s, "number" => number.to_s, "files" => group } }
       end
     record(options[:dir], workers)
@@ -86,7 +93,7 @@ module RunHostCore
     target = File.join(dir, worker["name"])
     FileUtils.mkdir_p(target)
     env = { "TEST_ENV_NUMBER" => worker["number"], "NEWSMAST_SPEC_IDENTITY_PATH" => File.join(target, "identity.json") }
-    tags = worker["name"] == BROWSER ? BROWSER_TAGS.flat_map { |tag| [ "--tag", tag ] } : []
+    tags = [ BROWSER, GEM_BROWSER ].include?(worker["name"]) ? BROWSER_TAGS.flat_map { |tag| [ "--tag", tag ] } : []
     pid = Process.spawn(env, *command, *tags, "--require", IDENTITY, "--format", "progress",
                         "--format", "json", "--out", File.join(target, "results.json"), *worker["files"],
                         in: File::NULL, %i[out err] => File.join(target, "console.log"))
