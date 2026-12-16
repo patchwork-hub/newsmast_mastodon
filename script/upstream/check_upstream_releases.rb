@@ -29,10 +29,10 @@ module CheckUpstreamReleases
       @sleeper = sleeper
     end
 
-    def list(resource)
+    def list(resource, query = "")
       items = []
       (1..@max_pages).each do |page|
-        batch = get("repos/#{@repository}/#{resource}?per_page=#{PER_PAGE}&page=#{page}")
+        batch = get("repos/#{@repository}/#{resource}?#{query}per_page=#{PER_PAGE}&page=#{page}")
         raise ApiError, "#{resource} page #{page} is not a list" unless batch.is_a?(Array)
 
         items.concat(batch)
@@ -107,7 +107,7 @@ module CheckUpstreamReleases
       o.on("--snapshot PATH", "Tag targets recorded by an earlier run") { |v| options[:snapshot] = v }
       o.on("--write-snapshot PATH", "Record tag targets for the next run (only from a complete feed)") { |v| options[:write_snapshot] = v }
       o.on("--json PATH", "Also write the report as JSON") { |v| options[:json] = v }
-      o.on("--issue-preview PATH", "Write the issue a later, approved job would open to PATH (nothing remote)") { |v| options[:issue_preview] = v }
+      o.on("--issue-preview PATH", "Write the upgrade issue that the release monitor would open to PATH (nothing remote)") { |v| options[:issue_preview] = v }
     end.parse!(argv)
     raise OptionParser::NeedlessArgument, argv.join(" ") unless argv.empty?
 

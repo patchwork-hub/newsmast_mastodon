@@ -141,7 +141,8 @@ RSpec.describe "The repository's rules and workflows" do
     end
 
     expect(workflows.reject { |_file, workflow| workflow.key?("permissions") }).to be_empty # or GitHub's default applies
-    expect(writes).to contain_exactly("release.yml: github-release: contents", "security.yml: codeql: security-events")
+    expect(writes).to contain_exactly("release.yml: github-release: contents", "security.yml: codeql: security-events",
+                                      "mastodon-release-monitor.yml: issues: issues")
   end
 
   it "never count a local run of bin/upgrade as CI evidence" do

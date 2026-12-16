@@ -21,6 +21,7 @@ Paths are under `spec/script/`. **New** marks a test this review added.
 | B3 | Failures and stale results that disappear on resume, secrets in reports | `upgrade/evidence_spec.rb` |
 | B3 | A missing service that disappears on resume, a changed historical report | **New** in `upgrade/cli_spec.rb` |
 | C1 | Duplicates, an all-clear from an incomplete feed | `upstream/` |
+| C1 | A duplicate issue, lost notes, or a write to somebody else's issue | `upstream/write_release_issues_spec.rb` |
 | C2 | A renamed method, changed arguments under `super`, an indirect import, an unmapped advisory | `upgrade/impact_matrix_spec.rb` |
 | C3 | An edited local report, or a local run, that counts as evidence | **New** in `upgrade/cli_spec.rb` and `ci/repository_rules_spec.rb` |
 | D1 | Lost rows, a wrong owner, a pending migration, each on its own | `upgrade/database_upgrade_spec.rb` |
