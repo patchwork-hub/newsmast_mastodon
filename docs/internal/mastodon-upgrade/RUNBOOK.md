@@ -909,7 +909,8 @@ Only after all Phase E gates pass on the gem dev branch:
    checked only for shape. CI runs that mode in `host-integration`.
 
 3. Commit, push `<UPGRADE_BRANCH>`, deploy `csidnet-<TO_VERSION>-staging`.
-4. Re-run the smoke checklist in staging.
+4. Run the [staging checks](staging-checks.md), then the rest of the smoke
+   checklist by hand.
 5. Record the go/no-go decision in your report.
 
 ## Phase G — Production

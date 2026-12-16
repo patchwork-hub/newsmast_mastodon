@@ -1,0 +1,240 @@
+name: Staging smoke rehearsal
+
+# Runs script/staging/run_smoke_checks.rb against a Mastodon with this checkout
+# installed, set up as a deployed host is: production mode, the production
+# frontend, Sidekiq and a search server. It proves that the checks work before
+# an operator runs them on staging, and never contacts a deployed host. See
+# docs/internal/mastodon-upgrade/staging-checks.md.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/staging-smoke.yml
+      - script/staging/**
+      - app/**
+      - config/**
+      - db/**
+      - lib/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    # With pipefail, so `command | tee log` fails when the command does.
+    shell: bash
+
+jobs:
+  rehearse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: valkey/valkey:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      RAILS_ENV: production
+      NODE_ENV: production
+      LOCAL_DOMAIN: localhost:3000
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_USER: postgres
+      DB_PASS: postgres
+      DB_NAME: staging
+      REDIS_URL: redis://localhost:6379/0
+      ES_ENABLED: "true"
+      ES_HOST: localhost
+      ES_PORT: "9200"
+      # No mail leaves the runner.
+      SMTP_DELIVERY_METHOD: test
+      # Only for the database of this job.
+      SECRET_KEY_BASE: ci-only-secret-key-base-for-a-host-that-is-thrown-away-after-this-job
+      ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY: ci-only-primary-key-0000000000000
+      ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY: ci-only-deterministic-key-0000000
+      ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT: ci-only-key-derivation-salt-00000
+      BUNDLE_PATH: ${{ github.workspace }}/bundle
+      BUNDLE_FROZEN: "false"
+      BUNDLE_DEPLOYMENT: "false"
+      BUNDLE_WITHOUT: development:test
+      LOGS: ${{ github.workspace }}/logs
+      SCRIPTS: ${{ github.workspace }}/gem/script/staging
+
+    steps:
+      - name: Checkout gem
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          path: gem
+          persist-credentials: false
+
+      - name: Pick the Mastodon version
+        id: target
+        working-directory: gem
+        run: |
+          mkdir -p "$LOGS"
+          version="$(ruby -e 'print Gem::Specification.load("newsmast_mastodon.gemspec").metadata.fetch("mastodon_version_requirement")')"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout the target Mastodon
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          repository: mastodon/mastodon
+          ref: v${{ steps.target.outputs.version }}
+          path: host
+          persist-credentials: false
+
+      - name: Cache host gems
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: bundle
+          key: staging-smoke-gems-${{ runner.os }}-${{ hashFiles('host/.ruby-version', 'host/Gemfile.lock', 'gem/newsmast_mastodon.gemspec') }}
+          restore-keys: |
+            staging-smoke-gems-${{ runner.os }}-
+
+      - name: Setup runtime
+        uses: ./gem/.github/actions/setup
+        with:
+          ruby-version: .ruby-version
+          working-directory: host
+          bundler-cache: "false"
+          extra-packages: libicu-dev libpq-dev libvips-dev
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: host/.nvmrc
+          package-manager-cache: false
+
+      - name: Install the gem into the host
+        working-directory: host
+        run: |
+          {
+            ruby ../gem/script/ci/use_local_gem_in_host.rb . ../gem
+            bundle install --jobs 4
+            bin/rails newsmast_mastodon:install
+          } 2>&1 | tee "$LOGS/install.log"
+
+      # The translation extractor is a development dependency.
+      - name: Build the frontend
+        working-directory: host
+        run: |
+          {
+            command -v corepack || npm install --global corepack
+            corepack enable
+            NODE_ENV=development yarn install --immutable
+            yarn i18n:extract --throws
+            bin/rails assets:precompile
+          } 2>&1 | tee "$LOGS/frontend.log"
+
+      - name: Prepare the database and the search indexes
+        working-directory: host
+        run: |
+          {
+            ../gem/script/ci/start_search.sh opensearchproject/opensearch:2
+            bin/rails db:prepare
+            bin/tootctl search deploy
+          } 2>&1 | tee "$LOGS/database.log"
+
+      - name: Start web and Sidekiq
+        working-directory: host
+        run: |
+          nohup bundle exec puma -C config/puma.rb > "$LOGS/web.log" 2>&1 &
+          nohup bundle exec sidekiq > "$LOGS/sidekiq.log" 2>&1 &
+          for _ in $(seq 60); do
+            if curl --fail --silent --max-time 5 http://localhost:3000/health; then exit 0; fi
+            sleep 2
+          done
+          echo "The host did not answer within two minutes" | tee "$LOGS/start.log"
+          exit 1
+
+      # What the operator does on the staging host.
+      - name: Record the revision and create the accounts
+        working-directory: host
+        env:
+          SMOKE_ENVIRONMENT: staging
+        run: |
+          {
+            bin/rails runner "$SCRIPTS/deployed_revision.rb" "$RUNNER_TEMP/revision.json"
+            bin/rails runner "$SCRIPTS/smoke_accounts.rb" create "$RUNNER_TEMP/accounts.json" "$LOCAL_DOMAIN"
+          } 2>&1 | tee "$LOGS/accounts.log"
+
+      - name: Refuse a deployment that doesn't match
+        env:
+          VERSION: 0.0.0
+        run: |
+          jq -n --arg version "$VERSION" '{environment: "rehearsal", url: "http://localhost:3000", mastodon_version: $version}' > "$RUNNER_TEMP/wrong.json"
+          code=0
+          ruby "$SCRIPTS/run_smoke_checks.rb" --deployment "$RUNNER_TEMP/wrong.json" --revision "$RUNNER_TEMP/revision.json" \
+            --accounts "$RUNNER_TEMP/accounts.json" --out "$RUNNER_TEMP/wrong" > "$LOGS/mismatch.log" || code=$?
+          if [ "$code" != 1 ] || [ "$(jq '[.checks[] | select(.status != "blocked")] | length' "$RUNNER_TEMP/wrong/smoke.json")" != 0 ]; then
+            echo "::error::A deployment of another version was not refused (exit status ${code})"
+            exit 1
+          fi
+
+      - name: Run the smoke checks
+        env:
+          VERSION: ${{ steps.target.outputs.version }}
+        run: |
+          jq -n --arg version "$VERSION" '{environment: "rehearsal", url: "http://localhost:3000", mastodon_version: $version}' > "$RUNNER_TEMP/deployment.json"
+          code=0
+          ruby "$SCRIPTS/run_smoke_checks.rb" --deployment "$RUNNER_TEMP/deployment.json" --revision "$RUNNER_TEMP/revision.json" \
+            --accounts "$RUNNER_TEMP/accounts.json" --out "$RUNNER_TEMP/smoke" | tee "$LOGS/smoke.log" || code=$?
+          cat "$RUNNER_TEMP/smoke/smoke.md" >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+
+      - name: Remove the accounts
+        if: ${{ !cancelled() }}
+        working-directory: host
+        env:
+          SMOKE_ENVIRONMENT: staging
+        run: |
+          if [ ! -f "$RUNNER_TEMP/accounts.json" ]; then exit 0; fi
+          {
+            bin/rails runner "$SCRIPTS/smoke_accounts.rb" remove "$RUNNER_TEMP/accounts.json" "$LOCAL_DOMAIN"
+            bin/rails runner 'left = Account.where("username LIKE ?", "smoke\\_%").count + Doorkeeper::Application.where(name: "Newsmast smoke checks").count + UserRole.where("name LIKE ?", "Newsmast smoke checks%").count; abort "#{left} smoke check records are left" unless left.zero?'
+          } 2>&1 | tee "$LOGS/remove.log"
+
+      # The last lines of the newest logs, readable without opening the run.
+      - name: Show what failed
+        if: ${{ failure() }}
+        run: |
+          find "$LOGS" -name '*.log' -printf '%T@ %p\n' | sort -rn | cut -d ' ' -f 2- | sed -n 1,4p | while read -r log; do
+            text="$(tail -n 20 "$log" | cut -c 1-300 | tail -c 3000)"
+            text="${text//'%'/%25}"
+            echo "::error title=$(basename "$log")::${text//$'\n'/%0A}"
+          done
+
+      - name: Upload the report and the logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: staging-smoke-rehearsal
+          path: |
+            ${{ runner.temp }}/smoke
+            ${{ env.LOGS }}
+          if-no-files-found: warn
