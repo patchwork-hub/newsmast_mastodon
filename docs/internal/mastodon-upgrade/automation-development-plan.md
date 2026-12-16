@@ -98,7 +98,7 @@ Implement `bin/upgrade` in Ruby with small modules under `script/upgrade/`. Reus
 
 - [x] Add `.github/workflows/mastodon-release-monitor.yml` with manual dispatch and a proposed six-hour schedule. Start in report-only mode. Read supported release lines from reviewed configuration.
 - [x] Resolve official stable releases, intermediate tags and release notes. Handle maintenance lines separately. Flag missing notes, changed tag targets and unavailable data for human review.
-- [ ] After approval, enable a separate issue-writing job with minimal permissions. Use one stable issue key per target, update only the generated section and preserve human notes. Route notifications through an approved channel. _The issue key and body merge are built and previewed (`--issue-preview`); the writing job awaits approval._
+- [x] After approval, enable a separate issue-writing job with minimal permissions. Use one stable issue key per target, update only the generated section and preserve human notes. Route notifications through an approved channel. _The `issues` job of the monitor, approved on 2026-12-16. It starts once the next release brings the workflow to `main`. Notifications go to those who watch the repository._
 
 **Acceptance** Replaying the same feed creates no duplicates. Fixtures cover prereleases, backports, pagination, transient API failure and several intermediate releases. An incomplete feed never produces an all-clear result.
 

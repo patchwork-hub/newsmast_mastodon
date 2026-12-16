@@ -326,11 +326,21 @@ Run the same check locally with `bin/check-upstream-releases`, which needs
   tracked, and a tag that moved since the last complete run.
 
 A failed or truncated read makes the report `incomplete` and fails the job.
-An incomplete report is never an all-clear. The monitor opens no issues and
-notifies nobody yet. `--issue-preview PATH` writes the issue it would open:
-one per target under a stable key, rewriting only its generated section and
-keeping notes. Turning that on is a separate change that needs maintainer
-approval.
+An incomplete report is never an all-clear.
+
+The workflow then keeps one issue per target in this repository, "Upgrade to
+Mastodon X.Y.Z", and opens one for a newer release line that isn't tracked yet:
+
+- It changes only the generated section of issues it opened itself. Write notes
+  below it.
+- A newer release gets its own issue. Close the older one when you take the newer.
+- A closed issue is left alone and not opened again.
+- It mentions and assigns nobody. GitHub notifies those who watch the repository.
+
+To stop it, set the repository variable `MASTODON_RELEASE_ISSUES` to `off`. To see
+the issue without writing it, run the check locally with `--issue-preview PATH`.
+Scheduled runs use the workflow on `main`, so a change here takes effect with the
+next release.
 
 ## What to collect for each release
 
