@@ -27,6 +27,7 @@ Paths are under `spec/script/`. **New** marks a test this review added.
 | D2 | A broken import, translation drift, a failed index deployment, a wrong search result | `upgrade/verification_spec.rb` |
 | D3 | A required example that didn't run, whatever else passed | `upgrade/coverage_spec.rb` |
 | E1 | A failed release, a moved tag, an unexpected file, a local gem | `release/host_pin_spec.rb` |
+| E1 | A release that reaches `main` past its rules, or with other commits than the release | `release/sync_main_spec.rb` |
 | E2 | A mismatched deployment, a failed smoke test, a missing approval | `staging/` |
 | All | Write access for a workflow that wasn't approved for it | **New** `ci/repository_rules_spec.rb` |
 
@@ -54,8 +55,6 @@ Each new safeguard was broken on purpose once, and its test failed.
 
 An admin applies changes to these files with `script/ci/apply_rulesets.sh`.
 
-## For maintainers to decide
-
-Protect `main`? Only deleting it and force-pushing are refused today; a direct
-push isn't. Recommended, if the account behind `MAIN_SYNC_TOKEN` may still merge
-releases into it.
+`main` takes changes only by pull request, with `ci-ok` green (`main.json`). **Nobody
+is excepted, admins and the release job included**: most direct pushes to `main` came
+from admins. The release job opens a pull request instead.

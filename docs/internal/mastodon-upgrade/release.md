@@ -162,12 +162,15 @@ notes of an existing release instead of failing.
 
 Then its `sync-main` job merges the release into `main`, when `vX.Y.Z.N` is the
 highest release tag; a patch on an older line leaves `main` alone. It skips
-the merge when `main` already contains the tag, and uses GitHub's merge API, so
-the merge commit is signed by GitHub.
+the merge when `main` already contains the tag. `main` takes changes only by pull
+request, so the job opens one from `release-sync/vX.Y.Z.N`, a branch at the
+released commit, and merges it as soon as GitHub allows
+(`script/release/sync_main.rb`). It has no exception from the rules. GitHub signs
+the merge commit.
 
 The job needs the `MAIN_SYNC_TOKEN` repository secret: a fine-grained personal
-access token (or GitHub App token) for this repository only, with **Contents:
-Read and write** and **Workflows: Read and write**. `GITHUB_TOKEN` can't be
+access token (or GitHub App token) for this repository only, with **Contents**,
+**Pull requests** and **Workflows**, each **Read and write**. `GITHUB_TOKEN` can't be
 used because it may not update files under `.github/workflows/`, which releases
 often change. Without the secret the job fails with a message saying so; the
 GitHub Release is already created by then. To add it:
@@ -176,10 +179,12 @@ GitHub Release is already created by then. To add it:
 gh secret set MAIN_SYNC_TOKEN --repo patchwork-hub/newsmast_mastodon
 ```
 
-If the job reports a merge conflict, `main` has changes the release doesn't.
-Merge the tag into `main` by pull request, keep the release's version of each
-conflicting file, and merge that pull request with **Create a merge commit**
-(not squash), so `main` keeps the release's history and the next merge is clean.
+If the job fails, it leaves its pull request open and says why. After fixing the
+cause, run the job again, or merge the pull request with **Create a merge commit**.
+
+On a merge conflict, `main` has changes the release doesn't. Merge `main` into the
+`release-sync/` branch, keep the release's version of each conflicting file, and
+merge the pull request by hand.
 
 ## 6. Post-Release Verification
 
