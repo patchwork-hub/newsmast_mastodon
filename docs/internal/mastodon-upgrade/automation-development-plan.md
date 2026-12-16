@@ -173,7 +173,7 @@ The `regressions` and `host-core` jobs do this. Tests are mapped in `config/upgr
 
 1. Replay 4.7.6 → 4.7.7 locally against pinned historical refs and synthetic data. Use the [historical report](reports/report-4.7.7.md) as a comparison, preserving its original findings. Record any unavailable historical inputs. _Done on 2026-12-16: [replay](reports/replay-4.7.7.md)._
 2. Run new checks in advisory mode on a real upgrade alongside the current runbook. Compare results and investigate disagreements.
-3. Test negative cases from A1–E2, then enable required CI checks after maintainer review. Confirm branch and release rules refer to the correct job names. _Tested and confirmed on 2026-12-16: [failure cases](failure-cases.md). `CodeQL`, `dependency-review`, `lint-workflows` and the staging rehearsal are required since that review; protecting `main` is still open._
+3. Test negative cases from A1–E2, then enable required CI checks after maintainer review. Confirm branch and release rules refer to the correct job names. _Tested and confirmed on 2026-12-16: [failure cases](failure-cases.md). `CodeQL`, `dependency-review`, `lint-workflows` and the staging rehearsal are required since that review, and `main` takes changes only by pull request._
 4. Enable scheduled issue updates and draft PR creation separately after authorization. Verify reruns and failure recovery before enabling each write.
 5. Record elapsed time, hands-on time, CI minutes, unexpected pending examples, missing evidence and manual interventions. Use the pilot baseline to choose improvement targets.
 

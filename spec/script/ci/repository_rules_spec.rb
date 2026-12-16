@@ -107,6 +107,18 @@ RSpec.describe "The repository's rules and workflows" do
     expect(workflows.fetch("release.yml")[true]).to eq("push" => { "tags" => [ "v*" ] })
   end
 
+  # The people who can push to main are mostly admins, so an exception for them
+  # would leave it open. The release job uses a pull request too.
+  it "let main change only by a merged pull request that passed ci-ok, without exceptions" do
+    main = ruleset("main")
+
+    expect(main).to include("bypass_actors" => [], "conditions" => { "ref_name" => { "include" => [ "refs/heads/main" ], "exclude" => [] } })
+    expect(main["rules"].map { |entry| entry["type"] }).to include("deletion", "non_fast_forward", "pull_request")
+    expect(rule(main, "pull_request").dig("parameters", "allowed_merge_methods")).to eq([ "merge" ])
+    expect(required_checks("main")).to eq([ { "context" => "ci-ok", "integration_id" => actions } ])
+    expect(workflows.fetch("release.yml").dig("jobs", "sync-main", "steps").last["run"]).to include("ruby script/release/sync_main.rb ")
+  end
+
   it "publish a release only after the tag and its CI evidence are verified" do
     jobs = workflows.fetch("release.yml")["jobs"]
 
