@@ -200,6 +200,6 @@ For a release's fix, give the release it is in, so that older hosts are
 `not applicable` instead of failing.
 
 The `Staging smoke rehearsal` workflow runs all of this against a
-production-mode Mastodon on the runner, on pull requests that change the checks or
-the gem's code. Its report is marked as a rehearsal and never counts for staging: a go/no-go
+production-mode Mastodon on the runner. CI requires it for every change that isn't
+only documentation or repository settings, and for a release. Its report is marked as a rehearsal and never counts for staging: a go/no-go
 record can't be started from it.

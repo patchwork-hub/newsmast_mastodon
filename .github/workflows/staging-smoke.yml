@@ -5,23 +5,20 @@ name: Staging smoke rehearsal
 # frontend, Sidekiq and a search server. It proves that the checks work before
 # an operator runs them on staging, and never contacts a deployed host. See
 # docs/internal/mastodon-upgrade/staging-checks.md.
+#
+# ci.yml calls this workflow, so ci-ok and the release check require its job.
+# script/ci/verification_scope.rb decides which pull requests may skip it.
 
 on:
+  workflow_call:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - .github/workflows/staging-smoke.yml
-      - script/staging/**
-      - app/**
-      - config/**
-      - db/**
-      - lib/**
 
 permissions:
   contents: read
 
 concurrency:
-  group: staging-smoke-${{ github.ref }}
+  # github.workflow is the caller's name, so a manual run doesn't cancel CI's.
+  group: staging-smoke-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 defaults:

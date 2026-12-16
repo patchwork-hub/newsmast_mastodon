@@ -38,6 +38,7 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ### Changed
 
+- More checks are required before a change can be merged into a release branch or released. `ci-ok` and the release check now need the staging smoke rehearsal, which CI runs for every change that isn't only documentation or repository settings. A new ruleset, `.github/rulesets/release-branches-security.json`, requires `CodeQL` (new alerts, not only that the analysis ran), `dependency-review` and `lint-workflows`. It takes effect when an admin runs `script/ci/apply_rulesets.sh`. `bundler-audit` stays advisory.
 - The upgrade verification is required. `CI` calls it, `ci-ok` needs it, and `Verify release tag` requires each of its jobs and their evidence for the tagged commit, waiting up to 90 minutes instead of 45. Pull requests that only touch documentation or repository settings skip it (`script/ci/verification_scope.rb`), and so does `main`. Its artifacts are now named `verification-*`.
 
 ### Fixed

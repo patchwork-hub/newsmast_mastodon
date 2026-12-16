@@ -13,16 +13,28 @@ RSpec.describe "The repository's rules and workflows" do
     Dir[File.join(root, ".github/workflows/*.yml")].to_h { |path| [ File.basename(path), YAML.safe_load_file(path, aliases: true) ] }
   end
 
-  def ruleset(pattern) = rulesets.find { |rules| rules.dig("conditions", "ref_name", "include") == [ pattern ] }
+  def ruleset(name) = JSON.parse(File.read(File.join(__dir__, "../../../.github/rulesets/#{name}.json")))
 
   def rule(rules, type) = rules["rules"].find { |entry| entry["type"] == type }
 
-  def required_checks = rule(ruleset("refs/heads/mastodon-*"), "required_status_checks").dig("parameters", "required_status_checks")
+  def required_checks(name) = rule(ruleset(name), "required_status_checks").dig("parameters", "required_status_checks")
 
-  it "require a job that exists once and reports on every pull request" do
-    expect(required_checks.map { |check| check["context"] }).to eq([ "ci-ok" ])
+  # GitHub's IDs of the apps that report the checks.
+  def actions = 15_368
 
-    required_checks.each do |check|
+  def code_scanning = 57_789
+
+  def own_checks
+    (required_checks("release-branches") + required_checks("release-branches-security")).select { |check| check["integration_id"] == actions }
+  end
+
+  it "require ci-ok and the security checks" do
+    expect(required_checks("release-branches").map { |check| check["context"] }).to eq([ "ci-ok" ])
+    expect(required_checks("release-branches-security").map { |check| check["context"] }).to contain_exactly("CodeQL", "dependency-review", "lint-workflows")
+  end
+
+  it "require jobs that exist once and report on every pull request" do
+    own_checks.each do |check|
       found = workflows.select { |_file, workflow| workflow["jobs"].any? { |id, job| (job["name"] || id) == check["context"] } }
       expect(found.size).to eq(1), "#{check['context']} is a job of #{found.keys.inspect}"
 
@@ -30,28 +42,63 @@ RSpec.describe "The repository's rules and workflows" do
       job = workflow["jobs"].fetch(check["context"])
       expect(workflow[true]).to have_key("pull_request")
       expect(workflow[true]["pull_request"]).to be_nil # no path or branch filter
-      expect(job["if"]).to eq("always()") # a failed job it needs would skip it, and GitHub counts a skip as a pass
       expect(job).not_to have_key("strategy")
+      expect([ job, *job["steps"] ].select { |entry| entry.key?("continue-on-error") }).to be_empty
     end
   end
 
-  it "accept a required check only from GitHub Actions, not a status that somebody posted" do
-    expect(required_checks).to all(include("integration_id" => 15_368))
+  # GitHub counts a skipped job as a pass. Without always(), a failed job that
+  # ci-ok needs would skip it.
+  it "never let a required job be skipped on a pull request" do
+    conditions = own_checks.to_h do |check|
+      [ check["context"], workflows.values.filter_map { |workflow| workflow["jobs"][check["context"]] }.first["if"] ]
+    end
+
+    expect(conditions["ci-ok"]).to eq("always()")
+    expect(conditions["dependency-review"]).to start_with("${{ github.event_name == 'pull_request' || ")
+    expect(conditions["lint-workflows"]).to be_nil
+  end
+
+  # The `codeql` job passes when the analysis ran, whatever it found. GitHub
+  # reports new alerts in a check of its own, CodeQL.
+  it "require what CodeQL found, not only that it ran" do
+    expect(required_checks("release-branches-security")).to include("context" => "CodeQL", "integration_id" => code_scanning)
+
+    security = workflows.fetch("security.yml")
+    expect(security.dig("jobs", "codeql", "steps").map { |step| step["uses"].to_s }).to include(a_string_starting_with("github/codeql-action/analyze@"))
+    expect(security.dig("jobs", "codeql")).not_to have_key("if")
+  end
+
+  # A new release branch starts from a commit of the previous one, and CodeQL's
+  # check reports only on pull requests. ci-ok has to pass there too.
+  it "allow a new release branch without the security checks, but not without ci-ok" do
+    on_create = %w[release-branches release-branches-security].map do |name|
+      rule(ruleset(name), "required_status_checks")["parameters"]["do_not_enforce_on_create"]
+    end
+    expect(on_create).to eq([ nil, true ])
+  end
+
+  it "accept a required check only from the app that runs it, not a status that somebody posted" do
+    expect((required_checks("release-branches") + required_checks("release-branches-security")).map { |check| check["integration_id"] })
+      .to all(eq(actions).or(eq(code_scanning)))
   end
 
   it "keep every job that ci-ok needs from passing with a failed step" do
     ci = workflows.fetch("ci.yml")["jobs"]
-    jobs = ci.values + workflows.fetch("upgrade-verification.yml")["jobs"].values
+    jobs = ci.values + %w[upgrade-verification.yml staging-smoke.yml].flat_map { |file| workflows.fetch(file)["jobs"].values }
 
     expect(jobs.flat_map { |job| [ job, *job["steps"] ] }.select { |entry| entry.key?("continue-on-error") }).to be_empty
   end
 
   it "protect release branches without exceptions, and keep release tags where they are" do
-    branches = ruleset("refs/heads/mastodon-*")
-    tags = ruleset("refs/tags/v*")
+    branches = ruleset("release-branches")
+    tags = ruleset("release-tags")
 
     expect(rulesets.map { |rules| rules["enforcement"] }).to all(eq("active"))
-    expect(branches["bypass_actors"]).to be_empty
+    expect([ branches, ruleset("release-branches-security") ]).to all(include("bypass_actors" => [], "conditions" => hash_including(
+      "ref_name" => { "include" => [ "refs/heads/mastodon-*" ], "exclude" => [] }
+    )))
+    expect(tags.dig("conditions", "ref_name", "include")).to eq([ "refs/tags/v*" ])
     expect(branches["rules"].map { |entry| entry["type"] })
       .to include("deletion", "non_fast_forward", "required_signatures", "pull_request", "required_status_checks")
     expect(rule(branches, "pull_request").dig("parameters", "required_review_thread_resolution")).to be(true)
