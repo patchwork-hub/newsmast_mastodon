@@ -124,11 +124,12 @@ patch releases while hosts still run that Mastodon version.
 | Code changes come with a CHANGELOG entry | CI `changelog-policy` | Fails, unless a maintainer adds the `no-changelog` label |
 | `VERSION`, gemspec Mastodon requirement, README and latest CHANGELOG entry agree | spec `version_sync_spec.rb` | CI `test` fails |
 | Release branches: no direct pushes, no force-push, no deletion, signed commits, `ci-ok` green (reported by GitHub Actions, not posted by hand), review threads resolved | Ruleset `Release branches: protection` | GitHub refuses the push or the merge |
+| Pull requests into a release branch have no new CodeQL alerts, no risky new dependency and clean workflows (`CodeQL`, `dependency-review`, `lint-workflows`) | Ruleset `Release branches: security checks` | GitHub refuses the merge |
 | `main` carries the newest release | `Verify release tag` workflow, `sync-main` job | The job fails and says why (missing `MAIN_SYNC_TOKEN`, or a merge conflict to resolve by pull request) |
 | No `mastodon-*.*.*.*` or `mastodon-v*` branches | Ruleset `Release branches: no patch-level or v-prefixed branches` | GitHub refuses to create the branch |
 | Release tags can't be moved or deleted (repository admins can, for a same-day mistake before anyone pins it) | Ruleset `Release tags: immutable` | GitHub refuses the push |
 | The tag matches `VERSION`, is on `mastodon-X.Y.Z`, is annotated and signed with a key GitHub verifies, follows the previous patch level, and the specs, RuboCop and gem build pass | `Verify release tag` workflow | No GitHub Release is created; the run fails |
-| The tag's commit passed CI on `mastodon-X.Y.Z`: the newest push run of `ci.yml` for that exact commit, every required job, each upgrade verification job, valid evidence for the version | `Verify release tag` workflow, `ci-evidence` job (`script/release/check_ci_evidence.rb`) | No GitHub Release is created; the run fails. It waits up to 90 minutes for CI still running |
+| The tag's commit passed CI on `mastodon-X.Y.Z`: the newest push run of `ci.yml` for that exact commit, every required job, each upgrade verification job, the staging rehearsal, valid evidence for the version | `Verify release tag` workflow, `ci-evidence` job (`script/release/check_ci_evidence.rb`) | No GitHub Release is created; the run fails. It waits up to 90 minutes for CI still running |
 
 After a maintainer adds or removes a label, re-run the `release-flow` or
 `changelog-policy` job on the pull request: labels don't start a new CI run.

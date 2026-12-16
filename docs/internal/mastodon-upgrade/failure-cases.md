@@ -1,8 +1,7 @@
 # Failure cases
 
 What must be blocked, and the test that shows it is. This is the review of plan
-item E3, step 3, on 2026-12-16, for maintainers to read before more checks become
-required. The tests run in CI's `test` job.
+item E3, step 3, on 2026-12-16. The tests run in CI's `test` job.
 
 ## Cases
 
@@ -35,19 +34,28 @@ Each new safeguard was broken on purpose once, and its test failed.
 
 ## GitHub's rules
 
-The active rulesets match `.github/rulesets/`, apart from the change below.
-`ci-ok` is the right job name: it exists once, runs on every pull request and
-fails when a job it needs was skipped or failed.
+| Required on a release branch | Reported by | Ruleset |
+| --- | --- | --- |
+| `ci-ok`, which needs every CI job, the upgrade verification and the staging smoke rehearsal | GitHub Actions | `release-branches.json` |
+| `CodeQL`: no new high-severity alert or error | GitHub code scanning | `release-branches-security.json` |
+| `dependency-review`, `lint-workflows` | GitHub Actions | `release-branches-security.json` |
 
-**Found:** the rule accepted `ci-ok` from any source. Anyone with write access,
-or a tool using their token, could post a passing `ci-ok` status without CI
-having run. `release-branches.json` now accepts it only from GitHub Actions. **It
-applies once an admin runs `script/ci/apply_rulesets.sh`.**
+- **Each check counts only from the app that runs it.** Until 2026-12-16 the rule
+  accepted `ci-ok` from any source: anyone with write access, or a tool using their
+  token, could post it without CI having run.
+- **`CodeQL` isn't the `codeql` job.** The job passes when the analysis ran,
+  whatever it found. On
+  [#66](https://github.com/patchwork-hub/newsmast_mastodon/pull/66) it passed while
+  `CodeQL` reported a high-severity alert.
+- **`bundler-audit` isn't required.** A new advisory for a gem we already use would
+  block every pull request, related or not. It still runs on each one and weekly.
+- **The security checks don't apply to creating a release branch**, because `CodeQL`
+  reports only on pull requests. `ci-ok` does.
+
+An admin applies changes to these files with `script/ci/apply_rulesets.sh`.
 
 ## For maintainers to decide
 
-| Question | Recommendation |
-| --- | --- |
-| Require the `Security` jobs (`codeql`, `bundler-audit`, `dependency-review`, `lint-workflows`)? They run on every pull request, but a failed one doesn't block merging. | Yes, except `bundler-audit`: a newly published advisory would block every pull request, related or not. |
-| Require `rehearse` (staging smoke tests)? | Not as it is. It runs only when certain files change, so every other pull request would wait for it forever. Make it a job that `ci-ok` needs, with a scope check like `upgrade-verification`. |
-| Protect `main`? Only deleting it and force-pushing are refused today; a direct push isn't. | Yes, if the account behind `MAIN_SYNC_TOKEN` may still merge releases into it. |
+Protect `main`? Only deleting it and force-pushing are refused today; a direct
+push isn't. Recommended, if the account behind `MAIN_SYNC_TOKEN` may still merge
+releases into it.

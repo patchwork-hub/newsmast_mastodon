@@ -12,12 +12,13 @@ This repository uses multiple CI jobs for quality, compatibility, and security.
 | `CI` | `compatibility` | Runs upgrade-safety and version-sync compatibility specs. | Ruby 3.4. |
 | `CI` | `override-drift` | Compares the upstream files the gem overrides with upstream Mastodon at the gem's target version (`config/override_baselines.yml`). | Runs on every PR and push; no services. |
 | `CI` | `host-integration` | Installs this checkout into upstream Mastodon at the target version, runs `newsmast_mastodon:install` and the gem's migrations, re-runs them with `newsmast_mastodon:repair_migrations` to check they can run twice, then runs the full spec suite in host mode. | Postgres + Redis services; host's Ruby version. Runs on every PR and push. |
-| `CI` | `verification-scope` | Decides whether the upgrade verification applies (`script/ci/verification_scope.rb`). | No services. |
+| `CI` | `verification-scope` | Decides whether the upgrade verification and the staging rehearsal apply (`script/ci/verification_scope.rb`). | No services. |
 | `CI` | `upgrade-verification / database-upgrade` | Upgrades a database with data in it from released versions. | Skipped when out of scope, see below. Postgres + Redis services. |
 | `CI` | `upgrade-verification / frontend` | Builds the production frontend with the gem installed and checks translations, types and JavaScript tests. | As above; Node.js. |
 | `CI` | `upgrade-verification / search` | Deploys the search indexes and checks what each search returns. | As above; Elasticsearch and OpenSearch. |
 | `CI` | `upgrade-verification / regressions` | Runs the tests that cover this Mastodon release's changes on the previous and the target version, and resolves the impact matrix from the results. | As above. |
 | `CI` | `upgrade-verification / host-core` | Runs all of Mastodon's own specs with the gem installed. | As above; Node.js. |
+| `CI` | `staging-smoke / rehearse` | Runs the staging smoke checks against a production-mode Mastodon with the gem installed. | As above; Node.js and OpenSearch. |
 | `CI` | `ci-ok` | Aggregates required CI jobs into one stable merge gate. | Runs after required CI jobs complete. |
 | `Security` | `dependency-review` | Detects risky dependency changes. | Pull requests, and pushes to main (compares the commit before the push with the pushed commit). |
 | `Security` | `bundler-audit` | Scans resolved gem dependencies against RubySec advisories. | PR, push to main, and weekly schedule. |
@@ -47,11 +48,18 @@ part of `ci-ok`.
 ## Staging smoke rehearsal
 
 `Staging smoke rehearsal` runs the [staging checks](../internal/mastodon-upgrade/staging-checks.md)
-against a production-mode Mastodon with this checkout installed. It runs on pull
-requests that change the checks or the gem's code, and by hand. It also takes a
-health sample of that host, and checks that its report can't start a go/no-go
-record. It never contacts
-a deployed host, and isn't part of `ci-ok`.
+against a production-mode Mastodon with this checkout installed. `CI` calls it
+under the same conditions as the upgrade verification, and `ci-ok` and the release
+check need it. It can also be run by hand. It takes a health sample of that host
+too, and checks that its report can't start a go/no-go record. It never contacts a
+deployed host.
+
+## Required security checks
+
+A pull request into a release branch also needs `dependency-review`,
+`lint-workflows` and `CodeQL`. `CodeQL` is GitHub's own check: it fails on new
+alerts, while the `codeql` job only shows that the analysis ran. `bundler-audit`
+isn't required, because a new advisory would block unrelated pull requests.
 
 ## Host integration
 
