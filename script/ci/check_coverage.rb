@@ -14,7 +14,7 @@
 #
 #   ruby script/ci/check_coverage.rb host-core --dir DIR --to X.Y.Z --gem-version X.Y.Z.N [--evidence-dir OUT]
 #       DIR holds one numbered directory per process of run_host_core.rb, and
-#       workers.json.
+#       workers.json. One of them must be the browser tests.
 #
 # Exit status: 0 passed, 1 failed, 2 invalid invocation or configuration, 3
 # blocked: tests didn't run, which is not a pass.
@@ -24,6 +24,7 @@ require "json"
 require "optparse"
 require "yaml"
 require_relative "check_spec_results"
+require_relative "run_host_core"
 require_relative "../upgrade/coverage_check"
 require_relative "../upgrade/impact_matrix"
 
@@ -139,14 +140,26 @@ module CheckCoverage
     runs.each do |name, run|
       findings.concat(CoverageCheck.usable("Process #{name}", "upstream", run, mastodon_version: options[:to], gem_version: options[:gem_version]))
     end
+    findings.concat(browser_findings(workers, runs))
     merged = CoverageCheck::Run.new(report: { "examples" => runs.values.flat_map { |run| Array(run.report&.fetch("examples", nil)) } })
     failed, unused, excused = CoverageCheck.failures("Mastodon #{options[:to]}", "upstream", merged, known: config[:known],
                                                                                                      today: options[:today] || Date.today, complete: findings.empty?)
     findings.concat(failed)
     notices.concat(unused)
     summary = base_summary(options, "candidate" => { "upstream" => merged })
-    summary.merge!("processes" => runs.size, "spec_files" => workers.sum { |worker| worker["files"].size }, "known_failures" => excused)
+    summary.merge!("processes" => runs.size, "spec_files" => workers.flat_map { |worker| worker["files"] }.uniq.size, "known_failures" => excused)
     Verification::Result.new(findings, notices, summary)
+  end
+
+  # Mastodon leaves these tests out by default, so that they ran has to be shown:
+  # each file needs an example that wasn't skipped.
+  def browser_findings(workers, runs)
+    worker = workers.find { |entry| entry["name"] == RunHostCore::BROWSER }
+    return [ Verification.blocked("Mastodon's browser tests did not run") ] unless worker
+
+    examples = Array(runs.fetch(worker["name"]).report&.fetch("examples", nil)).reject { |example| example["status"] == "pending" }
+    missing = worker["files"] - examples.map { |example| CoverageCheck.path(example) }
+    missing.any? ? [ Verification.blocked("No browser test ran in #{missing.join(', ')}") ] : []
   end
 
   def read_run(dir)

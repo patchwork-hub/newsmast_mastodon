@@ -816,7 +816,15 @@ example.
    cd patchwork-mastodon && bundle exec rspec
    ```
 
-   CI's `host-core` job does this for a clean Mastodon with the gem installed.
+   Mastodon leaves out its browser and streaming tests by default. They need the
+   built frontend, and Chromium from `yarn run playwright install chromium`:
+
+   ```bash
+   LOCAL_DOMAIN=localhost:3000 LOCAL_HTTPS=false bundle exec rspec spec/system --tag js --tag streaming
+   ```
+
+   CI's `host-core` job runs both for a clean Mastodon with the gem installed. When a
+   browser test fails, the artifact's `screenshots` folder shows what the browser did.
    Its `verification-host-core` artifact must say `passed`. When an example
    fails because the gem changes that behaviour on purpose, list it under
    `host_core.known_failures` in
