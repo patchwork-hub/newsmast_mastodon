@@ -33,5 +33,35 @@ RSpec.describe NewsmastMastodon::Overrides::AppSignUpServiceExtension do
         expect(attrs[:last_sign_in_at]).to eq(attrs[:current_sign_in_at])
       end
     end
+
+    context "with brand account owner params" do
+      let(:account) { double("Account") }
+      let(:user) { double(skip_confirmation!: true, account: account) }
+      let(:ownership_service) { instance_double(NewsmastMastodon::AccountOwnershipService, call: nil) }
+
+      before do
+        allow(NewsmastMastodon::AccountOwnershipService).to receive(:new).and_return(ownership_service)
+        allow(ENV).to receive(:fetch).and_call_original
+        service.instance_variable_set(:@params, { email: "a@example.org", password: "Password123!", username: "adidas",
+                                                  first_name: "Jane", last_name: "Doe", authenticated_owner: "true" })
+      end
+
+      it "records the owner of the new account when enabled" do
+        allow(ENV).to receive(:fetch).with("BRAND_ACCOUNT_OWNERSHIP_ENABLED", "false").and_return("true")
+
+        service.send(:create_user!, nil)
+
+        expect(ownership_service).to have_received(:call)
+          .with(account, { first_name: "Jane", last_name: "Doe", authenticated_owner: true })
+      end
+
+      it "ignores owner params when disabled" do
+        allow(ENV).to receive(:fetch).with("BRAND_ACCOUNT_OWNERSHIP_ENABLED", "false").and_return("false")
+
+        service.send(:create_user!, nil)
+
+        expect(ownership_service).not_to have_received(:call)
+      end
+    end
   end
 end
