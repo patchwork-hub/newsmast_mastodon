@@ -330,6 +330,21 @@ methods:
   upstream: false
   upstream_file:
   baseline_sha256:
+- key: Auth::OmniauthCallbacksController#camfed_not_configured
+  gem_module: NewsmastMastodon::Concerns::CamfedOmniauthCallbacksExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Auth::OmniauthCallbacksController#camfed_username_invalid
+  gem_module: NewsmastMastodon::Concerns::CamfedOmniauthCallbacksExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Auth::OmniauthCallbacksController#camfed_username_taken
+  gem_module: NewsmastMastodon::Concerns::CamfedOmniauthCallbacksExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
 - key: Auth::SessionsController#handle_invalid_user_login
   gem_module: NewsmastMastodon::Concerns::CustomSessionBehavior
   upstream: false
@@ -745,6 +760,11 @@ methods:
   upstream: true
   upstream_file: app/services/update_status_service.rb
   baseline_sha256: a6ccf2683dd571aa976c6d2d1a1c8dd92a966a58a35278399de394ebb485ffb5
+- key: User#camfed_placeholder_email?
+  gem_module: NewsmastMastodon::Concerns::OverridePrepareNewUser
+  upstream: false
+  upstream_file:
+  baseline_sha256:
 - key: User#prepare_new_user!
   gem_module: NewsmastMastodon::Concerns::OverridePrepareNewUser
   upstream: true

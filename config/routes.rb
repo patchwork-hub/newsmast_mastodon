@@ -13,6 +13,15 @@ NewsmastMastodon::Engine.routes.draw do
 
   namespace :api, defaults: { format: "json" } do
     namespace :v1 do
+      namespace :camfed do
+        post "session", to: "sessions#create"
+        post "provision", to: "provisions#create"
+        get "usernames/:username/availability", to: "usernames#availability"
+        post "members/:sub/role", to: "members#role"
+        post "members/:sub/suspend", to: "members#suspend"
+        delete "members/:sub", to: "members#destroy"
+      end
+
       # --- accounts ---
       resources :custom_passwords, only: %i[create update] do
         collection do
@@ -81,6 +90,8 @@ NewsmastMastodon::Engine.routes.draw do
             post :read_all
           end
         end
+
+        get "/auth/cognito/logout", to: "auth/cognito_logouts#show"
       end
 
       post "/delete_account", to: "accounts#delete_account"
