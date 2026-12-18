@@ -5,8 +5,8 @@ require "json"
 
 # What upstream Mastodon has released since the version this gem targets.
 # Pure logic over GitHub API data (releases and tags of the upstream
-# repository); bin/check-upstream-releases fetches it. Report-only: nothing
-# here writes anywhere.
+# repository); bin/check-upstream-releases fetches it. Nothing here writes
+# anywhere: write_release_issues.rb writes the issues described here.
 #
 # An incomplete feed (a failed or truncated API read) never produces an
 # all-clear result.
@@ -138,11 +138,36 @@ module ReleaseMonitor
 
   def issue_title(report) = "Upgrade to Mastodon #{report.dig('target', 'tag')&.delete_prefix('v')}"
 
+  # The issues a report asks for: one for the upgrade target, and one for each
+  # newer release line that nobody decided on yet. None from an incomplete
+  # feed, which may name the wrong target.
+  def issues(report)
+    return [] if report["errors"].any?
+
+    target = { "key" => report["issue_key"], "title" => issue_title(report), "text" => markdown(report) } if report["target"]
+    lines = report["flags"].select { |f| f["kind"] == "untracked_line" }.map do |f|
+      line = f["tag"].delete_prefix("v")
+      { "key" => "#{ISSUE_KEY_PREFIX}:line-#{line}", "title" => "Decide whether to support Mastodon #{line}", "text" => <<~MARKDOWN }
+        ## Mastodon #{line} is released
+
+        [`#{report['repository']}`](https://github.com/#{report['repository']}/releases) has stable releases on the #{line} line, which this
+        gem doesn't follow. It targets Mastodon #{report['current']}.
+
+        To follow it, add `"#{line}"` to `tracked_lines` in `config/upstream_releases.yml`. The monitor then opens an issue for the upgrade.
+        Close this issue once that is decided.
+
+      MARKDOWN
+    end
+    [ target, *lines ].compact
+  end
+
   # The issue body for a report: the generated section between markers,
   # with everything outside it (human notes) kept from the existing body.
-  def issue_body(report, existing = nil)
-    generated = "#{BEGIN_MARK}\n<!-- #{report['issue_key']} -->\n#{markdown(report)}#{END_MARK}"
-    return "#{generated}\n\n## Notes\n\n_Add notes below this line; the monitor keeps them._\n" if existing.to_s.empty?
+  # GitHub's editor saves Windows line endings, which are not a change.
+  def issue_body(report, existing = nil, issue: { "key" => report["issue_key"], "text" => markdown(report) })
+    existing = existing.to_s.gsub("\r\n", "\n")
+    generated = "#{BEGIN_MARK}\n<!-- #{issue['key']} -->\n#{issue['text']}#{END_MARK}"
+    return "#{generated}\n\n## Notes\n\n_Add notes below this line; the monitor keeps them._\n" if existing.empty?
 
     pattern = /#{Regexp.escape(BEGIN_MARK)}.*?#{Regexp.escape(END_MARK)}/m
     existing.match?(pattern) ? existing.sub(pattern) { generated } : "#{generated}\n\n#{existing}"

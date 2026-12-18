@@ -31,7 +31,7 @@ Phase 4 can start alongside phase 3. Re-estimate after the first migration rehea
 
 - [x] Extend [CI](../../../.github/workflows/ci.yml) to retain console output and write separate RSpec JSON files for standalone and strict host runs. Preserve the RSpec exit code and upload sanitized evidence even on failure.
 - [x] Add `script/ci/check_spec_results.rb` and fixture tests. Validate summary counts against example outcomes. Require executed examples, a successful host boot and the expected suite identity.
-- [ ] Review the two pending host examples in the [4.7.7 report](reports/report-4.7.7.md) against a fresh run. Record only approved exceptions in `config/upgrade_policy.yml` with stable example identifier, suite, reason, owner and expiry. Keep standalone exclusions separate. Required regressions cannot be exempted. *Proposed:* `config/upgrade_policy.yml` lists the two examples that skip themselves in a host (dummy-app only, and SQLite only); confirm them against the first CI host run.
+- [x] Review the two pending host examples in the [4.7.7 report](reports/report-4.7.7.md) against a fresh run. Record only approved exceptions in `config/upgrade_policy.yml` with stable example identifier, suite, reason, owner and expiry. Keep standalone exclusions separate. Required regressions cannot be exempted. _Accepted on 2026-12-16, until 2027-06-30: the two examples that skip themselves in a host (dummy app only, and SQLite only). CI and the [replay](reports/replay-4.7.7.md) had no others._
 - [x] Change `ci-ok` to require success for every applicable job. Enumerate event-specific exceptions, including PR-only release-flow checks and the changelog check on manual dispatch. Align Phase E of the runbook with CI by setting `NEWSMAST_STRICT_HOST_BOOT=1` and documenting the host bundle setup.
 
 **Acceptance** Fixture tests reject missing or malformed reports, empty and all-pending suites, failed boot, nonzero exit, new or expired pending exceptions and a skipped required job. A known standalone exclusion cannot excuse a skipped host regression. Exercise pull request, release-branch push and manual dispatch policies.
@@ -98,7 +98,7 @@ Implement `bin/upgrade` in Ruby with small modules under `script/upgrade/`. Reus
 
 - [x] Add `.github/workflows/mastodon-release-monitor.yml` with manual dispatch and a proposed six-hour schedule. Start in report-only mode. Read supported release lines from reviewed configuration.
 - [x] Resolve official stable releases, intermediate tags and release notes. Handle maintenance lines separately. Flag missing notes, changed tag targets and unavailable data for human review.
-- [ ] After approval, enable a separate issue-writing job with minimal permissions. Use one stable issue key per target, update only the generated section and preserve human notes. Route notifications through an approved channel. _The issue key and body merge are built and previewed (`--issue-preview`); the writing job awaits approval._
+- [x] After approval, enable a separate issue-writing job with minimal permissions. Use one stable issue key per target, update only the generated section and preserve human notes. Route notifications through an approved channel. _The `issues` job of the monitor, approved on 2026-12-16. It starts once the next release brings the workflow to `main`. Notifications go to those who watch the repository._
 
 **Acceptance** Replaying the same feed creates no duplicates. Fixtures cover prereleases, backports, pagination, transient API failure and several intermediate releases. An incomplete feed never produces an all-clear result.
 
@@ -154,26 +154,26 @@ The `regressions` and `host-core` jobs do this. Tests are mapped in `config/upgr
 
 ### E1 · Prepare a reviewed host pin
 
-- [ ] Confirm host branch protections, default workflows and permitted automation identity. Keep orchestration in the gem repository or approved external tooling to preserve the clean host snapshot.
-- [ ] After the full signed release workflow succeeds, verify the tag and resolved commit again. Generate the host candidate from the official upstream snapshot with the released Git dependency, install files, regenerate artifacts and run A3 and integration checks.
-- [ ] Start with a local patch and PR description. Enable draft PR creation only after explicitly authorizing scoped host writes. Target the approved clean snapshot branch, preserve unrelated work and update the same draft on retry.
+- [x] Confirm host branch protections, default workflows and permitted automation identity. Keep orchestration in the gem repository or approved external tooling to preserve the clean host snapshot. _Recorded in [release.md](release.md), section 7: the host has no branch protection and no approved automation identity._
+- [ ] After the full signed release workflow succeeds, verify the tag and resolved commit again. Generate the host candidate from the official upstream snapshot with the released Git dependency, install files, regenerate artifacts and run A3 and integration checks. _Built as the `Prepare host pin` workflow. It needs a release whose CI ran the upgrade verification, so its first real run is with the release after 4.7.7.0._
+- [ ] Start with a local patch and PR description. Enable draft PR creation only after explicitly authorizing scoped host writes. Target the approved clean snapshot branch, preserve unrelated work and update the same draft on retry. _The patch and description are built; creating the draft PR awaits authorization._
 
 **Acceptance** A failed release, changed tag target, unexpected file or local dependency prevents handoff. A successful rehearsal yields one reviewable diff with links to both repositories' evidence. No automatic merge or deployment occurs.
 
 ### E2 · Automate staging checks and record decisions
 
-- [ ] Trigger smoke tests only after an operator-approved staging deployment. Verify the deployed host and engine revisions before testing.
-- [ ] Use dedicated synthetic accounts for login, posting, edits, drafts, duplicate submissions, local-only posts, feeds, search and admin access. Cover release-specific fixes. Retain manual checks for environment-specific identity providers and federation where needed.
-- [ ] Record remaining manual checks, backup and restore rehearsal evidence, rollback owner, release-specific restart steps and operator decisions. Require a separate production go/no-go.
-- [ ] After approved deployment, record service health, error and queue trends, migration status and agreed smoke checks. Escalate failures to the operator. Follow the version-specific rollback plan.
+- [ ] Trigger smoke tests only after an operator-approved staging deployment. Verify the deployed host and engine revisions before testing. _Built as `script/staging/run_smoke_checks.rb` ([guide](staging-checks.md)); the first real run needs a staging deployment._
+- [ ] Use dedicated synthetic accounts for login, posting, edits, drafts, duplicate submissions, local-only posts, feeds, search and admin access. Cover release-specific fixes. Retain manual checks for environment-specific identity providers and federation where needed. _Built and rehearsed by the `Staging smoke rehearsal` workflow. The report lists the manual checks._
+- [ ] Record remaining manual checks, backup and restore rehearsal evidence, rollback owner, release-specific restart steps and operator decisions. Require a separate production go/no-go. _Built as `script/staging/deployment_decision.rb` ([guide](staging-checks.md#6-decide-on-staging)); no release has used it yet._
+- [ ] After approved deployment, record service health, error and queue trends, migration status and agreed smoke checks. Escalate failures to the operator. Follow the version-specific rollback plan. _Built: `deployment_health.rb` takes the samples and `check --stage deployed` compares them ([guide](staging-checks.md#8-confirm-the-production-deployment)). Web error trends come from the operator's own monitoring._
 
 **Acceptance** A mismatched deployment, failed smoke test or missing approval blocks progression. No smoke job can deploy, restore a backup or approve production.
 
 ### E3 · Rehearse and roll out
 
-1. Replay 4.7.6 → 4.7.7 locally against pinned historical refs and synthetic data. Use the [historical report](reports/report-4.7.7.md) as a comparison, preserving its original findings. Record any unavailable historical inputs.
+1. Replay 4.7.6 → 4.7.7 locally against pinned historical refs and synthetic data. Use the [historical report](reports/report-4.7.7.md) as a comparison, preserving its original findings. Record any unavailable historical inputs. _Done on 2026-12-16: [replay](reports/replay-4.7.7.md)._
 2. Run new checks in advisory mode on a real upgrade alongside the current runbook. Compare results and investigate disagreements.
-3. Test negative cases from A1–E2, then enable required CI checks after maintainer review. Confirm branch and release rules refer to the correct job names.
+3. Test negative cases from A1–E2, then enable required CI checks after maintainer review. Confirm branch and release rules refer to the correct job names. _Tested and confirmed on 2026-12-16: [failure cases](failure-cases.md). `CodeQL`, `dependency-review`, `lint-workflows` and the staging rehearsal are required since that review, and `main` takes changes only by pull request._
 4. Enable scheduled issue updates and draft PR creation separately after authorization. Verify reruns and failure recovery before enabling each write.
 5. Record elapsed time, hands-on time, CI minutes, unexpected pending examples, missing evidence and manual interventions. Use the pilot baseline to choose improvement targets.
 

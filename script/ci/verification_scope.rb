@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
-# Decides whether CI runs the upgrade verification (the `upgrade-verification`
-# job of .github/workflows/ci.yml): many jobs that an unrelated pull
-# request shouldn't wait for.
+# Decides whether CI runs the upgrade verification and the staging smoke
+# rehearsal (the `upgrade-verification` and `staging-smoke` jobs of
+# .github/workflows/ci.yml): many jobs that an unrelated pull request
+# shouldn't wait for.
 #
 #   CHANGED_FILES="$(git diff --name-only ...)" EVENT_NAME=pull_request \
 #     TARGET_BRANCH=mastodon-4.7.7 ruby script/ci/verification_scope.rb
@@ -46,7 +47,7 @@ module VerificationScope
   def run(env: ENV, out: $stdout)
     decision = decide(event_name: env.fetch("EVENT_NAME"), target_branch: env.fetch("TARGET_BRANCH"),
                       changed_files: env.fetch("CHANGED_FILES", "").lines.map(&:strip).reject(&:empty?))
-    out.puts "Upgrade verification #{decision.applies ? 'runs' : 'is skipped'}: #{decision.reason}."
+    out.puts "Upgrade verification and staging rehearsal #{decision.applies ? 'run' : 'are skipped'}: #{decision.reason}."
     File.write(env["GITHUB_OUTPUT"], "applies=#{decision.applies}\n", mode: "a") unless env["GITHUB_OUTPUT"].to_s.empty?
     0
   end
