@@ -46,10 +46,12 @@ RSpec.describe "Consolidated engine routes", type: :routing do
 
   it "routes custom_feeds: timelines/@user/feed, for_you_custom_timeline, custom_statuses/*" do
     expect(named).to include("api_v1_timelines_custom_feed_path", "api_v1_timelines_for_you_custom_timeline_path")
+    expect(named).to include("api_v1_timelines_video_local_timeline_path")
     expect(named).to include("api_v1_custom_statuses_add_custom_boost_bot_status_path", "api_v1_custom_statuses_remove_custom_boost_bot_status_path")
 
     expect(helpers.api_v1_timelines_custom_feed_path(username: "alice")).to eq("/api/v1/timelines/@alice/feed")
     expect(helpers.api_v1_timelines_for_you_custom_timeline_path).to eq("/api/v1/timelines/for_you_custom_timeline")
+    expect(helpers.api_v1_timelines_video_local_timeline_path).to eq("/api/v1/timelines/video_local_timeline")
     expect(helpers.api_v1_custom_statuses_add_custom_boost_bot_status_path).to eq("/api/v1/custom_statuses/add_custom_boost_bot_status")
     expect(helpers.api_v1_custom_statuses_remove_custom_boost_bot_status_path).to eq("/api/v1/custom_statuses/remove_custom_boost_bot_status")
   end

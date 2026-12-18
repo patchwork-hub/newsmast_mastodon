@@ -24,8 +24,21 @@ Rails.application.config.to_prepare do
   User.prepend(NewsmastMastodon::Concerns::OverridePrepareNewUser)
   User::HasSettings.prepend(NewsmastMastodon::Concerns::UserSettingExtend)
 
+  if NewsmastMastodon::Camfed::Config.issuer.present?
+    User.singleton_class.prepend(NewsmastMastodon::Camfed::OmniauthableExtension)
+  end
+
+  if defined?(Auth::OmniauthCallbacksController) && NewsmastMastodon::Camfed::Config.issuer.present?
+    Auth::OmniauthCallbacksController.prepend(NewsmastMastodon::Concerns::CamfedOmniauthCallbacksExtension)
+  end
+
+  if defined?(Auth::SessionsController) && NewsmastMastodon::Camfed::Config.web_logout_enabled?
+    Auth::SessionsController.prepend(NewsmastMastodon::Concerns::CamfedCognitoLogout)
+  end
+
   # --- Status / Feed / Notification / MediaAttachment / Tag ---
   Status.include(NewsmastMastodon::Concerns::StatusConcern)
+  PreviewCardsStatus.include(NewsmastMastodon::Concerns::PreviewCardsStatusConcern)
   Feed.prepend(NewsmastMastodon::Concerns::FeedConcern)
   PublicFeed.prepend(NewsmastMastodon::Concerns::PublicFeedConcern)
   FeedManager.include(NewsmastMastodon::Concerns::FeedManagerConcern)
@@ -54,6 +67,13 @@ Rails.application.config.to_prepare do
 
   # --- Serializer / Validator overrides ---
   REST::CredentialAccountSerializer.prepend(Overrides::CredentialAccountSerializer)
+  # AMS copies attributes into subclasses when they are defined, so add the
+  # owner attribute to each one, subclasses first: once the parent includes the
+  # concern, ActiveSupport::Concern skips its `included` block for subclasses.
+  # PartialAccountSerializer is intentionally trimmed.
+  [ REST::CredentialAccountSerializer, REST::MutedAccountSerializer, REST::AccountSerializer ].each do |serializer|
+    serializer.include(Overrides::AccountOwnerSerializerExtension)
+  end
   REST::StatusSerializer.include(LocalOnlyPosts::StatusSerializerExtension)
   REST::V1::InstanceSerializer.prepend(LongPost::InstanceSerializerExtension)
   REST::InstanceSerializer.prepend(LongPost::InstanceSerializerExtension)

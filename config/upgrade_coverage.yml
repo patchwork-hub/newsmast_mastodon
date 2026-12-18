@@ -35,9 +35,13 @@ areas:
       - app/services/bootstrap_timeline_service.rb
       - app/models/{invite,user}.rb
       - app/validators/{email,blacklisted_email,unreserved_username,registration}*
+      - app/controllers/api/v1/accounts/credentials_controller.rb
+      - app/serializers/rest/{account,muted_account,partial_account}_serializer.rb
     tests:
       - spec/controllers/newsmast_mastodon/concerns/accounts_creation_spec.rb
       - spec/services/newsmast_mastodon/overrides/app_sign_up_service_extension_spec.rb
+      - spec/services/newsmast_mastodon/account_ownership_service_spec.rb
+      - spec/requests/brand_account_ownership_spec.rb
       - { suite: upstream, file: spec/services/app_sign_up_service_spec.rb }
       - { suite: upstream, file: spec/requests/api/v1/accounts_spec.rb }
 

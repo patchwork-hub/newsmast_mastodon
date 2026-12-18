@@ -34,6 +34,15 @@ RSpec.describe "Concern prepends", type: :integration do
     expect(FanOutOnWriteService.ancestors).to include(NewsmastMastodon::Concerns::FanOutOnWriteConcern)
   end
 
+  it "account serializers include the brand account owner extension" do
+    require_host!
+    [ REST::AccountSerializer, REST::CredentialAccountSerializer, REST::MutedAccountSerializer ].each do |serializer|
+      expect(serializer.ancestors).to include(Overrides::AccountOwnerSerializerExtension)
+      expect(serializer._attributes).to include(:owner)
+    end
+    expect(REST::PartialAccountSerializer._attributes).not_to include(:owner)
+  end
+
   # `bin/rails newsmast_mastodon:install` copies the engine's Chewy indexes
   # into the host's app/chewy, renamed to the upstream top-level classes.
   let(:chewy_index_files) do

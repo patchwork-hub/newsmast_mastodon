@@ -61,6 +61,7 @@ RSpec.describe NewsmastMastodon::Concerns::UserConcern, type: :model do
     obj = Object.new
     obj.extend(described_class)
     obj.define_singleton_method(:email) { "user@allowed.org" }
+    obj.define_singleton_method(:external?) { false }
 
     allow(ENV).to receive(:[]).and_call_original
     allow(ENV).to receive(:[]).with("ALLOWED_SIGNUP_EMAIL_DOMAIN").and_return("allowed.org, another.org")
@@ -76,6 +77,7 @@ RSpec.describe NewsmastMastodon::Concerns::UserConcern, type: :model do
     obj = Object.new
     obj.extend(described_class)
     obj.define_singleton_method(:email) { "user@blocked.org" }
+    obj.define_singleton_method(:external?) { false }
 
     allow(ENV).to receive(:[]).and_call_original
     allow(ENV).to receive(:[]).with("ALLOWED_SIGNUP_EMAIL_DOMAIN").and_return("allowed.org, another.org")
@@ -85,6 +87,23 @@ RSpec.describe NewsmastMastodon::Concerns::UserConcern, type: :model do
     expect(errors).to receive(:add).with(:email, "must be from an allowed domain: allowed.org, another.org")
 
     obj.send(:validate_email_domain)
+  end
+
+  it "exempts only externally provisioned users belonging to the configured CAMA application" do
+    obj = Object.new
+    obj.extend(described_class)
+    obj.define_singleton_method(:external?) { true }
+    obj.define_singleton_method(:created_by_application_id) { 42 }
+    allow(NewsmastMastodon::Camfed::Config).to receive(:oauth_application_id).and_return("42")
+
+    expect(obj.send(:camfed_signup?)).to be true
+
+    allow(NewsmastMastodon::Camfed::Config).to receive(:oauth_application_id).and_return("43")
+    expect(obj.send(:camfed_signup?)).to be false
+
+    allow(obj).to receive(:external?).and_return(false)
+    allow(NewsmastMastodon::Camfed::Config).to receive(:oauth_application_id).and_return("42")
+    expect(obj.send(:camfed_signup?)).to be false
   end
 
   it "does not raise when server-setting lookups fail due to a database connection error" do
