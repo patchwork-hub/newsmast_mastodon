@@ -40,7 +40,10 @@ module NewsmastMastodon
     # @param value [String]
     # @return [String, nil]
     def self.normalize_prefix(value)
-      prefix = value.to_s.strip.downcase.sub(%r{/+\z}, "")
+      prefix = value.to_s.strip.downcase
+      end_index = prefix.bytesize
+      end_index -= 1 while end_index.positive? && prefix.getbyte(end_index - 1) == 47
+      prefix = prefix.byteslice(0, end_index)
       return nil if prefix.empty?
 
       prefix.match?(%r{\Ahttps?://}) ? prefix : "https://#{prefix}"
