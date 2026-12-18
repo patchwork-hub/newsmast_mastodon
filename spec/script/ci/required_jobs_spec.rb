@@ -58,6 +58,15 @@ RSpec.describe RequiredJobs do
     expect(check.call({ "result" => "failure", "outputs" => { "applies" => "false" } })).not_to be_ok
   end
 
+  it "treats the staging rehearsal the same way" do
+    skipped = needs("staging-smoke": "skipped")
+    out_of_scope = { "verification-scope" => { "result" => "success", "outputs" => { "applies" => "false" } } }
+    expect(described_class.check(needs: skipped.merge(out_of_scope), event_name: "pull_request")).to be_ok
+    expect(described_class.check(needs: skipped, event_name: "pull_request").errors)
+      .to eq([ "`staging-smoke` was skipped, but it must run on pull_request events." ])
+    expect(described_class.check(needs: needs("staging-smoke": "failure").merge(out_of_scope), event_name: "pull_request")).not_to be_ok
+  end
+
   it "does not excuse a failed verification that was out of scope" do
     current = needs("upgrade-verification": "failure").merge("verification-scope" => { "result" => "success", "outputs" => { "applies" => "false" } })
     expect(described_class.check(needs: current, event_name: "pull_request")).not_to be_ok

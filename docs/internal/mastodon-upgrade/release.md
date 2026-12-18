@@ -162,12 +162,15 @@ notes of an existing release instead of failing.
 
 Then its `sync-main` job merges the release into `main`, when `vX.Y.Z.N` is the
 highest release tag; a patch on an older line leaves `main` alone. It skips
-the merge when `main` already contains the tag, and uses GitHub's merge API, so
-the merge commit is signed by GitHub.
+the merge when `main` already contains the tag. `main` takes changes only by pull
+request, so the job opens one from `release-sync/vX.Y.Z.N`, a branch at the
+released commit, and merges it as soon as GitHub allows
+(`script/release/sync_main.rb`). It has no exception from the rules. GitHub signs
+the merge commit.
 
 The job needs the `MAIN_SYNC_TOKEN` repository secret: a fine-grained personal
-access token (or GitHub App token) for this repository only, with **Contents:
-Read and write** and **Workflows: Read and write**. `GITHUB_TOKEN` can't be
+access token (or GitHub App token) for this repository only, with **Contents**,
+**Pull requests** and **Workflows**, each **Read and write**. `GITHUB_TOKEN` can't be
 used because it may not update files under `.github/workflows/`, which releases
 often change. Without the secret the job fails with a message saying so; the
 GitHub Release is already created by then. To add it:
@@ -176,10 +179,12 @@ GitHub Release is already created by then. To add it:
 gh secret set MAIN_SYNC_TOKEN --repo patchwork-hub/newsmast_mastodon
 ```
 
-If the job reports a merge conflict, `main` has changes the release doesn't.
-Merge the tag into `main` by pull request, keep the release's version of each
-conflicting file, and merge that pull request with **Create a merge commit**
-(not squash), so `main` keeps the release's history and the next merge is clean.
+If the job fails, it leaves its pull request open and says why. After fixing the
+cause, run the job again, or merge the pull request with **Create a merge commit**.
+
+On a merge conflict, `main` has changes the release doesn't. Merge `main` into the
+`release-sync/` branch, keep the release's version of each conflicting file, and
+merge the pull request by hand.
 
 ## 6. Post-Release Verification
 
@@ -196,7 +201,48 @@ git verify-tag vX.Y.Z.N
 gh release view vX.Y.Z.N
 ```
 
-## 7. Rollback And Incident Playbooks
+## 7. Hand the release to the host
+
+Once `Verify release tag` has passed, run the `Prepare host pin` workflow. GitHub
+only offers a manual workflow that is on `main`, where the release put it.
+
+```bash
+gh workflow run prepare-host-pin.yml --repo patchwork-hub/newsmast_mastodon -f tag=vX.Y.Z.N
+```
+
+It verifies the release again, generates the host twice from the official
+Mastodon tag with the release pinned, checks the host modification policy in
+release mode, and runs the gem's specs in that host. Its `host-pin-vX.Y.Z.N`
+artifact then holds:
+
+| File | Content |
+| --- | --- |
+| `host.patch` | The whole change against `patchwork-mastodon-X.Y.Z`, or against the Mastodon tag when that branch doesn't exist yet |
+| `pr.md` | The pull request description, with links to the release, its CI run and upstream |
+| `APPLY.md` | The commands to check and apply the patch, sign the commit and open a draft pull request |
+| `handoff.json` | The commits, the resulting tree and the patch's checksum |
+
+Nothing is uploaded when the release workflow failed, the tag moved, the two
+generations differ, a file breaks the policy, or a spec failed. Run it soon
+after the release: it reads the CI evidence, which GitHub deletes after a while.
+
+The workflow has no access to the host repository beyond reading it. The
+patch keeps changes on the branch that don't come from the gem, and the run and
+`pr.md` list them, because the policy doesn't allow them.
+
+A pull request that changes the workflow or the generation script rehearses
+this with the newest release, up to the specs, and writes no handoff.
+
+State of `patchwork-mastodon` on 2026-12-15:
+
+- No branch is protected and there are no rulesets, so nothing there enforces
+  review or signed commits. Add a rule for `patchwork-mastodon-*` before
+  any automation may write to it.
+- Pushing to `patchwork-mastodon-4.7.7` doesn't deploy. That branch only has
+  Mastodon's own workflows; some of them run on pull requests.
+- No automation identity is approved, so the pull request is opened by hand.
+
+## 8. Rollback And Incident Playbooks
 
 ### A) Verification failed
 
@@ -215,7 +261,7 @@ the tag's object ID in `Gemfile.lock`. Release a fixed `X.Y.Z.(N+1)` instead and
 re-pin the host to it. Edit the withdrawn version's GitHub Release notes to say
 why, and point to the fixed release.
 
-## 8. Troubleshooting
+## 9. Troubleshooting
 
 1. Workflow did not trigger:
 - Ensure tag matches `v*` (for example `v4.7.7.0`).
@@ -236,7 +282,7 @@ why, and point to the fixed release.
 - Tag the commit on `mastodon-X.Y.Z`, where `X.Y.Z` is the first three parts
   of the version, after the release PR is merged.
 
-## 9. Operator Checklist
+## 10. Operator Checklist
 
 Use this checklist for each release:
 
@@ -248,3 +294,4 @@ Use this checklist for each release:
 6. `script/release/check_ci_evidence.rb` reports the merged commit ready.
 7. Signed tag `vX.Y.Z.N` created on that branch and pushed.
 8. `Verify release tag` workflow passed and the GitHub Release exists.
+9. `Prepare host pin` passed, and its patch is reviewed in a host pull request.
