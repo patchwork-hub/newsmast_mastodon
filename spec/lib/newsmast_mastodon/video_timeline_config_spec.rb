@@ -17,6 +17,12 @@ RSpec.describe NewsmastMastodon::VideoTimelineConfig do
 
       expect(described_class.url_prefixes).to eq([ "https://buehne-ptube.channel.org", "http://other.tube/videos" ])
     end
+    it "preserves long internal slash sequences and removes trailing ones" do
+      slashes = "/" * 10_000
+      ENV["VIDEO_LOCAL_TIMELINE_URL_PREFIXES"] = "EXAMPLE.com/#{slashes}video#{slashes},#{slashes}"
+ 
+      expect(described_class.url_prefixes).to eq([ "https://example.com/#{slashes}video" ])
+    end
   end
 
   describe ".enabled?" do
