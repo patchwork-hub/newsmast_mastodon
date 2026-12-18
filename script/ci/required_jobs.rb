@@ -19,13 +19,12 @@ module RequiredJobs
     "override-drift" => [],
     "host-integration" => [],
     "verification-scope" => [],
-    "upgrade-verification" => [],
-    "staging-smoke" => []
+    "upgrade-verification" => []
   }.freeze
 
   # job => the job whose `applies` output decides whether it runs. The skip
   # counts only when that job succeeded and answered "false".
-  SCOPED = { "upgrade-verification" => "verification-scope", "staging-smoke" => "verification-scope" }.freeze
+  SCOPED = { "upgrade-verification" => "verification-scope" }.freeze
 
   Result = Struct.new(:errors, :notices) do
     def ok? = errors.empty?

@@ -35,17 +35,6 @@ RSpec.describe NewsmastUpgrade::SearchService do
     expect(result["detail"]).to include("no opensearch or elasticsearch on PATH", "not applicable in config/upgrade_policy.yml")
   end
 
-  it "says before a run why no engine can start" do
-    env = { "PATH" => @bin }
-    expect(described_class.unusable(env: env)).to include("Neither opensearch nor elasticsearch")
-
-    install("elasticsearch")
-    expect(described_class.unusable(env: env, spawn: ->(*command) { spawned << command && [ "7.17.4", true ] })).to be_nil
-    expect(spawned).to eq([ [ File.join(@bin, "elasticsearch"), "--version" ] ])
-    expect(described_class.unusable(env: env, spawn: ->(*) { [ "warning\ncould not find java\n", false ] }))
-      .to eq("elasticsearch doesn't run here: could not find java (to use another Java, set ES_JAVA_HOME)")
-  end
-
   it "starts a node on loopback with the run's own name, data and logs, and checks who answers" do
     install("elasticsearch")
     result = service.start
@@ -57,19 +46,6 @@ RSpec.describe NewsmastUpgrade::SearchService do
                                "path.data=#{@work}/services/search/data", "xpack.security.enabled=false")
     port = JSON.parse(File.read(File.join(@work, "services/search/search.json")))["port"]
     expect(service.host_env).to eq("NEWSMAST_UPGRADE_ES_PORT" => port.to_s)
-  end
-
-  it "doesn't wait for the node to end, which keeps its starter's output open" do
-    File.write(File.join(@bin, "elasticsearch"), "#!/bin/sh\necho starting\nsleep 20 &\necho $! > #{@work}/node\n")
-    File.chmod(0o755, File.join(@bin, "elasticsearch"))
-    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    node = described_class.new(@work, run_id, env: { "PATH" => @bin }, http: ->(_) { { "cluster_name" => name } }, port: -> { 19_201 })
-
-    expect(node.start).to include("status" => "passed")
-    expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 10
-    expect(File.read(File.join(@work, "services/search/logs/start.log"))).to eq("starting\n")
-  ensure
-    Process.kill("TERM", File.read(File.join(@work, "node")).to_i)
   end
 
   it "fails when another cluster answers, or nothing does" do

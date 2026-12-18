@@ -24,7 +24,6 @@ suites:
   # The gem's specs inside a Mastodon host with NEWSMAST_STRICT_HOST_BOOT=1.
   # Each pending example is listed by file and full description (stable when
   # lines move), with an owner and an expiry date that forces a new review.
-  # The maintainers accepted the two below on 2026-12-16.
   host:
     pending_exceptions:
       - file: spec/lib/newsmast_mastodon/schema_load_migrations_spec.rb

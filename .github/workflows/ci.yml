@@ -543,9 +543,9 @@ jobs:
           path: gem/tmp/spec-evidence/checked
           if-no-files-found: warn
 
-  # Whether this change can affect an upgrade or a deployment. Pull requests
-  # that only touch documentation or repository settings skip the two jobs
-  # below, and so do pushes to main. The rules are in script/ci/verification_scope.rb.
+  # Whether this change can affect an upgrade. Pull requests that only touch
+  # documentation or repository settings skip the verification, and so do
+  # pushes to main. The rules are in script/ci/verification_scope.rb.
   verification-scope:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -580,13 +580,6 @@ jobs:
       contents: read
     uses: ./.github/workflows/upgrade-verification.yml
 
-  staging-smoke:
-    needs: verification-scope
-    if: ${{ needs.verification-scope.outputs.applies == 'true' }}
-    permissions:
-      contents: read
-    uses: ./.github/workflows/staging-smoke.yml
-
   ci-ok:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -602,7 +595,6 @@ jobs:
       - host-integration
       - verification-scope
       - upgrade-verification
-      - staging-smoke
     if: always()
     steps:
       - name: Checkout code
@@ -614,7 +606,7 @@ jobs:
       # Every job must succeed. Only the skips listed in
       # script/ci/required_jobs.rb are allowed (release-flow outside pull
       # requests, changelog-policy on manual dispatch, upgrade-verification
-      # and staging-smoke when verification-scope says they don't apply).
+      # when verification-scope says it doesn't apply).
       - name: Verify required CI jobs passed
         env:
           NEEDS_JSON: ${{ toJson(needs) }}

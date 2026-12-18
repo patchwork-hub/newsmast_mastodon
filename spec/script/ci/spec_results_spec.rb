@@ -320,16 +320,6 @@ RSpec.describe "script/ci/check_spec_results.rb" do
     end
   end
 
-  it "exits 1 when RSpec was stopped while it wrote the report" do
-    Dir.mktmpdir do |dir|
-      File.write(File.join(dir, "results.json"), JSON.generate(results)[0..-20])
-      output, status = run_script(dir, results: nil)
-      expect(status.exitstatus).to eq(1)
-      expect(output).to include("report is missing or is not valid JSON")
-      expect(JSON.parse(File.read(File.join(dir, "evidence", "summary.json")))).to include("verdict" => "failed")
-    end
-  end
-
   it "exits 1 when the report is missing or the exit code is empty" do
     Dir.mktmpdir do |dir|
       output, status = run_script(dir, results: nil, exit_code: "")

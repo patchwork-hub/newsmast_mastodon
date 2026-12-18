@@ -110,7 +110,7 @@ RSpec.describe CheckUpstreamReleases do
     expect(out.string).to include("v4.7.8 now points to #{'f' * 40}")
   end
 
-  it "previews the issue that the monitor would open, and writes nothing" do
+  it "previews the issue a later job would write, and writes nothing" do
     page("tags", 1, tags(%w[v4.7.8]))
     page("releases", 1, releases(%w[v4.7.8]))
     preview = File.join(@dir, "issue.md")

@@ -120,11 +120,8 @@ Three tools do most of the local work. None of them pushes, tags or deploys.
   search node when it ends, so the next command it suggests for a retry
   includes `services` (and `search` where the retried steps need it).
 
-  `plan` blocks on missing tools: `git`, `ruby`, `bundle`, the PostgreSQL
-  and Redis binaries, and a search engine that can start. Homebrew's
-  Elasticsearch 7 has lost its own Java: set `ES_JAVA_HOME` to an installed
-  one. Once the host is fetched, `analyze` also fails when the Ruby it needs
-  isn't installed. `plan` also blocks when this checkout has no
+  `plan` blocks on missing tools: `git`, `ruby`, `bundle`, and the
+  PostgreSQL and Redis binaries. It also blocks when this checkout has no
   `v<FROM_VERSION>.N` tag, since then what the host runs now is unknown. It
   flags a gem checkout that is on a release line itself. Its findings are
   redacted, since a host pin can hold an authenticated Git URL. `status` and
@@ -140,8 +137,7 @@ Three tools do most of the local work. None of them pushes, tags or deploys.
   127.0.0.1 only, keeps its data in `work/services/search`, and its cluster
   name is derived from the run id. Before the host steps write anything,
   the run checks that the node on the recorded port answers with that name.
-  Host steps then run with `ES_ENABLED=true` against it. The gem's specs
-  don't use the index, as most of Mastodon's own don't. Without either
+  Host steps then run with `ES_ENABLED=true` against it. Without either
   engine the step is blocked; to accept that, list `search` under
   `upgrade_steps.not_applicable` in `config/upgrade_policy.yml` with a
   reason.
@@ -326,21 +322,11 @@ Run the same check locally with `bin/check-upstream-releases`, which needs
   tracked, and a tag that moved since the last complete run.
 
 A failed or truncated read makes the report `incomplete` and fails the job.
-An incomplete report is never an all-clear.
-
-The workflow then keeps one issue per target in this repository, "Upgrade to
-Mastodon X.Y.Z", and opens one for a newer release line that isn't tracked yet:
-
-- It changes only the generated section of issues it opened itself. Write notes
-  below it.
-- A newer release gets its own issue. Close the older one when you take the newer.
-- A closed issue is left alone and not opened again.
-- It mentions and assigns nobody. GitHub notifies those who watch the repository.
-
-To stop it, set the repository variable `MASTODON_RELEASE_ISSUES` to `off`. To see
-the issue without writing it, run the check locally with `--issue-preview PATH`.
-Scheduled runs use the workflow on `main`, so a change here takes effect with the
-next release.
+An incomplete report is never an all-clear. The monitor opens no issues and
+notifies nobody yet. `--issue-preview PATH` writes the issue it would open:
+one per target under a stable key, rewriting only its generated section and
+keeping notes. Turning that on is a separate change that needs maintainer
+approval.
 
 ## What to collect for each release
 
@@ -482,11 +468,9 @@ what the table can't decide.
      versions side by side.
 
 4. Run the **replaced-method drift check** against a pristine checkout of
-   `v<TO_VERSION>`. A gem method that takes the place of Mastodon's without
-   calling it replaces the upstream method, so upstream fixes inside it
-   (security fixes included) are silently dropped. The check finds every such
-   instance method (`Account#name`), class method and scope (`Account.name`)
-   automatically from
+   `v<TO_VERSION>`. A prepended gem method that never calls `super` replaces
+   the upstream method, so upstream fixes inside it (security fixes included)
+   are silently dropped. The check finds every such method automatically from
    `config/initializers/prepend_concerns.rb` and compares each upstream method
    body with the baseline in
    [`config/method_baselines.yml`](../../../config/method_baselines.yml):
@@ -925,23 +909,13 @@ Only after all Phase E gates pass on the gem dev branch:
    checked only for shape. CI runs that mode in `host-integration`.
 
 3. Commit, push `<UPGRADE_BRANCH>`, deploy `csidnet-<TO_VERSION>-staging`.
-4. Run the [staging checks](staging-checks.md), then the rest of the smoke
-   checklist by hand.
-5. Record the decision on staging in the go/no-go record
-   ([step 6](staging-checks.md#6-decide-on-staging)), and add `decision.md` to
-   your report.
+4. Re-run the smoke checklist in staging.
+5. Record the go/no-go decision in your report.
 
 ## Phase G — Production
 
-1. Complete the production part of the go/no-go record
-   ([step 7](staging-checks.md#7-decide-on-production)): restore rehearsal,
-   backup, rollback owner and steps, restart steps, and a separate go decision.
-   Don't deploy while `check --stage production` reports anything.
-2. Deploy `csidnet-<TO_VERSION>-production`.
-3. Confirm the deployment
-   ([step 8](staging-checks.md#8-confirm-the-production-deployment)). If it is
-   blocked, the rollback owner decides.
-4. Record deployment time and any issues in the report.
+1. Deploy `csidnet-<TO_VERSION>-production` once staging passes.
+2. Record deployment time and any issues in the report.
 
 ---
 

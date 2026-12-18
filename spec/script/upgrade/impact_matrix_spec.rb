@@ -144,8 +144,8 @@ RSpec.describe ImpactMatrix do
     end
   end
 
-  def build(decisions: {}, evidence: nil, from: "4.7.6", to: "v4.7.7", **options)
-    described_class.build(upstream: described_class::Upstream.new(@upstream), from: from, to: to, gem_root: @gem,
+  def build(decisions: {}, evidence: nil, **options)
+    described_class.build(upstream: described_class::Upstream.new(@upstream), from: "4.7.6", to: "v4.7.7", gem_root: @gem,
                           decisions: decisions, evidence: evidence, owner: "@team", **options)
   end
 
@@ -154,31 +154,6 @@ RSpec.describe ImpactMatrix do
   end
 
   def row(matrix, id) = matrix["rows"].find { |r| r["id"] == id }
-
-  it "reports a replaced class method, also one that upstream defines in a concern" do
-    write(@gem, "config/initializers/prepend_concerns.rb", "Account.include(SearchExtension)\n")
-    write(@gem, "lib/newsmast_mastodon/search_extension.rb", <<~RUBY)
-      module NewsmastMastodon
-        module SearchExtension
-          class_methods do
-            def search_for(terms) = find_by(name: terms)
-            def untouched(terms) = terms
-          end
-        end
-      end
-    RUBY
-    concern = "module Account::Search\n  class_methods do\n    def search_for(terms) = %s\n    def untouched(terms) = 1\n  end\nend\n"
-    { "v4.7.8" => "terms", "v4.7.9" => "terms.first(512)" }.each do |tag, body|
-      write(@upstream, "app/models/concerns/account/search.rb", format(concern, body))
-      git(@upstream, "add", "-A")
-      git(@upstream, "commit", "-qm", tag)
-      git(@upstream, "tag", tag)
-    end
-
-    matrix = build(from: "4.7.8", to: "4.7.9")
-    expect(row(matrix, "method:Account.search_for")).to include("verdict" => "needs-fix", "source" => %r{app/models/concerns/account/search\.rb})
-    expect(row(matrix, "method:Account.untouched")).to be_nil
-  end
 
   it "classifies prepended methods: replaced bodies, renamed methods and super signatures" do
     matrix = build

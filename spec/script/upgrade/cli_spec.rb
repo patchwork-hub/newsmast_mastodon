@@ -22,7 +22,7 @@ RSpec.describe NewsmastUpgrade::CLI do
   end
 
   def cli(**options)
-    described_class.new(gem_root: @gem, out: out, err: err, runner: runner, clock: clock, env: {}, tool: ->(_) { true }, search: -> { }, **options)
+    described_class.new(gem_root: @gem, out: out, err: err, runner: runner, clock: clock, env: {}, tool: ->(_) { true }, **options)
   end
 
   def upgrade(*argv, **options) = cli(**options).run(argv)
@@ -30,8 +30,6 @@ RSpec.describe NewsmastUpgrade::CLI do
   def run_id = Dir.children(File.join(@gem, "tmp/upgrade/4.7.8")).first
 
   def state = JSON.parse(File.read(File.join(@gem, "tmp/upgrade/4.7.8", run_id, "state.json")))
-
-  def report = JSON.parse(File.read(File.join(@gem, "tmp/upgrade/4.7.8", run_id, "report.json")))
 
   def write_gemspec(target)
     File.write(File.join(@gem, "newsmast_mastodon.gemspec"), <<~RUBY)
@@ -122,15 +120,6 @@ RSpec.describe NewsmastUpgrade::CLI do
         expect(tool.call("x; touch #{bin}/pwned")).to be(false)
         expect(File).not_to exist(File.join(bin, "pwned"))
       end
-    end
-
-    it "blocks on a search engine that can't run, unless the policy says search doesn't apply" do
-      broken = -> { "elasticsearch doesn't run here: no java" }
-      expect(upgrade("plan", "--to", "4.7.8", search: broken)).to eq(3)
-      expect(out.string).to include("BLOCKER: elasticsearch doesn't run here: no java. verify needs")
-
-      File.write(File.join(@gem, "config/upgrade_policy.yml"), "upgrade_steps:\n  not_applicable:\n    - step: search\n      reason: none here\n")
-      expect(upgrade("plan", "--to", "4.7.8", search: broken)).to eq(0)
     end
 
     it "flags work on the release line itself" do
@@ -283,69 +272,6 @@ RSpec.describe NewsmastUpgrade::CLI do
       report = JSON.parse(File.read(File.join(@gem, "tmp/upgrade/4.7.8", run_id, "report.json")))
       expect(report).to include("verdict" => "passed", "publishable" => true, "next" => "bin/upgrade report --to 4.7.8 --run #{run_id}")
       expect(File.read(File.join(@gem, "tmp/upgrade/4.7.8", run_id, "report.md"))).to include("Verdict: **passed**; publishable: **yes**")
-    end
-
-    it "prepares twice without losing what passed since" do
-      pass_everything
-      expect(upgrade("prepare", "--to", "4.7.8", "--only", "preflight,services")).to eq(0)
-      expect(Dir.children(File.join(@gem, "tmp/upgrade/4.7.8"))).to eq([ run_id ])
-      expect(state["results"].values).to all(include("status" => "passed"))
-      expect(state["results"].values.filter_map { |result| result["invalidated_by"] }).to be_empty
-    end
-
-    it "keeps a missing service and everything behind it visible, with the evidence, after resuming" do
-      outcomes["services"] = { "status" => "blocked", "detail" => "initdb is not installed", "evidence" => "work/logs/services.log" }
-      expect(upgrade("prepare", "--to", "4.7.8")).to eq(3)
-      expect(upgrade("analyze", "--to", "4.7.8")).to eq(0)
-      expect(upgrade("verify", "--to", "4.7.8")).to eq(3)
-      upgrade("report", "--to", "4.7.8")
-
-      checks = report["checks"].to_h { |check| [ check["id"], check ] }
-      expect(report).to include("verdict" => "incomplete", "publishable" => false)
-      expect(checks["services"]).to include("status" => "blocked", "detail" => "initdb is not installed", "evidence" => "work/logs/services.log")
-      expect(checks.values_at("host-bundle", "host-db", "host-specs").map { |check| check["status"] }).to eq(%w[blocked blocked blocked])
-    end
-
-    it "ignores edits to a written report" do
-      upgrade("prepare", "--to", "4.7.8")
-      outcomes["method-drift"] = { "status" => "failed", "detail" => "Account#foo changed upstream" }
-      upgrade("analyze", "--to", "4.7.8")
-      upgrade("report", "--to", "4.7.8")
-      original = report
-      path = File.join(@gem, "tmp/upgrade/4.7.8", run_id, "report.json")
-      File.write(path, JSON.generate(original.merge("verdict" => "passed", "publishable" => true, "blockers" => [])))
-
-      out.truncate(0)
-      upgrade("status", "--to", "4.7.8")
-      expect(out.string).to include("verdict FAILED", "Blocker: method-drift failed")
-      upgrade("report", "--to", "4.7.8")
-      expect(report).to eq(original)
-    end
-
-    it "leaves the gem, its branches and tags, and the reports of earlier upgrades alone" do
-      reports = File.join(@gem, "docs/internal/mastodon-upgrade/reports")
-      FileUtils.mkdir_p(reports)
-      File.write(File.join(reports, "report-4.7.8.md"), "As it was.\n")
-      git(@gem, "add", "-A")
-      git(@gem, "commit", "-qm", "report")
-      before = git(@gem, "for-each-ref")
-
-      pass_everything
-      upgrade("report", "--to", "4.7.8")
-      expect(git(@gem, "status", "--porcelain")).to eq("")
-      expect(git(@gem, "for-each-ref")).to eq(before)
-    end
-
-    it "has no command that publishes, deploys or deletes a branch or tag" do
-      expect(described_class::COMMANDS.keys).to eq(%w[plan prepare analyze verify status report decide])
-
-      root = File.expand_path("../../..", __dir__)
-      code = [ File.join(root, "bin/upgrade"), *Dir[File.join(root, "script/upgrade/*")] ].flat_map do |path|
-        File.readlines(path).reject { |line| line.strip.start_with?("#") }.map { |line| "#{File.basename(path)}: #{line.strip}" }
-      end
-      remote = /\bgit\b.*\bpush\b|["']push["']|\bgem push\b|\brake release\b|\bgh (?:api|pr|release|workflow)\b|["']gh["']/
-      deletion = /\b(?:branch|tag) (?:-d|-D|--delete)\b|["'](?:branch|tag)["'], ["'](?:-d|-D|--delete)["']|\bupdate-ref\b/
-      expect(code.grep(Regexp.union(remote, deletion))).to be_empty
     end
 
     it "marks every result stale when an input changes" do

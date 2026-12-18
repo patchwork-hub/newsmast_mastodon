@@ -5,8 +5,8 @@ require "fileutils"
 require "tmpdir"
 require_relative "../../script/upgrade/method_drift"
 
-# Every gem method that replaces upstream behaviour (never calls Mastodon's) must
-# have a baseline in config/method_baselines.yml, so bin/check-method-drift
+# Every prepended method that replaces upstream behaviour (never calls `super`)
+# must have a baseline in config/method_baselines.yml, so bin/check-method-drift
 # can flag upstream changes inside it on a Mastodon bump (RUNBOOK Phase B.5).
 RSpec.describe "Method override baselines" do
   describe "the gem's manifest" do
@@ -25,32 +25,8 @@ RSpec.describe "Method override baselines" do
       )
     end
 
-    it "discovers class methods, scopes and methods defined in the host class itself" do
-      expect(manifest.select { |entry| entry["upstream"] }.map { |entry| entry["key"] }).to include(
-        "Tag.find_or_create_by_names", "Tag.matching_name", "Account.search_for", "Status.indexable",
-        "MediaAttachment.attached", "StatusLengthValidator#validate", "User#render_and_send_devise_message"
-      )
-    end
-
-    # A method defined in a way the check doesn't know would go unnoticed, as
-    # Tag.find_or_create_by_names did until Mastodon changed it in 4.7.9.
-    it "knows every way the gem defines methods in host classes" do
-      defs_in = ->(node) { (node.is_a?(Prism::DefNode) ? [ node ] : []) + node.compact_child_nodes.flat_map { |child| defs_in.(child) } }
-      unknown = MethodDrift.hooks.flat_map do |_, module_ref, kind|
-        name = MethodDrift.resolve_module(module_ref)
-        MethodDrift.gem_modules[name].flat_map do |mod|
-          known = MethodDrift.overriding_definitions(mod, kind).filter_map(&:node)
-          known += MethodDrift.instance_definitions(mod).filter_map(&:node) # of an included module: replaces nothing
-          defs_in.(mod).reject { |node| known.include?(node) || (node.receiver && MethodDrift::HOOKS.include?(node.name)) }
-                       .map { |node| "#{name}: #{node.name}" }
-        end
-      end
-
-      expect(unknown).to be_empty
-    end
-
-    it "resolves every module in prepend_concerns.rb to gem source" do
-      unresolved = MethodDrift.hooks.map { |hook| hook[1] }.reject { |name| MethodDrift.resolve_module(name) }
+    it "resolves every prepended module in prepend_concerns.rb to gem source" do
+      unresolved = MethodDrift.prepends.map(&:last).reject { |name| MethodDrift.resolve_module(name) }
 
       expect(unresolved).to be_empty
     end
@@ -77,9 +53,9 @@ RSpec.describe "Method override baselines" do
   end
 
   describe ".replacing_definitions" do
-    def names_for(source, kind = :prepend)
+    def names_for(source)
       mod = Prism.parse(source).value.statements.body.first
-      MethodDrift.replacing_definitions(mod, kind).map { |defn| defn.singleton ? ".#{defn.name}" : defn.name }
+      MethodDrift.replacing_definitions(mod).map(&:name)
     end
 
     it "keeps methods that replace upstream and skips ones that call super" do
@@ -110,66 +86,7 @@ RSpec.describe "Method override baselines" do
       expect(names).to eq(%w[account options flag= mode mode=])
     end
 
-    it "includes class methods, unless they call super" do
-      names = names_for(<<~RUBY)
-        module Example
-          class_methods do
-            def replaces = 1
-            def wraps = super
-          end
-
-          module ClassMethods
-            def also_replaces = 1
-          end
-        end
-      RUBY
-
-      expect(names).to eq(%w[.replaces .also_replaces])
-    end
-
-    it "includes what `included do` defines in the host class, also when it calls super" do
-      names = names_for(<<~RUBY, :include)
-        module Example
-          included do
-            scope :recent, -> { order(id: :desc) }
-            alias_method :original_call, :call
-
-            def call = original_call
-            def overwrites = super
-            def self.lookup = 1
-            class << self
-              def find_it = 1
-            end
-          end
-
-          def loses_to_the_host_class = 1
-        end
-      RUBY
-
-      expect(names).to eq(%w[overwrites .recent .lookup .find_it])
-    end
-
-    it "includes what `self.prepended(base)` defines in the host class" do
-      names = names_for(<<~RUBY)
-        module Example
-          def self.prepended(base)
-            base.class_eval do
-              def validate = 1
-            end
-            base.singleton_class.class_eval do
-              def lookup = 1
-            end
-            class << base
-              def find_it = 1
-            end
-          end
-        end
-      RUBY
-
-      expect(names).to eq(%w[validate .lookup .find_it])
-    end
-
-    it "ignores the module's own singleton methods and nested classes" do
+    it "ignores definitions in nested scopes and class << self" do
       names = names_for(<<~RUBY)
         module Example
           class << self
@@ -178,6 +95,10 @@ RSpec.describe "Method override baselines" do
 
           class Nested
             def nested = 1
+          end
+
+          included do
+            def in_block = 1
           end
         end
       RUBY
@@ -293,45 +214,6 @@ RSpec.describe "Method override baselines" do
       write_upstream(baseline_source.sub("  def call", "  def gem_helper = :upstream\n\n  def call"))
 
       expect(check(recorded)[:new_upstream]).to eq([ "ExampleService#gem_helper (app/services/example_service.rb)" ])
-    end
-
-    it "tells a class method from an instance method of the same name, wherever upstream defines it" do
-      lookup = MethodDrift::Override.new(host_class: "ExampleService", gem_module: "Gem::Ext", method_name: "lookup", singleton: true)
-      digest = -> { MethodDrift.upstream_digest(@host, lookup) }
-
-      write_upstream("class ExampleService\n  def lookup = 1\nend\n")
-      expect(digest.call).to be_nil
-
-      [ "def self.lookup = 1", "class << self\n    def lookup = 1\n  end", "scope :lookup, -> { all }" ].each do |definition|
-        write_upstream("class ExampleService\n  #{definition}\nend\n")
-        expect(digest.call).to match([ "app/services/example_service.rb", /\A\h{64}\z/ ]), definition
-      end
-      expect(lookup.key).to eq("ExampleService.lookup")
-    end
-
-    it "finds a method in a concern of the host class, and reports when it changes" do
-      search = MethodDrift::Override.new(host_class: "Account", gem_module: "Gem::Ext", method_name: "search_for", singleton: true)
-      indexable = MethodDrift::Override.new(host_class: "Account", gem_module: "Gem::Ext", method_name: "indexable", singleton: true)
-      path = File.join(@host, "app/models/concerns/account/search.rb")
-      FileUtils.mkdir_p(File.dirname(path))
-      source = <<~RUBY
-        module Account::Search
-          included do
-            scope :indexable, -> { where(indexable: true) }
-          end
-
-          class_methods do
-            def search_for(terms) = terms
-          end
-        end
-      RUBY
-      File.write(path, source)
-      recorded = MethodDrift.record(@host, overrides: [ search, indexable ], previous: [])
-      expect(recorded).to all(include("upstream" => true, "upstream_file" => "app/models/concerns/account/search.rb"))
-
-      File.write(path, source.sub("= terms", "= terms.strip").sub("indexable: true", "indexable: true, local: true"))
-      expect(MethodDrift.check(@host, overrides: [ search, indexable ], manifest: recorded)[:drift].map { |item| item.split.first })
-        .to eq(%w[Account.search_for Account.indexable])
     end
 
     it "reports untracked overrides and stale manifest entries" do

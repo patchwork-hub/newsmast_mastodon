@@ -227,21 +227,6 @@ RSpec.describe CheckCiEvidence do
     end
   end
 
-  describe "the staging smoke rehearsal" do
-    it "is required, so a skipped, missing or failed one blocks" do
-      without = jobs.reject { |job| job["name"].start_with?("staging-smoke") }
-      expect(check(client(run_jobs: without + [ { "name" => "staging-smoke", "conclusion" => "skipped" } ])).last)
-        .to include("Required CI job `staging-smoke / rehearse` is not in the run")
-      expect(check(client(run_jobs: jobs("staging-smoke / rehearse": "failure"))).last)
-        .to include("CI job `staging-smoke / rehearse` concluded \"failure\"")
-    end
-
-    it "is the workflow's only job" do
-      workflow = YAML.safe_load_file(File.expand_path("../../../.github/workflows/staging-smoke.yml", __dir__), aliases: true)
-      expect(CiEvidence::STAGING_JOBS).to eq(workflow["jobs"].keys.map { |name| "staging-smoke / #{name}" })
-    end
-  end
-
   describe "the tag and invocation" do
     it "blocks when the tag points somewhere other than the commit being released" do
       out = StringIO.new

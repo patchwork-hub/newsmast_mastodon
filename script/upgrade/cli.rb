@@ -83,11 +83,10 @@ module NewsmastUpgrade
     # runner: ->(step, context) { { "status" => "passed"|"failed"|"blocked", "detail" => "..." } }
     # inputs: ->(gem_root:, host_root:) { Inputs hash }
     def initialize(gem_root: File.expand_path("../..", __dir__), out: $stdout, err: $stderr, runner: nil, inputs: nil,
-                   clock: -> { Time.now.utc }, env: ENV, tool: nil, search: nil, work_trees: nil)
+                   clock: -> { Time.now.utc }, env: ENV, tool: nil, work_trees: nil)
       @gem_root = gem_root
       @env = env
       @tool = tool || method(:on_path?)
-      @search = search || -> { SearchService.unusable(env: env) }
       @out = out
       @err = err
       @runner = runner || ShellRunner.new(gem_root)
@@ -202,9 +201,6 @@ module NewsmastUpgrade
       if missing.any?
         add.call("blocker", "#{missing.join(', ')} not on PATH: prepare and verify start their own PostgreSQL and Redis " \
                             "and check who they are connected to (install PostgreSQL and Redis).")
-      end
-      if !Evidence.not_applicable(Evidence.load_policy(@gem_root)).key?("search") && (problem = @search.call)
-        add.call("blocker", "#{problem}. verify needs a search engine for the host steps.")
       end
       release_line_findings(options).each { |level, message| add.call(level, message) }
 

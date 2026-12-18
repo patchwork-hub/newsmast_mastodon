@@ -203,15 +203,6 @@ RSpec.configure do |config|
   config.include FactoryBot::Syntax::Methods if defined?(FactoryBot)
 
   config.before(:suite) do
-    # Like Mastodon's own suite: these specs use the database search, whether or
-    # not the host was started with a search server (bin/upgrade does that).
-    # Models that were loaded with search on keep their index callbacks, which
-    # raise outside a request unless a strategy says what to do.
-    if HOST_ENVIRONMENT_LOADED
-      Chewy.settings[:enabled] = false
-      Chewy.strategy(:bypass)
-    end
-
     DatabaseCleaner.strategy = standalone_sqlite_test_mode? ? :truncation : :transaction
     if ActiveRecord::Base.connected?
       DatabaseCleaner.clean_with(:truncation)

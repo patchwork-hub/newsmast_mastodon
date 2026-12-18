@@ -17,13 +17,10 @@ module CiEvidence
   # GitHub names them "upgrade-verification / <job>". Each must have run.
   VERIFICATION = "upgrade-verification"
   VERIFICATION_JOBS = %w[versions database-upgrade frontend search regressions host-core].map { |job| "#{VERIFICATION} / #{job}" }.freeze
-  # The staging smoke rehearsal, called the same way. It uploads no summary.
-  STAGING = "staging-smoke"
-  STAGING_JOBS = [ "#{STAGING} / rehearse" ].freeze
   # The jobs every release-branch push run must have succeeded: all of
   # ci-ok's jobs except the ones skipped on push, plus ci-ok itself.
-  REQUIRED_JOBS = (RequiredJobs::SKIPPABLE.reject { |_job, events| events.include?(EVENT) }.keys - [ VERIFICATION, STAGING ] +
-                   VERIFICATION_JOBS + STAGING_JOBS + [ "ci-ok" ]).freeze
+  REQUIRED_JOBS = (RequiredJobs::SKIPPABLE.reject { |_job, events| events.include?(EVENT) }.keys - [ VERIFICATION ] +
+                   VERIFICATION_JOBS + [ "ci-ok" ]).freeze
 
   Selection = Struct.new(:run, :state, :errors, :notices) do
     def ok? = state == :success

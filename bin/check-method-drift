@@ -2,8 +2,7 @@
 # frozen_string_literal: true
 
 # Detects upstream changes inside Mastodon methods that newsmast_mastodon
-# replaces: instance methods, class methods and scopes that take the place of
-# Mastodon's without calling it. See
+# replaces (prepended methods that never call `super`). See
 # script/upgrade/method_drift.rb and config/method_baselines.yml.
 #
 # Usage:
@@ -45,7 +44,7 @@ messages = {
                 "The gem override may now be dead code or attached to the wrong method:",
   new_upstream: "Upstream now defines these methods, which the gem recorded as gem-only. " \
                 "The gem silently shadows the new upstream behaviour:",
-  untracked:    "These gem methods replace upstream behaviour but have no baseline:",
+  untracked:    "These prepended methods replace upstream behaviour but have no baseline:",
   stale:        "These baseline entries no longer match a gem override:"
 }
 

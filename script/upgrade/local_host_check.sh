@@ -230,30 +230,11 @@ rspec_step() {
 
 host_ruby_version() { cat "$HOST/.ruby-version" 2>/dev/null || cat "$PRISTINE/.ruby-version" 2>/dev/null; }
 
-# use_rbenv_ruby VERSION: rbenv puts the bin directory of the Ruby it starts
-# ahead of its shims, and bin/upgrade is started that way. That Ruby would win
-# over RBENV_VERSION, so those directories are taken off PATH first.
-use_rbenv_ruby() {
-  local root
-  root="$(rbenv root)"
-  PATH="$(printf '%s\n' "$PATH" | tr ':' '\n' | grep -v "^$root/versions/[^/]*/bin$" | paste -sd: -)"
-  export PATH RBENV_VERSION="$1"
-}
-
-# Says what is wrong when the Ruby the host needs isn't the one it gets.
-host_ruby_problem() {
-  local want have
-  want="$(host_ruby_version)"
-  [ -n "$want" ] || return 0
-  have="$(cd "$WORKDIR" && host_env && ruby -e 'print RUBY_VERSION' 2> /dev/null)"
-  [ "$want" = "$have" ] || echo "The host needs Ruby $want but ${have:-none} is active. Install it (for example: rbenv install $want) and run again."
-}
-
 # Ruby, Bundler and service settings for commands that load the host app.
 host_env() {
   local version
   version="$(host_ruby_version)"
-  if [ -n "$version" ] && command -v rbenv > /dev/null 2>&1; then use_rbenv_ruby "$version"; fi
+  if [ -n "$version" ] && command -v rbenv > /dev/null 2>&1; then export RBENV_VERSION="$version"; fi
   export BUNDLE_GEMFILE="$HOST/Gemfile"
   export BUNDLE_FROZEN=false BUNDLE_DEPLOYMENT=false BUNDLE_WITHOUT=production
   # bin/upgrade passes the port of the run's own search node once it has
@@ -380,10 +361,6 @@ step_preflight() {
   if [ "$target" != "$TO" ]; then
     echo "note: the gemspec still targets $target, not $TO; compat-specs and the host boot check will flag it until Phase C is done"
   fi
-  # Known once the host has been fetched: better here than after the gem's specs.
-  local problem
-  problem="$(host_ruby_problem)"
-  if [ -n "$problem" ]; then echo "$problem"; ok=1; fi
   return $ok
 }
 
@@ -439,9 +416,13 @@ step_services() {
 }
 
 step_host_bundle() {
-  local problem
-  problem="$(host_ruby_problem)"
-  if [ -n "$problem" ]; then echo "$problem"; return 1; fi
+  local want have
+  want="$(host_ruby_version)"
+  have="$(in_host ruby -e 'print RUBY_VERSION')"
+  if [ "$want" != "$have" ]; then
+    echo "The host needs Ruby $want but $have is active. Install it (for example: rbenv install $want) and run again."
+    return 1
+  fi
   ruby "$GEM_ROOT/script/ci/use_local_gem_in_host.rb" "$HOST" "$GEM_ROOT" || return 1
   in_host bundle install --jobs 4
 }
