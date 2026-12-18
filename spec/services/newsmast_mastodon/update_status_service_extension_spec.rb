@@ -26,10 +26,14 @@ RSpec.describe NewsmastMastodon::Overrides::UpdateStatusServiceExtension, type: 
     update_worker = class_double("ActivityPub::StatusUpdateDistributionWorker", perform_async: true)
     ActivityPub.const_set(:StatusUpdateDistributionWorker, update_worker)
 
+    ban_worker = class_double("NewsmastMastodon::BanStatusWorker", perform_async: true)
+    stub_const("NewsmastMastodon::BanStatusWorker", ban_worker)
+
     service = service_class.new(status)
     service.call_broadcast_updates!
 
     expect(DistributionWorker).to have_received(:perform_async).with(7, { "update" => true })
     expect(ActivityPub::StatusUpdateDistributionWorker).not_to have_received(:perform_async)
+    expect(ban_worker).to have_received(:perform_async).with(7, { "update" => true })
   end
 end
