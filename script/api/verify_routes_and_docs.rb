@@ -41,6 +41,7 @@ ROUTES = [
   [ "GET", "/api/v1/timelines/@:username/feed", "timelines/feeds", "show" ],
   [ "GET", "/api/v1/timelines/for_you_custom_timeline", "timelines/for_you_custom_timeline", "show" ],
   [ "GET", "/api/v1/timelines/instances_timeline", "timelines/instances_timeline", "show" ],
+  [ "GET", "/api/v1/timelines/video_local_timeline", "timelines/video_local_timeline", "show" ],
   [ "POST", "/api/v1/custom_statuses/add_custom_boost_bot_status", "custom_statuses/custom_boost_bot_status", "add_custom_boost_bot_status" ],
   [ "POST", "/api/v1/custom_statuses/remove_custom_boost_bot_status", "custom_statuses/custom_boost_bot_status", "remove_custom_boost_bot_status" ],
   [ "GET", "/api/v1/local_only_posts/getLocalOnlySetting", "local_only_posts", "getLocalOnlySetting" ],

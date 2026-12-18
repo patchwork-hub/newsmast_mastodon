@@ -37,6 +37,12 @@ module NewsmastMastodon
         after_create :add_status_to_mix_channel_local_timeline, if: :for_you_timeline_enabled?
         after_destroy :remove_status_from_mix_channel_local_timeline, if: :for_you_timeline_enabled?
 
+        # Separate method names: Rails keeps only the last of after_create_commit /
+        # after_update_commit when both point at the same method.
+        after_create_commit  :add_status_to_video_local_timeline, if: :video_local_timeline_enabled?
+        after_update_commit  :resync_status_in_video_local_timeline, if: :video_local_timeline_update_relevant?
+        after_destroy_commit :remove_status_from_video_local_timeline, if: :video_local_timeline_enabled?
+
         after_create :boost_posts, if: :boost_posts_enabled?
 
         # --- Instance methods ---
@@ -87,6 +93,35 @@ module NewsmastMastodon
 
       def boost_posts_enabled?
         ENV["BOOST_POST_ENABLED"].present? && ENV["BOOST_POST_ENABLED"].to_s.downcase == "true"
+      end
+
+      def video_local_timeline_enabled?
+        NewsmastMastodon::VideoTimelineConfig.enabled?
+      end
+
+      def video_local_timeline_update_relevant?
+        video_local_timeline_enabled? &&
+          (saved_change_to_text? || saved_change_to_visibility? || saved_change_to_deleted_at?)
+      end
+
+      def add_status_to_video_local_timeline
+        return unless local?
+
+        NewsmastMastodon::VideoLocalTimelineService.new.sync(self)
+      rescue Redis::BaseError => e
+        Rails.logger.warn("Video local timeline sync failed for status #{id}: #{e.class}")
+      end
+
+      def resync_status_in_video_local_timeline
+        add_status_to_video_local_timeline
+      end
+
+      def remove_status_from_video_local_timeline
+        return unless local?
+
+        NewsmastMastodon::VideoLocalTimelineService.new.remove_status(id)
+      rescue Redis::BaseError => e
+        Rails.logger.warn("Video local timeline removal failed for status #{id}: #{e.class}")
       end
 
       def boost_posts

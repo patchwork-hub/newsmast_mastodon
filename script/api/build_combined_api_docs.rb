@@ -108,6 +108,14 @@ def query_for(path)
       { "key" => "since_id", "value" => "{{since_id}}" },
       { "key" => "min_id", "value" => "{{min_id}}" }
     ]
+  when "/api/v1/timelines/video_local_timeline"
+    [
+      { "key" => "exclude_replies", "value" => "false" },
+      { "key" => "limit", "value" => "20" },
+      { "key" => "max_id", "value" => "{{max_id}}" },
+      { "key" => "since_id", "value" => "{{since_id}}" },
+      { "key" => "min_id", "value" => "{{min_id}}" }
+    ]
   when "/api/v1/utilities/link_preview"
     [ { "key" => "url", "value" => "{{link_preview_url}}" } ]
   when "/api/v1/wordpress_webhooks"
