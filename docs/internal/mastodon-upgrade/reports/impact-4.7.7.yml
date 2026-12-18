@@ -1,0 +1,58 @@
+# Reviewed coverage of Mastodon 4.7.6 -> 4.7.7. The format is described in
+# ../impact-decisions.example.yml. CI's `regressions` job runs every test
+# listed here and resolves the impact matrix from the results.
+advisories:
+  - id: GHSA-5j82-r5fw-73xp
+    summary: LD-Signature verification accepts ambiguous JSON-LD documents
+    url: https://github.com/mastodon/mastodon/security/advisories/GHSA-5j82-r5fw-73xp
+    fixed_in: [4.7.7]
+    commits: [c726a68bba, 7cc725541b]
+    gem_refs: [spec/integration/upstream_security_spec.rb]
+    tests:
+      # Mastodon 4.7.7 has no test of its own for this.
+      - file: spec/integration/upstream_security_spec.rb
+        description: Upstream ActivityPub signature verification accepts a valid signature but rejects a signed ambiguous JSON-LD document
+        previous:
+          fails_with: "expected: nil"
+    owner: "@TheNewsmastFoundation/newsmast"
+
+fixes:
+  - id: "41869"
+    summary: The REST API serves a suspended user's collections
+    url: https://github.com/mastodon/mastodon/pull/41869
+    tests:
+      - suite: upstream
+        file: spec/policies/collection_policy_spec.rb
+        description: CollectionPolicy show? denies access when owner is suspended
+        previous:
+          fails_with: not to grant
+  - id: "41867"
+    summary: FASPs are told about trending posts that are not public
+    url: https://github.com/mastodon/mastodon/pull/41867
+    tests:
+      - suite: upstream
+        file: spec/workers/fasp/announce_trend_worker_spec.rb
+        description: Fasp::AnnounceTrendWorker when the status is not public does not notify any provider
+        previous:
+          fails_with: was not expected to execute
+  - id: "41659"
+    summary: Remote profile fields are ignored when there is only one
+    url: https://github.com/mastodon/mastodon/pull/41659
+    tests:
+      - suite: upstream
+        file: spec/services/activitypub/process_account_service_spec.rb
+        description: ActivityPub::ProcessAccountService with a single property value not wrapped in an array parses the property value
+        previous:
+          fails_with: expected collection contained
+
+decisions:
+  # The gem overrides no policy; its controllers use Mastodon's.
+  - row: auth:app/policies/collection_policy.rb
+    tests:
+      - { suite: upstream, file: spec/policies/collection_policy_spec.rb }
+      - { suite: upstream, file: spec/requests/api/v1/collections_spec.rb }
+  # The change loads lib/json-ld/safe_rdf before the application's gems.
+  - row: initializer:config/application.rb
+    tests:
+      - spec/integration/prepend_concerns_spec.rb
+      - spec/integration/upstream_security_spec.rb

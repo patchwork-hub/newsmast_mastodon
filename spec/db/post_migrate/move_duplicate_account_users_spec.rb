@@ -32,9 +32,15 @@ RSpec.describe MoveDuplicateAccountUsers, :no_database_cleaner do
     SQL
   end
 
-  def migrate!
+  def migrate!(stock_migration_ran: false)
     migration = described_class.new
     allow(migration).to receive(:migration_directories).and_return([ @stock_dir ])
+    # A host test database built from Mastodon's schema.rb records the stock
+    # migration as already run, which turns this migration into a no-op. Show
+    # it a schema_migrations table where the stock migration is still pending,
+    # like on an instance that is being upgraded.
+    allow_any_instance_of(ActiveRecord::SchemaMigration).to receive(:versions)
+      .and_return(stock_migration_ran ? [ described_class::STOCK_MIGRATION_VERSION ] : [])
     migration.migrate(:up)
   end
 

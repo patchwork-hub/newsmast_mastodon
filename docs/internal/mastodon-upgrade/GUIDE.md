@@ -14,8 +14,8 @@ upgrade with confidence.
 
 > **TL;DR** We upgrade two repos together: the host fork
 > (`patchwork-mastodon`) and the engine gem (`newsmast_mastodon`). The gem is
-> **released first**, then the host pins that exact released version. Never ship
-> a production deploy that points at a git branch.
+> **released first** as a signed git tag, then the host pins that exact tag.
+> Never ship a production deploy that points at a git branch.
 
 ---
 
@@ -31,8 +31,8 @@ flowchart LR
     G[newsmast_mastodon\nour engine gem] --> H
 ```
 
-- **`patchwork-mastodon` (host):** our fork of the real Mastodon app. It merges
-  the new upstream release and *consumes* the gem.
+- **`patchwork-mastodon` (host):** an upstream snapshot that *consumes* the
+  gem. Create the upgrade branch directly from the target upstream tag.
 - **`newsmast_mastodon` (gem):** an engine gem that holds our customizations —
   migrations, prepended concerns, services, and vendored frontend overrides. It
   defines the **compatibility contract** that says which Mastodon version it
@@ -46,8 +46,9 @@ that wasn't ready, the two would drift apart and break at boot. So the rule is:
 
 1. Get the new upstream code into the host.
 2. Make the gem compatible on a dev branch.
-3. **Release the gem** (tag + publish to RubyGems).
-4. Host pins the *exact* released gem version and ships.
+3. **Release the gem** (signed `vX.Y.Z.N` tag on `mastodon-X.Y.Z`; it is not
+   published to RubyGems).
+4. Host pins that *exact* release tag and ships.
 
 ---
 
@@ -56,7 +57,7 @@ that wasn't ready, the two would drift apart and break at boot. So the rule is:
 | Concept | What it means | Where it lives |
 | --- | --- | --- |
 | **Compatibility contract** | The gem's declared target Mastodon version. Must match the host's actual version at boot. | `newsmast_mastodon.gemspec`, `lib/newsmast_mastodon/version.rb` |
-| **Exact version pin** | Production host always pins `gem "newsmast_mastodon", "X.Y.Z.N"` — never a branch. | `patchwork-mastodon/Gemfile` |
+| **Exact tag pin** | Production host always pins `gem "newsmast_mastodon", git: "…", tag: "vX.Y.Z.N"` — never a branch. | `patchwork-mastodon/Gemfile` |
 | **Temporary branch source** | During development only, the host may point at the gem's dev branch. Must be removed before staging. | `patchwork-mastodon/Gemfile` |
 | **Idempotent migrations** | Gem migrations must be safe to run even if upstream already added the column/table (`if_not_exists`, `column_exists?`). | gem `db/migrate/` |
 | **Vendored overrides** | The gem ships copies of some upstream frontend/view files. If upstream changes them, our copies must be re-based or they silently regress. | gem frontend overrides |
@@ -72,7 +73,8 @@ Make sure you have:
       Mastodon repo.
 - [ ] A **database backup** of staging before any migration.
 - [ ] Credentials/env needed to boot, migrate, and run tests in both repos.
-- [ ] Green gem CI on `main`.
+- [ ] Green gem CI on the chosen base branch; verify it contains the latest
+      changes for the previous compatibility line.
 
 Then copy the **Release intake** block from the runbook into a new report file
 at `docs/internal/mastodon-upgrade/reports/report-<TO_VERSION>.md` and fill in
@@ -90,21 +92,15 @@ the territory.
 
 ### Phase A & B — Bring upstream into the host
 
-Branch the host off the current base, then merge the new upstream tag
-(`git merge vX.Y.Z`). Expect conflicts. Resolve them carefully, paying special
-attention to:
-
-- `Gemfile` / `Gemfile.lock`
-- `config/initializers/devise.rb`
-- `lib/mastodon/version.rb` (must end up reporting the new version)
-- anything in `patchwork-mastodon/CONFLICT_CHECKLIST.md`
-
-> 💡 **Tip:** The conflict checklist is your friend. Regenerate it for the new
-> range so you don't miss a hot-spot file.
+Create the host branch directly from the verified upstream tag. Do not merge
+the old fork into it. Compare the upstream changes with gem hooks and copied
+overrides as described in Phase B.5 of the runbook. Move any required
+customization into the gem rather than hand-editing the host.
 
 ### Phase C — Make the gem compatible (dev branch)
 
-Branch the gem off `main` (`mastodon-X.Y.Z`) and update the **compatibility
+Branch the gem off the verified previous compatibility line
+(`GEM_BASE_BRANCH`) and update the **compatibility
 contract** in four places that must all agree:
 
 1. `lib/newsmast_mastodon/version.rb`
@@ -127,10 +123,11 @@ you can integrate.
 
 ### Phase D — Migrate and boot the host
 
-Run migrations against a **staging clone first**, never production. Watch for
+Install the gem's Chewy indexes and frontend overrides before running
+migrations; the installation guard requires them. Run migrations against an
+isolated staging clone first, never production without approval. Watch for
 collisions where upstream may now ship a column we used to add ourselves
-(e.g. `statuses.local_only`). Install the gem's Chewy indexes and frontend
-overrides, then boot and confirm the version:
+(e.g. `statuses.local_only`), then boot and confirm the version:
 
 ```bash
 bin/rails runner 'puts Mastodon::Version.to_s'
@@ -145,7 +142,8 @@ This is where you prove the upgrade works. Run:
 
 - the gem suite standalone,
 - the gem suite against the upgraded core (`MASTODON_ROOT=...`),
-- the **frontend-override drift check** (`bin/check-override-drift ...`),
+- the frontend/view/Chewy override drift and manifest checks against a
+  **pristine** target checkout (`bin/check-override-drift ...`),
 - the host core suite,
 - and the **manual smoke checklist** (login, OAuth, post create/edit,
   local-only posts, admin, deep links, etc.).
@@ -154,24 +152,28 @@ When something fails, classify it: environment issue, upstream regression,
 gem-patch regression, or vendored-override drift. The category tells you who
 fixes it and where.
 
-### Phase RELEASE — Publish the gem
+### Phase RELEASE — Tag the gem
 
-Only after every Phase E gate is green: open a PR `mastodon-X.Y.Z → main`, merge
-on green CI, then tag and push:
+Only after every Phase E gate is green: date the `CHANGELOG.md` entry through a
+PR into `mastodon-X.Y.Z`, merge on green CI, then tag the merged commit and
+push:
 
 ```bash
 git tag -s vX.Y.Z.N -m "Release vX.Y.Z.N"
 git push origin vX.Y.Z.N
 ```
 
-Confirm it's live on RubyGems. See [`release.md`](./release.md) for details.
+The `Verify release tag` workflow checks the tag and then creates its GitHub
+Release; nothing is published to RubyGems. See [`release.md`](./release.md) for details.
 
 ### Phase F — Pin and ship to staging (host)
 
-Swap the temporary branch source for the exact released pin:
+Swap the temporary branch source for the release tag pin:
 
 ```ruby
-gem "newsmast_mastodon", "X.Y.Z.N"
+gem "newsmast_mastodon",
+    git: "https://github.com/patchwork-hub/newsmast_mastodon.git",
+    tag: "vX.Y.Z.N"
 ```
 
 `bundle install`, push the upgrade branch, deploy to staging, re-run the smoke
@@ -206,7 +208,7 @@ Don't panic — the path back is defined:
 
 1. Abandon the upgrade branch if the release is blocked.
 2. Restore the database from the pre-migration backup.
-3. Re-pin the host Gemfile to the last known-good gem version and
+3. Re-pin the host Gemfile to the last known-good release tag and
    `bundle install`.
 4. Re-point deploy config to the last known-good branch/tag.
 5. Record the reason and follow-up tasks in your report.
@@ -219,7 +221,7 @@ Don't panic — the path back is defined:
 | --- | --- | --- | --- |
 | `newsmast_mastodon` | upgrade dev branch | `mastodon-X.Y.Z` | `mastodon-4.5.12` |
 | `newsmast_mastodon` | release tag | `vX.Y.Z.N` | `v4.5.12.0` |
-| `patchwork-mastodon` | upgrade branch | `csidnet-X.Y.Z` | `csidnet-4.5.12` |
+| `patchwork-mastodon` | upgrade branch | `patchwork-mastodon-X.Y.Z` | `patchwork-mastodon-4.7.7` |
 | `patchwork-mastodon` | deploy branch | `csidnet-X.Y.Z-<stage>` | `csidnet-4.5.12-production` |
 
 Avoid ad-hoc suffixes; feature work goes on short-lived branches that merge into
@@ -234,6 +236,7 @@ Avoid ad-hoc suffixes; feature work goes on short-lived branches that merge into
   with your report copy open.
 - **Releasing the gem?** See [`release.md`](./release.md).
 - **Past cycles for reference?** Browse [`reports/`](./reports/).
+- **AI-assisted workflow?** See the [client workflow guide](../../mastodon-upgrade-ai-workflow.md).
 
 Welcome aboard — when in doubt, ask before you push, and never ship a host
 deploy that points at a git branch.

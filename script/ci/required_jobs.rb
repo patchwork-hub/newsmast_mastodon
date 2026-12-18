@@ -1,0 +1,74 @@
+# frozen_string_literal: true
+
+# The `ci-ok` rule: every job it needs must succeed. A job may be skipped only
+# for the events listed here, where its `if:` in .github/workflows/ci.yml
+# deliberately leaves it out. Everything else (skipped, failed, cancelled, or
+# a job missing from the list) blocks.
+#
+# Pure logic: script/ci/check_required_jobs.rb reads the `needs` context.
+module RequiredJobs
+  # job => events on which the job is skipped by design.
+  SKIPPABLE = {
+    "changelog-policy" => %w[workflow_dispatch],
+    "release-flow" => %w[push workflow_dispatch],
+    "lint" => [],
+    "api-contract" => [],
+    "test" => [],
+    "test-postgres-subset" => [],
+    "compatibility" => [],
+    "override-drift" => [],
+    "host-integration" => [],
+    "verification-scope" => [],
+    "upgrade-verification" => [],
+    "staging-smoke" => []
+  }.freeze
+
+  # job => the job whose `applies` output decides whether it runs. The skip
+  # counts only when that job succeeded and answered "false".
+  SCOPED = { "upgrade-verification" => "verification-scope", "staging-smoke" => "verification-scope" }.freeze
+
+  Result = Struct.new(:errors, :notices) do
+    def ok? = errors.empty?
+  end
+
+  module_function
+
+  # needs: the parsed `toJson(needs)` context, { job => { "result" => ... } }.
+  def check(needs:, event_name:, rules: SKIPPABLE)
+    errors = []
+    notices = []
+
+    unless needs.is_a?(Hash)
+      return Result.new([ "The needs context is missing or is not a JSON object." ], notices)
+    end
+
+    (rules.keys - needs.keys).each do |job|
+      errors << "Required job `#{job}` is not in ci-ok's needs. Add it back, or update script/ci/required_jobs.rb."
+    end
+    (needs.keys - rules.keys).each do |job|
+      errors << "Job `#{job}` is in ci-ok's needs but not in script/ci/required_jobs.rb. Add it with the events it may skip."
+    end
+
+    needs.slice(*rules.keys).each do |job, value|
+      result = value.is_a?(Hash) ? value["result"] : nil
+      if result == "success"
+        next
+      elsif result == "skipped" && rules.fetch(job).include?(event_name)
+        notices << "`#{job}` was skipped, as expected for #{event_name} events."
+      elsif result == "skipped" && out_of_scope?(needs, job)
+        notices << "`#{job}` was skipped: `#{SCOPED.fetch(job)}` found that this change doesn't need it."
+      elsif result == "skipped"
+        errors << "`#{job}` was skipped, but it must run on #{event_name} events."
+      else
+        errors << "`#{job}` finished with #{result.inspect}."
+      end
+    end
+
+    Result.new(errors, notices)
+  end
+
+  def out_of_scope?(needs, job)
+    scope = needs[SCOPED[job]]
+    scope.is_a?(Hash) && scope["result"] == "success" && scope["outputs"].is_a?(Hash) && scope["outputs"]["applies"] == "false"
+  end
+end

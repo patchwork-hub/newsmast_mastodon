@@ -66,6 +66,22 @@ RSpec.describe "Camfed API", type: :request do
     expect(response.parsed_body).to include("error" => "invalid_token")
   end
 
+  it "accepts a bearer token with additional whitespace and rejects a whitespace-only token" do
+    require_host!
+    allow(NewsmastMastodon::Camfed::Config).to receive(:session_enabled?).and_return(true)
+    verifier = instance_double(NewsmastMastodon::Camfed::CognitoTokenVerifier)
+    allow(NewsmastMastodon::Camfed::CognitoTokenVerifier).to receive(:new).and_return(verifier)
+    allow(verifier).to receive(:verify!).and_raise(NewsmastMastodon::Camfed::CognitoTokenVerifier::Invalid)
+
+    post "/api/v1/camfed/session", headers: { "Authorization" => "bEaReR \t token  " }
+    expect(verifier).to have_received(:verify!).with("token")
+    expect(response).to have_http_status(:unauthorized)
+
+    post "/api/v1/camfed/session", headers: { "Authorization" => "Bearer " + (" " * 10_000) }
+    expect(verifier).to have_received(:verify!).with(nil)
+    expect(response).to have_http_status(:unauthorized)
+  end
+
   it "provisions separate accounts when distinct Cognito subjects share a verified Gmail address" do
     require_host!
     app = Fabricate(:application, scopes: "read write follow push", confidential: false)

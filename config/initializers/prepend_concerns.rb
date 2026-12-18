@@ -38,6 +38,7 @@ Rails.application.config.to_prepare do
 
   # --- Status / Feed / Notification / MediaAttachment / Tag ---
   Status.include(NewsmastMastodon::Concerns::StatusConcern)
+  PreviewCardsStatus.include(NewsmastMastodon::Concerns::PreviewCardsStatusConcern)
   Feed.prepend(NewsmastMastodon::Concerns::FeedConcern)
   PublicFeed.prepend(NewsmastMastodon::Concerns::PublicFeedConcern)
   FeedManager.include(NewsmastMastodon::Concerns::FeedManagerConcern)
@@ -52,6 +53,7 @@ Rails.application.config.to_prepare do
   # --- Service overrides ---
   SearchService.prepend(NewsmastMastodon::Overrides::SearchServiceExtension)
   AccountSearchService.prepend(NewsmastMastodon::Overrides::AccountSearchServiceExtension)
+  Importer::AccountsIndexImporter.prepend(NewsmastMastodon::Overrides::AccountsIndexImporterExtension)
   NotifyService.prepend(NewsmastMastodon::Overrides::NotifyServiceExtension)
   AppSignUpService.prepend(NewsmastMastodon::Overrides::AppSignUpServiceExtension)
   RemoveStatusService.prepend(NewsmastMastodon::Overrides::RemoveStatusServiceExtension)
@@ -61,7 +63,6 @@ Rails.application.config.to_prepare do
   ReblogService.prepend(NewsmastMastodon::Overrides::ReblogServiceExtension)
   UpdateStatusService.prepend(NewsmastMastodon::Overrides::UpdateStatusServiceExtension)
   ProcessHashtagsService.prepend(NewsmastMastodon::Concerns::ProcessHashtagsServiceExtension)
-  TagSearchService.prepend(NewsmastMastodon::Concerns::TagSearchService)
 
   # --- Serializer / Validator overrides ---
   REST::CredentialAccountSerializer.prepend(Overrides::CredentialAccountSerializer)
@@ -69,6 +70,7 @@ Rails.application.config.to_prepare do
   REST::V1::InstanceSerializer.prepend(LongPost::InstanceSerializerExtension)
   REST::InstanceSerializer.prepend(LongPost::InstanceSerializerExtension)
   StatusLengthValidator.prepend(LongPost::StatusLengthValidatorPatch)
+  DisallowedHashtagsValidator.prepend(NewsmastMastodon::Overrides::DisallowedHashtagsValidatorExtension)
 
   # --- Filter / Controller overrides ---
   AccountStatusesFilter.prepend(NewsmastMastodon::Overrides::ExtendedAccountStatusesFilter)

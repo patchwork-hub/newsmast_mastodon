@@ -36,10 +36,16 @@ module NewsmastMastodon
             names = Array(name_or_names).map { |str| [ normalize_tag_name(str), str ] }.uniq(&:first)
 
             names.map do |(normalized_name, display_name)|
-              tag = matching_name(normalized_name, false).first || create(
-                name: normalized_name,
-                display_name: display_name.gsub(Tag::HASHTAG_INVALID_CHARS_RE, "")
-              )
+              # create!, like Mastodon: callers skip a hashtag that raises
+              # RecordInvalid. An unsaved tag would fail their whole update.
+              tag = begin
+                matching_name(normalized_name, false).first || create!(
+                  name: normalized_name,
+                  display_name: display_name.gsub(Tag::HASHTAG_INVALID_CHARS_RE, "")
+                )
+              rescue ActiveRecord::RecordNotUnique
+                matching_name(normalized_name, false).first
+              end
               yield tag if block_given?
               tag
             end

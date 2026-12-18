@@ -66,6 +66,27 @@ abort("The Rails environment is running in production mode!") if Rails.env.produ
 NEWSMAST_GEM_ROOT = File.expand_path("..", __dir__) unless defined?(NEWSMAST_GEM_ROOT)
 HOST_ENVIRONMENT_LOADED = host_environment_loaded unless defined?(HOST_ENVIRONMENT_LOADED)
 
+# Records which environment actually booted, so script/ci/check_spec_results.rb
+# can tell a host run from one that fell back to the dummy app. Written before
+# the standalone stubs below define Mastodon constants.
+if (spec_identity_path = ENV["NEWSMAST_SPEC_IDENTITY_PATH"].to_s) != "" && !defined?(NEWSMAST_SPEC_IDENTITY_WRITTEN)
+  require "fileutils"
+  require "json"
+  FileUtils.mkdir_p(File.dirname(spec_identity_path))
+  File.write(spec_identity_path, JSON.pretty_generate(
+    "schema_version" => 1,
+    "mode" => HOST_ENVIRONMENT_LOADED ? "host" : "standalone",
+    "host_environment_loaded" => HOST_ENVIRONMENT_LOADED,
+    "strict_host_boot" => strict_host_boot,
+    "engine_loaded" => defined?(NewsmastMastodon::Engine) ? true : false,
+    "gem_version" => (NewsmastMastodon::VERSION if defined?(NewsmastMastodon::VERSION)),
+    "mastodon_version" => (Mastodon::Version.to_s if HOST_ENVIRONMENT_LOADED && defined?(Mastodon::Version)),
+    "rails_version" => Rails.version,
+    "ruby_version" => RUBY_VERSION
+  ))
+  NEWSMAST_SPEC_IDENTITY_WRITTEN = true
+end
+
 def standalone_sqlite_test_mode?
   !HOST_ENVIRONMENT_LOADED && ENV["DATABASE_URL"].blank? && ENV["DATABASE_HOST"].blank? && ENV["DATABASE_ADAPTER"].blank?
 end
@@ -182,10 +203,36 @@ RSpec.configure do |config|
   config.include FactoryBot::Syntax::Methods if defined?(FactoryBot)
 
   config.before(:suite) do
+    # Like Mastodon's own suite: these specs use the database search, whether or
+    # not the host was started with a search server (bin/upgrade does that).
+    # Models that were loaded with search on keep their index callbacks, which
+    # raise outside a request unless a strategy says what to do.
+    if HOST_ENVIRONMENT_LOADED
+      Chewy.settings[:enabled] = false
+      Chewy.strategy(:bypass)
+    end
+
     DatabaseCleaner.strategy = standalone_sqlite_test_mode? ? :truncation : :transaction
-    DatabaseCleaner.clean_with(:truncation) if ActiveRecord::Base.connected?
+    if ActiveRecord::Base.connected?
+      DatabaseCleaner.clean_with(:truncation)
+      # The truncation also removes what Mastodon's db/seeds put in the host
+      # database (user roles, the instance actor, the web app). Mastodon's
+      # specs and fabricators expect it: :moderator_user looks up the
+      # "Moderator" role and gets no role at all without it. Each example runs
+      # in a transaction, so seeding once here is enough.
+      Rails.application.load_seed if HOST_ENVIRONMENT_LOADED
+    end
   rescue ActiveRecord::NoDatabaseError, ActiveRecord::ConnectionNotEstablished
     # DB may not exist yet; pending specs can still load.
+  end
+
+  # Mastodon caches settings (and more) in Rails.cache, a memory store in the
+  # test environment. The database rollback doesn't reach it, so a setting
+  # changed in one example (e.g. Setting.registrations_mode = "open") would
+  # leak into every later one. Clear it after each example, like Mastodon's
+  # own rails_helper.
+  config.after do
+    Rails.cache.clear if HOST_ENVIRONMENT_LOADED
   end
 
   # Examples tagged `no_database_cleaner: true` manage their own data, e.g.

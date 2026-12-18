@@ -9,6 +9,11 @@ module NewsmastMastodon
   class UnreadNotificationCountService
     LIMIT = 100
 
+    # Badge is opt-in: only "true" (case-insensitive) enables it; unset or anything else disables it.
+    def self.enabled?
+      ENV["IOS_NOTIFICATION_BADGE_ENABLED"].to_s.strip.casecmp("true").zero?
+    end
+
     def self.call(account)
       user = account.user
       return nil if user.nil?

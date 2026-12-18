@@ -98,8 +98,11 @@ module NewsmastMastodon
 
       # iOS app icon badge. Sent in `data` so it also travels through the
       # cross-instance push; FirebaseNotificationService maps it to apns.payload.aps.badge.
-      badge = NewsmastMastodon::UnreadNotificationCountService.call(recipient)
-      data.merge!(badge: badge.to_s) unless badge.nil?
+      # Controlled by IOS_NOTIFICATION_BADGE_ENABLED (disabled when unset).
+      if NewsmastMastodon::UnreadNotificationCountService.enabled?
+        badge = NewsmastMastodon::UnreadNotificationCountService.call(recipient)
+        data.merge!(badge: badge.to_s) unless badge.nil?
+      end
 
       # ios & android
       ios_android_devices = notification_tokens.where.not(platform_type: "huawei").pluck(:notification_token)

@@ -108,7 +108,10 @@ RSpec.describe NewsmastMastodon::FirebaseNotificationService, type: :service do
     expect(Rails.logger).to have_received(:error).with(/Exception sending notification: token expired/)
   end
 
-  def capture_payload_for(data)
+  def capture_payload_for(data, badge_enabled: "true")
+    allow(ENV).to receive(:[]).and_call_original
+    allow(ENV).to receive(:[]).with("IOS_NOTIFICATION_BADGE_ENABLED").and_return(badge_enabled)
+
     stub_const("NewsmastMastodon::FirebaseNotificationService::BASE_URL", "https://fcm.googleapis.com/v1/projects/test/messages:send")
     stub_const("NewsmastMastodon::FirebaseNotificationService::FILE_NAME", "firebase.json")
 
@@ -146,5 +149,15 @@ RSpec.describe NewsmastMastodon::FirebaseNotificationService, type: :service do
   it "omits the APNs block when no valid badge is present" do
     expect(capture_payload_for({ a: "1" })["message"]).not_to have_key("apns")
     expect(capture_payload_for({ badge: "abc" })["message"]).not_to have_key("apns")
+  end
+
+  it "drops the badge entirely when IOS_NOTIFICATION_BADGE_ENABLED is not true" do
+    [ nil, "false" ].each do |flag|
+      message = capture_payload_for({ "noti_type" => "follow", "badge" => "5" }, badge_enabled: flag)["message"]
+
+      expect(message).not_to have_key("apns")
+      expect(message["data"]).not_to have_key("badge")
+      expect(message.dig("data", "noti_type")).to eq("follow")
+    end
   end
 end

@@ -74,7 +74,7 @@ module NewsmastMastodon
           private
 
           def bearer_token
-            match = request.authorization.to_s.match(/\ABearer\s+(.+)\z/i)
+            match = request.authorization.to_s.match(/\ABearer\s+(\S.*)\z/i)
             match && match[1].strip
           end
         end

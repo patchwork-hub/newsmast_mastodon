@@ -1256,6 +1256,49 @@
       "response": []
     },
     {
+      "name": "GET /api/v1/timelines/video_local_timeline",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/timelines/video_local_timeline?exclude_replies=false&limit=20&max_id={{max_id}}&since_id={{since_id}}&min_id={{min_id}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "timelines",
+            "video_local_timeline"
+          ],
+          "query": [
+            {
+              "key": "exclude_replies",
+              "value": "false"
+            },
+            {
+              "key": "limit",
+              "value": "20"
+            },
+            {
+              "key": "max_id",
+              "value": "{{max_id}}"
+            },
+            {
+              "key": "since_id",
+              "value": "{{since_id}}"
+            },
+            {
+              "key": "min_id",
+              "value": "{{min_id}}"
+            }
+          ]
+        },
+        "description": "Controller: timelines/video_local_timeline#show"
+      },
+      "response": []
+    },
+    {
       "name": "POST /api/v1/custom_statuses/add_custom_boost_bot_status",
       "request": {
         "method": "POST",

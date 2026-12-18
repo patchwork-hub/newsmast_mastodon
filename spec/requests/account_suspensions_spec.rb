@@ -3,7 +3,10 @@
 require "rails_helper"
 
 RSpec.describe "Account suspensions", type: :request do
-  let(:moderator) { Fabricate(:moderator_user) }
+  # Mastodon's default `registrations_mode: 'none'` creates users unapproved,
+  # and an app owned by an unapproved user is refused before any permission
+  # check. Approve the owners explicitly, like the other request specs do.
+  let(:moderator) { Fabricate(:moderator_user).tap { |user| user.update_column(:approved, true) } }
   let(:application) { Fabricate(:application, owner: moderator) }
   let(:credentials) { { client_id: application.uid, client_secret: application.secret } }
   let(:target) { Fabricate(:user).account }
@@ -14,7 +17,7 @@ RSpec.describe "Account suspensions", type: :request do
 
       post "/api/v1/patchwork/accounts/#{target.id}/suspend", params: credentials.merge(text: "Spam")
 
-      expect(response).to have_http_status(:ok)
+      expect(response).to have_http_status(:ok), response.body
       expect(response.parsed_body.dig("data", "suspended")).to be(true)
       expect(target.reload).to be_suspended_locally
       expect(target.strikes.last).to have_attributes(action: "suspend", text: "Spam", account_id: moderator.account_id)
@@ -27,7 +30,7 @@ RSpec.describe "Account suspensions", type: :request do
 
       post "/api/v1/patchwork/accounts/#{target.id}/suspend", params: credentials
 
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_entity), response.body
     end
 
     it "returns 400 without credentials" do
@@ -35,7 +38,7 @@ RSpec.describe "Account suspensions", type: :request do
 
       post "/api/v1/patchwork/accounts/#{target.id}/suspend"
 
-      expect(response).to have_http_status(:bad_request)
+      expect(response).to have_http_status(:bad_request), response.body
     end
 
     it "returns 401 with a wrong secret" do
@@ -43,7 +46,7 @@ RSpec.describe "Account suspensions", type: :request do
 
       post "/api/v1/patchwork/accounts/#{target.id}/suspend", params: credentials.merge(client_secret: "wrong")
 
-      expect(response).to have_http_status(:unauthorized)
+      expect(response).to have_http_status(:unauthorized), response.body
       expect(target.reload).not_to be_suspended
     end
 
@@ -53,17 +56,19 @@ RSpec.describe "Account suspensions", type: :request do
 
       post "/api/v1/patchwork/accounts/#{target.id}/suspend", params: { client_id: ownerless.uid, client_secret: ownerless.secret }
 
-      expect(response).to have_http_status(:forbidden)
+      expect(response).to have_http_status(:forbidden), response.body
       expect(target.reload).not_to be_suspended
     end
 
     it "returns 403 when the app owner cannot suspend accounts" do
       require_host!
-      regular_app = Fabricate(:application, owner: Fabricate(:user))
+      regular_user = Fabricate(:user).tap { |user| user.update_column(:approved, true) }
+      regular_app = Fabricate(:application, owner: regular_user)
 
       post "/api/v1/patchwork/accounts/#{target.id}/suspend", params: { client_id: regular_app.uid, client_secret: regular_app.secret }
 
-      expect(response).to have_http_status(:forbidden)
+      expect(response).to have_http_status(:forbidden), response.body
+      expect(response.body).not_to include(I18n.t("api.client_credentials.errors.owner_not_permitted"))
       expect(target.reload).not_to be_suspended
     end
 
@@ -72,7 +77,7 @@ RSpec.describe "Account suspensions", type: :request do
 
       post "/api/v1/patchwork/accounts/0/suspend", params: credentials
 
-      expect(response).to have_http_status(:not_found)
+      expect(response).to have_http_status(:not_found), response.body
     end
   end
 
@@ -83,7 +88,7 @@ RSpec.describe "Account suspensions", type: :request do
 
       post "/api/v1/patchwork/accounts/#{target.id}/unsuspend", params: credentials
 
-      expect(response).to have_http_status(:ok)
+      expect(response).to have_http_status(:ok), response.body
       expect(target.reload).not_to be_suspended
       expect(Admin::ActionLog.where(account: moderator.account, action: "unsuspend", target: target)).to exist
     end
@@ -93,7 +98,7 @@ RSpec.describe "Account suspensions", type: :request do
 
       post "/api/v1/patchwork/accounts/#{target.id}/unsuspend", params: credentials
 
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_entity), response.body
     end
   end
 end

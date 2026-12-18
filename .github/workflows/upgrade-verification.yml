@@ -1,0 +1,858 @@
+name: Upgrade verification
+
+# What ci.yml's host-integration job doesn't cover: upgrading a database with
+# data in it from released versions, the production frontend build, search
+# with a search server, the tests of this release's changes on the previous
+# and the target Mastodon, and Mastodon's own suite with the engine installed.
+#
+# ci.yml calls this workflow, so its jobs are part of the CI run that ci-ok and
+# the release check (script/release/ci_evidence.rb) require. Which pull
+# requests may skip it is decided by script/ci/verification_scope.rb. Run it by
+# hand to rehearse an upgrade from another release.
+# It uses synthetic data in databases it creates, never a production copy.
+
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      from_tag:
+        description: "Release tag to upgrade from (vX.Y.Z.N). Empty uses the previous release and the newest maintenance-line release."
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  # github.workflow is the caller's name, so a manual run doesn't cancel CI's.
+  group: upgrade-verification-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    # With pipefail, so `command | tee log` fails when the command does.
+    shell: bash
+
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      from: ${{ steps.versions.outputs.from }}
+      previous_mastodon: ${{ steps.versions.outputs.previous_mastodon }}
+      mastodon_version: ${{ steps.versions.outputs.mastodon_version }}
+      gem_version: ${{ steps.versions.outputs.gem_version }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          fetch-depth: 0 # every release tag
+          persist-credentials: false
+
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+        with:
+          ruby-version: "3.4"
+
+      - name: Pick the versions to upgrade between
+        id: versions
+        env:
+          FROM_TAG: ${{ inputs.from_tag }}
+        run: |
+          target=$(ruby -e 'print Gem::Specification.load("newsmast_mastodon.gemspec").metadata.fetch("mastodon_version_requirement")')
+          gem_version=$(ruby -e 'print Gem::Specification.load("newsmast_mastodon.gemspec").version')
+          from=$(ruby script/upgrade/previous_release.rb --target "$target" --tag "$FROM_TAG")
+          # The regressions compare with the Mastodon version right before this
+          # one, whichever release a manual run upgrades the database from.
+          # shellcheck disable=SC2016 # $stdin is Ruby's
+          previous=$(ruby script/upgrade/previous_release.rb --target "$target" | ruby -rjson -e 'print JSON.parse($stdin.read).first.fetch("mastodon_version")')
+          {
+            echo "previous_mastodon=${previous}"
+            echo "mastodon_version=${target}"
+            echo "gem_version=${gem_version}"
+            echo "from=${from}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Upgrading to ${gem_version} from: ${from}"
+
+  database-upgrade:
+    needs: versions
+    name: database-upgrade (${{ matrix.from.tag }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        from: ${{ fromJSON(needs.versions.outputs.from) }}
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-only-superuser
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: valkey/valkey:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      RAILS_ENV: test
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      # Not a superuser, like a deployed Mastodon's role, so that a migration
+      # that needs to own a view or an index fails here too.
+      DB_USER: mastodon
+      DB_PASS: ci-only-upgrade-role
+      DB_NAME: upgrade
+      REDIS_URL: redis://localhost:6379/0
+      BUNDLE_PATH: ${{ github.workspace }}/bundle
+      BUNDLE_FROZEN: "false"
+      BUNDLE_DEPLOYMENT: "false"
+      BUNDLE_WITHOUT: development:production
+      EVIDENCE: ${{ github.workspace }}/evidence
+      SCRIPTS: ${{ github.workspace }}/gem/script/upgrade
+
+    steps:
+      - name: Checkout gem
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          path: gem
+          persist-credentials: false
+
+      - name: Checkout the previous Mastodon
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          repository: mastodon/mastodon
+          ref: v${{ matrix.from.mastodon_version }}
+          path: previous
+          persist-credentials: false
+
+      - name: Checkout the target Mastodon
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          repository: mastodon/mastodon
+          ref: v${{ needs.versions.outputs.mastodon_version }}
+          path: candidate
+          persist-credentials: false
+
+      - name: Create the database role
+        env:
+          PGPASSWORD: ci-only-superuser
+        run: |
+          mkdir -p "$EVIDENCE"
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE $DB_USER LOGIN CREATEDB PASSWORD '$DB_PASS'"
+
+      - name: Cache host gems
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: bundle
+          key: upgrade-gems-${{ runner.os }}-${{ matrix.from.tag }}-${{ hashFiles('previous/Gemfile.lock', 'candidate/Gemfile.lock', 'gem/newsmast_mastodon.gemspec') }}
+          restore-keys: |
+            upgrade-gems-${{ runner.os }}-${{ matrix.from.tag }}-
+
+      # --- The previous release, with data ---
+
+      - name: Setup the previous runtime
+        uses: ./gem/.github/actions/setup
+        with:
+          ruby-version: .ruby-version
+          working-directory: previous
+          bundler-cache: "false"
+          extra-packages: libicu-dev libpq-dev libvips-dev
+
+      - name: Install the previous release
+        working-directory: previous
+        env:
+          FROM_TAG: ${{ matrix.from.tag }}
+        run: |
+          ruby ../gem/script/ci/use_local_gem_in_host.rb . --release "$FROM_TAG"
+          bundle install --jobs 4 2>&1 | tee "$EVIDENCE/previous-install.log"
+          bin/rails newsmast_mastodon:install 2>&1 | tee -a "$EVIDENCE/previous-install.log"
+
+      - name: Create and seed the previous database
+        working-directory: previous
+        run: |
+          bin/rails db:prepare 2>&1 | tee "$EVIDENCE/previous-database.log"
+          bin/rails runner "$SCRIPTS/seed_upgrade_data.rb" "$RUNNER_TEMP/seed.json" 2>&1 | tee -a "$EVIDENCE/previous-database.log"
+          bin/rails runner "$SCRIPTS/database_snapshot.rb" "$EVIDENCE/before.json" "$RUNNER_TEMP/seed.json"
+
+      # --- This checkout, on the same database ---
+
+      - name: Setup the target runtime
+        uses: ./gem/.github/actions/setup
+        with:
+          ruby-version: .ruby-version
+          working-directory: candidate
+          bundler-cache: "false"
+
+      - name: Install the candidate
+        id: candidate
+        working-directory: candidate
+        run: |
+          ruby ../gem/script/ci/use_local_gem_in_host.rb . ../gem
+          bundle install --jobs 4 2>&1 | tee "$EVIDENCE/candidate-install.log"
+          bin/rails newsmast_mastodon:install 2>&1 | tee -a "$EVIDENCE/candidate-install.log"
+
+      # Mastodon's documented order: pre-deployment migrations, then the new
+      # code, then the rest.
+      - name: Run the pre-deployment migrations
+        working-directory: candidate
+        run: |
+          SKIP_POST_DEPLOYMENT_MIGRATIONS=true bin/rails db:migrate 2>&1 | tee "$EVIDENCE/pre-deployment.log"
+          bin/rails runner "$SCRIPTS/database_snapshot.rb" "$EVIDENCE/pre_deployment.json" "$RUNNER_TEMP/seed.json"
+
+      - name: Run the post-deployment migrations
+        working-directory: candidate
+        run: |
+          bin/rails db:migrate 2>&1 | tee "$EVIDENCE/post-deployment.log"
+          bin/rails runner "$SCRIPTS/database_snapshot.rb" "$EVIDENCE/after.json" "$RUNNER_TEMP/seed.json"
+
+      # The upgraded database must have the same shape as this one. The
+      # migrations above rewrote db/schema.rb from the upgraded database, so
+      # put the released one back first.
+      - name: Create a fresh database to compare with
+        if: ${{ !cancelled() && steps.candidate.outcome == 'success' }}
+        working-directory: candidate
+        env:
+          DB_NAME: fresh
+        run: |
+          git checkout -- db/schema.rb
+          bin/rails db:prepare 2>&1 | tee "$EVIDENCE/fresh.log"
+          bin/rails runner "$SCRIPTS/database_snapshot.rb" "$EVIDENCE/fresh.json"
+
+      # A step that failed leaves its snapshot out, which fails this check.
+      - name: Check the upgraded database
+        if: ${{ !cancelled() }}
+        working-directory: gem
+        env:
+          FROM_MASTODON: ${{ matrix.from.mastodon_version }}
+          FROM_GEM: ${{ matrix.from.gem_version }}
+          FROM_REVISION: ${{ matrix.from.revision }}
+          TO_MASTODON: ${{ needs.versions.outputs.mastodon_version }}
+          TO_GEM: ${{ needs.versions.outputs.gem_version }}
+        run: |
+          ruby script/ci/check_database_upgrade.rb --dir "$EVIDENCE" \
+            --from-mastodon "$FROM_MASTODON" --from-gem "$FROM_GEM" --from-revision "$FROM_REVISION" \
+            --to-mastodon "$TO_MASTODON" --to-gem "$TO_GEM" \
+            --evidence-dir "$RUNNER_TEMP/checked"
+
+      - name: Upload database evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verification-database-upgrade-${{ matrix.from.tag }}
+          path: ${{ runner.temp }}/checked
+          if-no-files-found: warn
+
+  frontend:
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: valkey/valkey:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      RAILS_ENV: test
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_USER: postgres
+      DB_PASS: postgres
+      REDIS_URL: redis://localhost:6379/0
+      BUNDLE_PATH: ${{ github.workspace }}/bundle
+      BUNDLE_FROZEN: "false"
+      BUNDLE_DEPLOYMENT: "false"
+      BUNDLE_WITHOUT: development:production
+      EVIDENCE: ${{ github.workspace }}/evidence
+      # Logs a command and records its exit status for the check at the end.
+      RECORD: ruby ${{ github.workspace }}/gem/script/ci/record_step.rb --dir ${{ github.workspace }}/evidence
+
+    steps:
+      - name: Checkout gem
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          path: gem
+          persist-credentials: false
+
+      - name: Checkout the target Mastodon
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          repository: mastodon/mastodon
+          ref: v${{ needs.versions.outputs.mastodon_version }}
+          path: host
+          persist-credentials: false
+
+      - name: Cache host gems
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: bundle
+          key: verification-gems-${{ runner.os }}-${{ hashFiles('host/.ruby-version', 'host/Gemfile.lock', 'gem/newsmast_mastodon.gemspec') }}
+          restore-keys: |
+            verification-gems-${{ runner.os }}-
+
+      - name: Setup runtime
+        uses: ./gem/.github/actions/setup
+        with:
+          ruby-version: .ruby-version
+          working-directory: host
+          bundler-cache: "false"
+          extra-packages: libicu-dev libpq-dev libvips-dev
+
+      - name: Install the gem into the host
+        working-directory: host
+        run: |
+          ruby ../gem/script/ci/use_local_gem_in_host.rb . ../gem
+          bundle install --jobs 4
+          $RECORD --name gem-install -- bin/rails newsmast_mastodon:install
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: host/.nvmrc
+          package-manager-cache: false
+
+      - name: Install the frontend packages
+        working-directory: host
+        run: |
+          command -v corepack || npm install --global corepack
+          corepack enable
+          $RECORD --name yarn-install -- yarn install --immutable
+          # shellcheck disable=SC2016 # the inner shell expands these
+          $RECORD --name versions -- sh -c 'echo "node $(node --version)"; echo "yarn $(yarn --version)"; node_modules/.bin/vite --version'
+
+      - name: Run the gem's compose tests
+        working-directory: gem
+        run: $RECORD --name gem-javascript-tests -- node --test spec/javascript/*.test.cjs
+
+      # --throws also fails when two texts share one message ID.
+      - name: Extract the translations
+        working-directory: host
+        run: $RECORD --name i18n-extract -- yarn i18n:extract --throws
+
+      - name: Check the types
+        if: ${{ !cancelled() }}
+        working-directory: host
+        run: $RECORD --name typecheck -- yarn typecheck
+
+      - name: Build the production frontend
+        if: ${{ !cancelled() }}
+        working-directory: host
+        run: $RECORD --name build -- yarn build:production
+
+      - name: Check the host differs from upstream only by generated files
+        if: ${{ !cancelled() }}
+        run: $RECORD --name host-diff -- ruby gem/bin/check-host-diff host --upstream HEAD
+
+      # Mastodon's own tests with the gem's files in place, plus the gem's.
+      # After the check above, because this adds a file to the host. The
+      # skipped test is upstream's: it requires a function the gem doesn't
+      # touch to finish within 200 ms, which a busy runner can miss.
+      - name: Run the host's JavaScript tests
+        if: ${{ !cancelled() }}
+        working-directory: host
+        run: |
+          tests=app/javascript/mastodon/features/compose/components/__tests__
+          mkdir -p "$tests"
+          cp ../gem/spec/javascript/host/*-test.jsx "$tests/"
+          $RECORD --name host-javascript-tests -- yarn vitest run --project=legacy-tests \
+            --testNamePattern '^(?!.*ensure performance is acceptable)' \
+            --reporter=default --reporter=json --outputFile="$EVIDENCE/vitest.json"
+
+      # A step that failed or never ran shows up here as failed or blocked.
+      - name: Check the frontend results
+        if: ${{ !cancelled() }}
+        run: |
+          ruby gem/script/ci/check_verification.rb frontend --dir "$EVIDENCE" --host host \
+            --evidence-dir "$RUNNER_TEMP/checked"
+
+      - name: Upload frontend evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verification-frontend
+          path: ${{ runner.temp }}/checked
+          if-no-files-found: warn
+
+  search:
+    needs: versions
+    name: search (${{ matrix.search.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both kinds of server Mastodon tests with.
+        search:
+          - name: elasticsearch
+            image: docker.elastic.co/elasticsearch/elasticsearch:8.19.2
+          - name: opensearch
+            image: opensearchproject/opensearch:2
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: valkey/valkey:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      RAILS_ENV: test
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_USER: postgres
+      DB_PASS: postgres
+      REDIS_URL: redis://localhost:6379/0
+      BUNDLE_PATH: ${{ github.workspace }}/bundle
+      BUNDLE_FROZEN: "false"
+      BUNDLE_DEPLOYMENT: "false"
+      BUNDLE_WITHOUT: development:production
+      ES_ENABLED: "true"
+      ES_HOST: localhost
+      ES_PORT: "9200"
+      EVIDENCE: ${{ github.workspace }}/evidence
+      # Logs a command and records its exit status for the check at the end.
+      RECORD: ruby ${{ github.workspace }}/gem/script/ci/record_step.rb --dir ${{ github.workspace }}/evidence
+
+    steps:
+      - name: Checkout gem
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          path: gem
+          persist-credentials: false
+
+      - name: Checkout the target Mastodon
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          repository: mastodon/mastodon
+          ref: v${{ needs.versions.outputs.mastodon_version }}
+          path: host
+          persist-credentials: false
+
+      - name: Cache host gems
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: bundle
+          key: verification-gems-${{ runner.os }}-${{ hashFiles('host/.ruby-version', 'host/Gemfile.lock', 'gem/newsmast_mastodon.gemspec') }}
+          restore-keys: |
+            verification-gems-${{ runner.os }}-
+
+      - name: Setup runtime
+        uses: ./gem/.github/actions/setup
+        with:
+          ruby-version: .ruby-version
+          working-directory: host
+          bundler-cache: "false"
+          extra-packages: libicu-dev libpq-dev libvips-dev
+
+      - name: Start the search server
+        env:
+          IMAGE: ${{ matrix.search.image }}
+        run: $RECORD --name search-service -- gem/script/ci/start_search.sh "$IMAGE"
+
+      - name: Install the gem into the host
+        working-directory: host
+        run: |
+          ruby ../gem/script/ci/use_local_gem_in_host.rb . ../gem
+          bundle install --jobs 4
+          $RECORD --name gem-install -- bin/rails newsmast_mastodon:install
+
+      - name: Prepare the database
+        working-directory: host
+        run: |
+          $RECORD --name database -- bin/rails db:prepare
+          $RECORD --name search-seed -- bin/rails runner ../gem/script/upgrade/search_smoke.rb seed "$EVIDENCE"
+
+      - name: Deploy the search indexes
+        working-directory: host
+        run: $RECORD --name search-deploy -- bin/tootctl search deploy
+
+      - name: Search
+        working-directory: host
+        run: $RECORD --name search-query -- bin/rails runner ../gem/script/upgrade/search_smoke.rb query "$EVIDENCE"
+
+      # A step that failed or never ran shows up here as failed or blocked.
+      - name: Check the search results
+        if: ${{ !cancelled() }}
+        run: |
+          ruby gem/script/ci/check_verification.rb search --dir "$EVIDENCE" \
+            --evidence-dir "$RUNNER_TEMP/checked"
+
+      - name: Upload search evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verification-search-${{ matrix.search.name }}
+          path: ${{ runner.temp }}/checked
+          if-no-files-found: warn
+
+  # The tests that cover this release's changes (config/upgrade_coverage.yml
+  # and docs/internal/mastodon-upgrade/reports/impact-<version>.yml), with this
+  # checkout installed in the previous Mastodon and in the target one. The
+  # tests of a fix must fail on the previous version and pass on the target.
+  # Then every row of the impact matrix must resolve to tests that ran here.
+  regressions:
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: valkey/valkey:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      RAILS_ENV: test
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_USER: postgres
+      DB_PASS: postgres
+      REDIS_URL: redis://localhost:6379/0
+      BUNDLE_PATH: ${{ github.workspace }}/bundle
+      BUNDLE_FROZEN: "false"
+      BUNDLE_DEPLOYMENT: "false"
+      BUNDLE_WITHOUT: development:production
+      EVIDENCE: ${{ github.workspace }}/evidence
+      FROM_MASTODON: ${{ needs.versions.outputs.previous_mastodon }}
+      TO_MASTODON: ${{ needs.versions.outputs.mastodon_version }}
+
+    steps:
+      - name: Checkout gem
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          path: gem
+          persist-credentials: false
+
+      - name: Checkout the previous Mastodon
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          repository: mastodon/mastodon
+          ref: v${{ needs.versions.outputs.previous_mastodon }}
+          path: previous
+          persist-credentials: false
+
+      # With history, for the impact matrix: it compares the two tags.
+      - name: Checkout the target Mastodon
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          repository: mastodon/mastodon
+          ref: v${{ needs.versions.outputs.mastodon_version }}
+          path: candidate
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Cache host gems
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: bundle
+          key: regression-gems-${{ runner.os }}-${{ hashFiles('previous/Gemfile.lock', 'candidate/Gemfile.lock', 'gem/newsmast_mastodon.gemspec') }}
+          restore-keys: |
+            regression-gems-${{ runner.os }}-
+
+      # --- The previous Mastodon ---
+
+      - name: Setup the previous runtime
+        uses: ./gem/.github/actions/setup
+        with:
+          ruby-version: .ruby-version
+          working-directory: previous
+          bundler-cache: "false"
+          extra-packages: ffmpeg libicu-dev libpq-dev libvips-dev
+
+      - name: Install the gem into the previous Mastodon
+        working-directory: previous
+        env:
+          DB_NAME: previous
+        run: |
+          ruby ../gem/script/ci/use_local_gem_in_host.rb . ../gem
+          bundle install --jobs 4
+          bin/rails newsmast_mastodon:install
+          bin/rails db:prepare
+
+      # The target's version of Mastodon's specs: the previous one doesn't have
+      # the new examples.
+      - name: Run the regression tests on the previous Mastodon
+        env:
+          DB_NAME: previous
+        run: |
+          ruby gem/script/ci/check_coverage.rb tests --suite upstream --previous --to "$TO_MASTODON" > "$RUNNER_TEMP/upstream-specs"
+          while IFS= read -r file; do
+            mkdir -p "previous/$(dirname "$file")"
+            cp "candidate/$file" "previous/$file"
+          done < "$RUNNER_TEMP/upstream-specs"
+          gem/script/ci/run_focused_specs.sh "$EVIDENCE/previous" previous "$TO_MASTODON" --previous
+
+      # --- The target Mastodon ---
+
+      - name: Setup the target runtime
+        uses: ./gem/.github/actions/setup
+        with:
+          ruby-version: .ruby-version
+          working-directory: candidate
+          bundler-cache: "false"
+
+      - name: Install the gem into the target Mastodon
+        working-directory: candidate
+        env:
+          DB_NAME: candidate
+        run: |
+          ruby ../gem/script/ci/use_local_gem_in_host.rb . ../gem
+          bundle install --jobs 4
+          bin/rails newsmast_mastodon:install
+          bin/rails db:prepare
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: candidate/.nvmrc
+          package-manager-cache: false
+
+      # Mastodon renders mails and cached statuses with the test build.
+      - name: Build the frontend for the tests
+        working-directory: candidate
+        env:
+          DB_NAME: candidate
+        run: |
+          command -v corepack || npm install --global corepack
+          corepack enable
+          yarn install --immutable
+          bin/rails assets:precompile
+
+      - name: Run the focused tests on the target Mastodon
+        env:
+          DB_NAME: candidate
+        run: gem/script/ci/run_focused_specs.sh "$EVIDENCE/candidate" candidate "$TO_MASTODON"
+
+      # Tests that never ran show up here as blocked.
+      - name: Check the results and the impact matrix
+        if: ${{ !cancelled() }}
+        env:
+          GEM_VERSION: ${{ needs.versions.outputs.gem_version }}
+        run: |
+          ruby gem/script/ci/check_coverage.rb regressions --dir "$EVIDENCE" --upstream candidate \
+            --from "$FROM_MASTODON" --to "$TO_MASTODON" --gem-version "$GEM_VERSION" \
+            --evidence-dir "$RUNNER_TEMP/checked"
+
+      - name: Upload regression evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verification-regressions
+          path: ${{ runner.temp }}/checked
+          if-no-files-found: warn
+
+  # All of Mastodon's own specs with the engine installed (RUNBOOK Phase E).
+  # Failures that the engine causes on purpose are listed under `host_core` in
+  # config/upgrade_policy.yml; any other failure fails the job.
+  host-core:
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: valkey/valkey:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      RAILS_ENV: test
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_USER: postgres
+      DB_PASS: postgres
+      # Not REDIS_URL: each process uses its own Redis database, which Mastodon
+      # derives from TEST_ENV_NUMBER.
+      REDIS_HOST: localhost
+      REDIS_PORT: "6379"
+      PROCESSES: "4"
+      BUNDLE_PATH: ${{ github.workspace }}/bundle
+      BUNDLE_FROZEN: "false"
+      BUNDLE_DEPLOYMENT: "false"
+      BUNDLE_WITHOUT: development:production
+      # As in Mastodon's own test workflow.
+      BUNDLE_WITH: pam_authentication
+      ALLOW_NOPAM: "true"
+      PAM_ENABLED: "true"
+      PAM_DEFAULT_SERVICE: pam_test
+      PAM_CONTROLLED_SERVICE: pam_test_controlled
+      OIDC_ENABLED: "true"
+      OIDC_SCOPE: read
+      SAML_ENABLED: "true"
+      CAS_ENABLED: "true"
+      EVIDENCE: ${{ github.workspace }}/evidence
+
+    steps:
+      - name: Checkout gem
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          path: gem
+          persist-credentials: false
+
+      - name: Checkout the target Mastodon
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          repository: mastodon/mastodon
+          ref: v${{ needs.versions.outputs.mastodon_version }}
+          path: host
+          persist-credentials: false
+
+      - name: Cache host gems
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: bundle
+          key: host-core-gems-${{ runner.os }}-${{ hashFiles('host/.ruby-version', 'host/Gemfile.lock', 'gem/newsmast_mastodon.gemspec') }}
+          restore-keys: |
+            host-core-gems-${{ runner.os }}-
+
+      - name: Setup runtime
+        uses: ./gem/.github/actions/setup
+        with:
+          ruby-version: .ruby-version
+          working-directory: host
+          bundler-cache: "false"
+          extra-packages: ffmpeg libheif-plugin-aomdec libheif-plugin-libde265 libicu-dev libpam-dev libpq-dev libvips-dev
+
+      - name: Install the gem into the host
+        working-directory: host
+        run: |
+          ruby ../gem/script/ci/use_local_gem_in_host.rb . ../gem
+          bundle install --jobs 4
+          bin/rails newsmast_mastodon:install
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: host/.nvmrc
+          package-manager-cache: false
+
+      # Specs that render pages need the test build.
+      - name: Build the frontend for the tests
+        working-directory: host
+        run: |
+          command -v corepack || npm install --global corepack
+          corepack enable
+          yarn install --immutable
+          bin/rails assets:precompile
+
+      # Creating a database runs the gem's migrations and rewrites
+      # db/schema.rb, so start each one from the released schema.
+      - name: Create a database for each process
+        working-directory: host
+        run: |
+          for number in $(seq "$PROCESSES"); do
+            TEST_ENV_NUMBER="$number" bin/rails db:prepare
+            git checkout -- db/schema.rb
+          done
+
+      - name: Run Mastodon's own specs
+        working-directory: host
+        run: ruby ../gem/script/ci/run_host_core.rb --dir "$EVIDENCE" --processes "$PROCESSES"
+
+      # Tests that never ran show up here as blocked.
+      - name: Check the results
+        if: ${{ !cancelled() }}
+        env:
+          TO_MASTODON: ${{ needs.versions.outputs.mastodon_version }}
+          GEM_VERSION: ${{ needs.versions.outputs.gem_version }}
+        run: |
+          ruby gem/script/ci/check_coverage.rb host-core --dir "$EVIDENCE" \
+            --to "$TO_MASTODON" --gem-version "$GEM_VERSION" --evidence-dir "$RUNNER_TEMP/checked"
+
+      - name: Upload host core evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verification-host-core
+          path: ${{ runner.temp }}/checked
+          if-no-files-found: warn

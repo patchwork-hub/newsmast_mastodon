@@ -1,0 +1,13 @@
+{
+  "name": "Release branches: no patch-level or v-prefixed branches",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": {
+      "include": ["refs/heads/mastodon-*.*.*.*", "refs/heads/mastodon-v*"],
+      "exclude": []
+    }
+  },
+  "bypass_actors": [],
+  "rules": [{ "type": "creation" }]
+}

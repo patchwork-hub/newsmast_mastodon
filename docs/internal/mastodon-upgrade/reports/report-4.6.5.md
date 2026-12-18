@@ -1,5 +1,9 @@
 # Mastodon Upgrade Report: v4.6.3 → v4.6.5
 
+> Historical record: pending and failing examples described below are not
+> evidence of fully passing integration gates. Follow the current
+> [runbook](../RUNBOOK.md) for new upgrades.
+
 **Execution Date:** 2026-08-10  
 **Status:** PHASE E COMPLETE — verification gates executed; gem standalone specs green, host core specs show 57 pre-existing/environment failures, manual smoke checklist passed with two noted limitations.
 
