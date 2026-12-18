@@ -45,6 +45,12 @@ This page lists runtime environment variables supported by newsmast_mastodon.
 | COGNITO_LOGOUT_URI | Yes (for Cognito web logout) | Registered HTTPS sign-out redirect URI. |
 | OIDC_CLIENT_ID | Yes (for Cognito web logout) | Cognito web OIDC app client ID used in the Hosted UI logout request. Use a separate confidential client from the mobile app. |
 
+## Brand account ownership
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| BRAND_ACCOUNT_OWNERSHIP_ENABLED | No | Record the human owner of brand/organization accounts (`true`/`false`; default: false). When enabled, `POST /api/v1/accounts` and `PATCH /api/v1/accounts/update_credentials` accept `first_name`, `last_name` and `authenticated_owner`, and account JSON for local accounts with an owner includes `"owner": {"first_name", "last_name", "authenticated"}`. `authenticated_owner: true` requires both names. When disabled, the params are ignored and the `owner` key is omitted; stored owners are kept. |
+
 ## Firebase notifications
 
 | Variable | Required | Description |

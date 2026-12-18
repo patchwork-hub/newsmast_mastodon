@@ -66,6 +66,13 @@ Rails.application.config.to_prepare do
 
   # --- Serializer / Validator overrides ---
   REST::CredentialAccountSerializer.prepend(Overrides::CredentialAccountSerializer)
+  # AMS copies attributes into subclasses when they are defined, so add the
+  # owner attribute to each one, subclasses first: once the parent includes the
+  # concern, ActiveSupport::Concern skips its `included` block for subclasses.
+  # PartialAccountSerializer is intentionally trimmed.
+  [ REST::CredentialAccountSerializer, REST::MutedAccountSerializer, REST::AccountSerializer ].each do |serializer|
+    serializer.include(Overrides::AccountOwnerSerializerExtension)
+  end
   REST::StatusSerializer.include(LocalOnlyPosts::StatusSerializerExtension)
   REST::V1::InstanceSerializer.prepend(LongPost::InstanceSerializerExtension)
   REST::InstanceSerializer.prepend(LongPost::InstanceSerializerExtension)

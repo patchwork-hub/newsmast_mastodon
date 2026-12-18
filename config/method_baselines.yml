@@ -115,11 +115,21 @@ methods:
   upstream: false
   upstream_file:
   baseline_sha256:
+- key: Api::V1::Accounts::CredentialsController#account_owner_params
+  gem_module: NewsmastMastodon::Concerns::AccountsUpdate
+  upstream: false
+  upstream_file:
+  baseline_sha256:
 - key: Api::V1::Accounts::CredentialsController#update
   gem_module: NewsmastMastodon::Concerns::AccountsUpdate
   upstream: true
   upstream_file: app/controllers/api/v1/accounts/credentials_controller.rb
   baseline_sha256: 159241d6e0ad2e12ce4b3e943a4f6e4ac031a71fab23cb569b4ff4c093208234
+- key: Api::V1::Accounts::CredentialsController#update_account_and_owner
+  gem_module: NewsmastMastodon::Concerns::AccountsUpdate
+  upstream: false
+  upstream_file:
+  baseline_sha256:
 - key: Api::V1::Accounts::StatusesController#index
   gem_module: NewsmastMastodon::Overrides::AccountStatusesControllerExtension
   upstream: true
@@ -300,6 +310,11 @@ methods:
   upstream: true
   upstream_file: app/services/app_sign_up_service.rb
   baseline_sha256: 8cd4d01aa70f0c2216ae28c2725bc9fd760fca6b79d44fe148c8bf655787cb03
+- key: AppSignUpService#create_account_owner!
+  gem_module: NewsmastMastodon::Overrides::AppSignUpServiceExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
 - key: AppSignUpService#create_user!
   gem_module: NewsmastMastodon::Overrides::AppSignUpServiceExtension
   upstream: true
