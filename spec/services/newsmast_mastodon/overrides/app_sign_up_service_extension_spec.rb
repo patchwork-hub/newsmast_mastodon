@@ -13,6 +13,50 @@ RSpec.describe NewsmastMastodon::Overrides::AppSignUpServiceExtension do
     end.new
   end
 
+  describe "#account_params" do
+    before do
+      allow(ENV).to receive(:fetch).and_call_original
+      allow(ENV).to receive(:fetch).with("BRAND_ACCOUNT_OWNERSHIP_ENABLED", "false").and_return(enabled)
+      service.instance_variable_set(:@params, params)
+    end
+
+    let(:enabled) { "true" }
+    let(:params) { { username: "adidas", brand_name: "Adidas", authenticated_owner: "1", fields_attributes: [ { name: "Status" } ] } }
+
+    it "sets the display name for an authenticated owner without dropping other account attributes" do
+      expect(service.send(:account_params)).to eq(username: "adidas", display_name: "Adidas", fields_attributes: [ { name: "Status" } ])
+    end
+
+    it "accepts permitted controller parameters" do
+      service.instance_variable_set(:@params, ActionController::Parameters.new(params).permit!)
+      expect(service.send(:account_params)[:display_name]).to eq("Adidas")
+    end
+
+    it "does not set the display name when the owner is not authenticated" do
+      params[:authenticated_owner] = "false"
+      expect(service.send(:account_params)).not_to have_key(:display_name)
+
+      params.delete(:authenticated_owner)
+      expect(service.send(:account_params)).not_to have_key(:display_name)
+    end
+
+    it "does not set the display name when the brand name is absent" do
+      params.delete(:brand_name)
+      expect(service.send(:account_params)).not_to have_key(:display_name)
+
+      params[:brand_name] = nil
+      expect(service.send(:account_params)).not_to have_key(:display_name)
+    end
+
+    context "when the feature is disabled" do
+      let(:enabled) { "false" }
+
+      it "does not set the display name" do
+        expect(service.send(:account_params)).not_to have_key(:display_name)
+      end
+    end
+  end
+
   describe "#create_user!" do
     let(:user) { double(skip_confirmation!: true) }
     let(:user_class) { class_double("User", create!: user) }

@@ -49,7 +49,7 @@ This page lists runtime environment variables supported by newsmast_mastodon.
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| BRAND_ACCOUNT_OWNERSHIP_ENABLED | No | Record the human owner of brand/organization accounts (`true`/`false`; default: false). When enabled, `POST /api/v1/accounts` and `PATCH /api/v1/accounts/update_credentials` accept `first_name`, `last_name` and `authenticated_owner`, and account JSON for local accounts with an owner includes `"owner": {"first_name", "last_name", "authenticated"}`. `authenticated_owner: true` requires both names. When disabled, the params are ignored and the `owner` key is omitted; stored owners are kept. |
+| BRAND_ACCOUNT_OWNERSHIP_ENABLED | No | Record the human owner of brand/organization accounts (`true`/`false`; default: false). When enabled, `POST /api/v1/accounts` and `PATCH /api/v1/accounts/update_credentials` accept `first_name`, `last_name` and `authenticated_owner`, and account JSON for local accounts with an owner includes `"owner": {"first_name", "last_name", "authenticated"}`. `authenticated_owner: true` requires both names. On signup, `brand_name` sets the account's display name only when `authenticated_owner` is true. When disabled, the params are ignored and the `owner` key is omitted; stored owners are kept. |
 
 ## Firebase notifications
 

@@ -54,10 +54,10 @@ RSpec.describe NewsmastMastodon::Concerns::AccountsCreation do
 
   describe "#account_params" do
     it "permits the brand account owner fields" do
-      params = ActionController::Parameters.new(username: "adidas", first_name: "Jane", last_name: "Doe", authenticated_owner: "1", admin: true)
+      params = ActionController::Parameters.new(username: "adidas", first_name: "Jane", last_name: "Doe", authenticated_owner: "1", brand_name: "Adidas", admin: true)
       controller.define_singleton_method(:params) { params }
 
-      expect(controller.send(:account_params).to_h).to include("first_name" => "Jane", "last_name" => "Doe", "authenticated_owner" => "1")
+      expect(controller.send(:account_params).to_h).to include("first_name" => "Jane", "last_name" => "Doe", "authenticated_owner" => "1", "brand_name" => "Adidas")
       expect(controller.send(:account_params).to_h).not_to have_key("admin")
     end
   end

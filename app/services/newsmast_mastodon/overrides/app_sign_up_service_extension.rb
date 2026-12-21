@@ -103,7 +103,10 @@ module NewsmastMastodon
       end
 
       def account_params
-        super.merge(@params.slice(:fields_attributes))
+        attributes = super.merge(@params.slice(:fields_attributes))
+        owner_params = NewsmastMastodon::AccountOwnershipService.owner_params(@params)
+        attributes[:display_name] = @params[:brand_name] if owner_params[:authenticated_owner] == true && !@params[:brand_name].nil?
+        attributes
       end
     end
   end
