@@ -10,6 +10,9 @@
 # DIR/workers.json and DIR/<N>/{results.json,identity.json,exit-code,console.log}
 # for script/ci/check_coverage.rb, which decides what the results mean.
 #
+# The processes share one folder for uploaded files, so the specs in ALONE run
+# after the others, as the process "alone" with the first process's databases.
+#
 # Exit status: 0 when every process ran to the end, whatever its examples did,
 # 1 otherwise, 2 for a wrong call.
 
@@ -19,6 +22,9 @@ require "optparse"
 
 module RunHostCore
   IDENTITY = File.expand_path("../upgrade/suite_identity.rb", __dir__)
+  # `tootctl media remove-orphans` deletes every uploaded file that isn't in its
+  # own database, which includes those of the other processes.
+  ALONE = %w[spec/lib/mastodon/cli/media_spec.rb].freeze
 
   module_function
 
@@ -35,10 +41,15 @@ module RunHostCore
     files = Dir.glob("spec/**/*_spec.rb")
     raise OptionParser::InvalidArgument, "no spec files here" if files.empty?
 
-    workers = partition(files, options[:processes]).each.with_index(1).map { |group, number| { "name" => number.to_s, "files" => group } }
+    alone = options[:processes] > 1 ? files & ALONE : []
+    workers = partition(files - alone, options[:processes]).each.with_index(1).map { |group, number| { "name" => number.to_s, "files" => group } }
+    together = workers.dup
+    workers << { "name" => "alone", "files" => alone } if alone.any?
     FileUtils.mkdir_p(options[:dir])
     File.write(File.join(options[:dir], "workers.json"), JSON.pretty_generate(workers))
-    codes = workers.map { |worker| start(worker, options[:dir], command) }.map { |dir, pid| finish(dir, pid) }
+    codes = [ together, workers - together ].flat_map do |group|
+      group.map { |worker| start(worker, options[:dir], command) }.map { |dir, pid| finish(dir, pid) }
+    end
     workers.zip(codes) { |worker, code| out.puts "Process #{worker['name']}: #{worker['files'].size} files, exit status #{code}" }
     codes.all? { |code| [ 0, 1 ].include?(code) } ? 0 : 1
   rescue OptionParser::ParseError => e
@@ -60,7 +71,8 @@ module RunHostCore
   def start(worker, dir, command)
     target = File.join(dir, worker["name"])
     FileUtils.mkdir_p(target)
-    env = { "TEST_ENV_NUMBER" => worker["name"], "NEWSMAST_SPEC_IDENTITY_PATH" => File.join(target, "identity.json") }
+    number = worker["name"] == "alone" ? "1" : worker["name"]
+    env = { "TEST_ENV_NUMBER" => number, "NEWSMAST_SPEC_IDENTITY_PATH" => File.join(target, "identity.json") }
     pid = Process.spawn(env, *command, "--require", IDENTITY, "--format", "progress",
                         "--format", "json", "--out", File.join(target, "results.json"), *worker["files"],
                         in: File::NULL, %i[out err] => File.join(target, "console.log"))
