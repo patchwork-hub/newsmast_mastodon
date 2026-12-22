@@ -102,7 +102,7 @@ RSpec.describe CheckCiEvidence::GhClient do
     artifact("spec-evidence-standalone-ruby-3.4",
              { "suite" => "standalone", "verdict" => "passed", "errors" => [], "identity" => identity.call("standalone") })
 
-    %w[database-upgrade frontend search regressions host-core].each { |job| artifact("verification-#{job}", { "verdict" => "passed" }) }
+    %w[database-upgrade frontend search regressions host-core-part host-core].each { |job| artifact("verification-#{job}", { "verdict" => "passed" }) }
 
     out = StringIO.new
     status = CheckCiEvidence.run([ "--repo", repo, "--tag", "v4.7.7.1" ], env: {}, out: out)

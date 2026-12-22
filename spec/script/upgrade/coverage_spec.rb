@@ -196,6 +196,72 @@ RSpec.describe "Upgrade coverage" do
       expect(check.call).to match([ 3, /blocked: The browser test "Posts" was skipped/ ])
     end
 
+    describe "with the suite split over parallel jobs" do
+      let(:plan) { { "1" => "spec/a_spec.rb", "2" => "spec/b_spec.rb", "browser" => "spec/c_spec.rb", "gem-browser" => "/gem/spec/browser/d_spec.rb" } }
+
+      # Each spec job records the processes of both, and marks the other's.
+      def write_part(part, ran, listed: ran)
+        write("#{part}/workers.json", listed.map { |name| { "name" => name, "files" => [ plan.fetch(name) ], "elsewhere" => (true unless ran.include?(name)) }.compact })
+        ran.each { |name| write_run("#{part}/#{name}", "upstream", example(plan.fetch(name))) }
+      end
+
+      def write_parts
+        write_part("specs-1", %w[1], listed: %w[1 2])
+        write_part("specs-2", %w[2], listed: %w[1 2])
+        write_part("browser", %w[browser gem-browser])
+      end
+
+      def check(command = "host-core", dir: @dir, **options)
+        run(command, "--dir", dir, "--gem-version", "4.7.7.0", *options.flat_map { |name, value| [ "--#{name.to_s.tr('_', '-')}", value ] })
+      end
+
+      it "passes when the jobs ran every process between them" do
+        write_parts
+        expect(check(evidence_dir: "#{@dir}/out").first).to eq(0)
+        expect(JSON.parse(File.read("#{@dir}/out/summary.json"))).to include("verdict" => "passed", "processes" => 4, "spec_files" => 4)
+      end
+
+      it "is blocked when a job's results are missing, whichever it is" do
+        { "specs-1" => /blocked: Process 1: the upstream tests did not run/, "specs-2" => /blocked: Process 2: the upstream tests did not run/,
+          "browser" => /blocked: The gem's browser tests did not run/ }.each do |part, message|
+          write_parts
+          FileUtils.rm_rf("#{@dir}/#{part}")
+          expect(check).to match([ 3, message ]), part
+        end
+
+        FileUtils.rm_rf(%w[specs-1 specs-2].map { |part| "#{@dir}/#{part}" })
+        write_part("browser", %w[browser gem-browser])
+        expect(check).to match([ 3, /blocked: Mastodon's own specs did not run/ ])
+      end
+
+      it "fails when the jobs split the files differently, because some may not have run" do
+        write_parts
+        write("specs-2/workers.json", [ { "name" => "1", "files" => [ "spec/other_spec.rb" ], "elsewhere" => true }, { "name" => "2", "files" => [ "spec/b_spec.rb" ] } ])
+        expect(check).to match([ 1, /failed: The jobs disagree about the files of process 1/ ])
+      end
+
+      it "checks one job by itself, so that re-running the failed jobs runs its tests again" do
+        write_parts
+        %w[specs-1 specs-2 browser].each { |part| expect(check("host-core-part", dir: "#{@dir}/#{part}").first).to eq(0), part }
+
+        write_run("specs-2/2", "upstream", example("spec/b_spec.rb", "failed", message: "wrong"))
+        expect(check("host-core-part", dir: "#{@dir}/specs-1").first).to eq(0)
+        expect(check("host-core-part", dir: "#{@dir}/specs-2")).to match([ 1, /"Thing works" failed: wrong/ ])
+
+        FileUtils.rm_rf("#{@dir}/specs-1/1")
+        expect(check("host-core-part", dir: "#{@dir}/specs-1")).to match([ 3, /blocked: Process 1: / ])
+        write_part("browser", %w[browser])
+        expect(check("host-core-part", dir: "#{@dir}/browser")).to match([ 3, /blocked: The gem's browser tests did not run/ ])
+        expect(check("host-core-part", dir: "#{@dir}/nothing").first).to eq(3)
+      end
+
+      it "accepts the evidence that each job uploads" do
+        write_parts
+        %w[specs-1 specs-2 browser].each { |part| check("host-core-part", dir: "#{@dir}/#{part}", evidence_dir: "#{@dir}/uploaded/#{part}") }
+        expect(check(dir: "#{@dir}/uploaded").first).to eq(0)
+      end
+    end
+
     it "spreads many failures over annotations that GitHub keeps whole" do
       texts = described_class.annotations(Array.new(80) { |number| "failed: #{number} #{'x' * 300}" })
 
@@ -238,6 +304,33 @@ RSpec.describe "Upgrade coverage" do
         expect(%w[1 2].map { |name| File.read("#{dir}/out/#{name}/exit-code") }).to eq(%w[0 1])
         expect(File.read("#{dir}/out/2/console.log")).to eq("2\n")
       end
+    end
+
+    it "splits the files between jobs, each knowing what the others run" do
+      Dir.mktmpdir do |dir|
+        media = "spec/lib/mastodon/cli/media_spec.rb"
+        files = %w[a b c d e f g].map { |name| "spec/#{name}_spec.rb" } + [ media ]
+        files.each { |file| FileUtils.mkdir_p(File.dirname("#{dir}/host/#{file}")) && File.write("#{dir}/host/#{file}", "x" * file.size) }
+        fake = [ RbConfig.ruby, "-e", "puts ENV.fetch('TEST_ENV_NUMBER')", "--" ]
+        plans = %w[1/2 2/2].map do |part|
+          target = "#{dir}/#{part[0]}"
+          expect(Dir.chdir("#{dir}/host") { described_class.run([ "--dir", target, "--processes", "2", "--part", part ], env: {}, out: StringIO.new, command: fake) }).to eq(0)
+          JSON.parse(File.read("#{target}/workers.json"))
+        end
+
+        expect(plans.map { |plan| plan.map { |worker| worker.except("elsewhere") } }.uniq.size).to eq(1)
+        expect(plans.first.flat_map { |worker| worker["files"] }).to match_array(files)
+        expect(plans.map { |plan| plan.reject { |worker| worker["elsewhere"] }.map { |worker| worker["name"] } }).to eq([ %w[1 2 alone], %w[3 4] ])
+        expect(Dir.children("#{dir}/2")).to contain_exactly("workers.json", "3", "4")
+        expect(%w[3 4].map { |name| File.read("#{dir}/2/#{name}/console.log") }).to eq([ "1\n", "2\n" ])
+      end
+    end
+
+    it "rejects a part that doesn't exist" do
+      %w[0/2 3/2 1 1/0 x/2].each do |part|
+        expect(described_class.run([ "--dir", "x", "--part", part ], env: {}, out: StringIO.new)).to eq(2), part
+      end
+      expect(described_class.run([ "--dir", "x", "--browser", "1", "--part", "1/2" ], env: {}, out: StringIO.new)).to eq(2)
     end
 
     it "runs only the browser and streaming tests when asked, and keeps the earlier processes" do
