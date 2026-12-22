@@ -8,6 +8,9 @@ RSpec.describe "Who can read local-only posts", type: :request do
   before do
     require_host!
     Sidekiq::Testing.fake!
+    # New users need no approval. The pages of an unapproved author are not
+    # found either, which would hide a leak.
+    Setting.registrations_mode = "open"
     Setting.local_live_feed_access = "public"
     Setting.remote_live_feed_access = "public"
     Setting.local_topic_feed_access = "public"
@@ -30,19 +33,23 @@ RSpec.describe "Who can read local-only posts", type: :request do
 
   describe "the post itself" do
     it "is not found by visitors and other servers, on any of its addresses" do
-      [ "/@alice/#{local_only.id}", "/@alice/#{local_only.id}/embed", "/api/v1/statuses/#{local_only.id}",
-        "/api/v1/statuses/#{local_only.id}/context", "/api/web/embeds/#{local_only.id}" ].each do |path|
-        get path, headers: { "Accept" => "application/json" }
-        expect(response).to have_http_status(:not_found), path
+      addresses = [ "/@alice/ID", "/api/v1/statuses/ID", "/api/v1/statuses/ID/context", "/api/web/embeds/ID" ] +
+                  [ "", "/activity", "/replies", "/likes", "/shares" ].map { |suffix| "/users/alice/statuses/ID#{suffix}" }
+
+      # The federated post shows that each address works.
+      { local_only => :not_found, federated => :ok }.each do |status, result|
+        addresses.each do |address|
+          get address.sub("ID", status.id.to_s), headers: { "Accept" => "application/json" }
+          expect(response).to have_http_status(result), "#{address}: #{response.status} instead of #{result}"
+        end
       end
 
-      [ "", "/activity", "/replies", "/likes", "/shares" ].each do |suffix|
-        get "/users/alice/statuses/#{local_only.id}#{suffix}", headers: json
-        expect(response).to have_http_status(:not_found), suffix
-      end
+      get "/@alice/#{local_only.id}/embed", headers: { "Accept" => "application/json" }
+      expect(response).to have_http_status(:not_found)
     end
 
     it "is not embeddable" do
+      host! Rails.configuration.x.local_domain
       get "/api/oembed", params: { url: short_account_status_url(alice, local_only) }
       expect(response).to have_http_status(:not_found)
 
