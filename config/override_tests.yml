@@ -244,6 +244,9 @@ classes:
         - "shows the posts of a profile"
       spec/requests/overridden_api_spec.rb:
         - "can be only boosts, or without original or private posts"
+      spec/requests/local_only_visibility_spec.rb:
+        - "leave it out for visitors"
+        - "leave it out of the outbox"
   - class: Api::V1::AccountsController
     module: NewsmastMastodon::Concerns::AccountsCreation
     tests:
@@ -333,6 +336,8 @@ classes:
         - "shows popular posts"
       spec/requests/overridden_api_spec.rb:
         - "come with every list of posts"
+      spec/requests/local_only_visibility_spec.rb:
+        - "leave it out for visitors"
   - class: Api::V2::SearchController
     module: NewsmastMastodon::Concerns::SearchControllerExtension
     tests:
@@ -356,6 +361,61 @@ classes:
     tests:
       spec/browser/accounts_spec.rb:
         - "signs in with the right password only"
+  - class: StatusPolicy
+    module: NewsmastMastodon::Overrides::LocalOnly::StatusPolicyExtension
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "is not found by visitors and other servers, on any of its addresses"
+  - class: AccountsController
+    module: NewsmastMastodon::Overrides::LocalOnly::AccountsControllerExtension
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "leaves it out of the feeds of the account and the hashtag"
+  - class: Api::OEmbedController
+    module: NewsmastMastodon::Overrides::LocalOnly::OEmbedControllerExtension
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "is not embeddable"
+  - class: ActivityPub::RepliesController
+    module: NewsmastMastodon::Overrides::LocalOnly::RepliesControllerExtension
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "leave it out of the replies to a federated post"
+  - class: ActivityPub::CollectionsController
+    module: NewsmastMastodon::Overrides::LocalOnly::CollectionsControllerExtension
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "leave it out of the pinned posts"
+  - class: ActivityPub::DistributionWorker
+    module: NewsmastMastodon::Overrides::LocalOnly::DistributionWorkerExtension
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "has no poll results, edits or posts of it"
+  - class: ActivityPub::StatusUpdateDistributionWorker
+    module: NewsmastMastodon::Overrides::LocalOnly::DistributionWorkerExtension
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "has no poll results, edits or posts of it"
+  - class: ActivityPub::DistributePollUpdateWorker
+    module: NewsmastMastodon::Overrides::LocalOnly::DistributionWorkerExtension
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "has no poll results, edits or posts of it"
+  - class: ActivityPub::QuoteRequestWorker
+    module: NewsmastMastodon::Overrides::LocalOnly::QuoteRequestWorkerExtension
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "has no request to quote a remote post in it, which would carry its text"
+  - class: AnnualReport::TopStatuses
+    module: NewsmastMastodon::Overrides::LocalOnly::TopStatusesExtension
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "is not the top post of a shared annual report"
+  - class: AnnualReportsPresenter
+    module: NewsmastMastodon::Overrides::LocalOnly::AnnualReportsPresenterExtension
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "is not the top post of a shared annual report"
 files:
   app/javascript/mastodon/actions/compose.js:
     spec/browser/composer_spec.rb:

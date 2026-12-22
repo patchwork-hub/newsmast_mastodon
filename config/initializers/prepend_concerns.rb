@@ -47,6 +47,19 @@ Rails.application.config.to_prepare do
   Notification.prepend(NewsmastMastodon::Concerns::NotificationConcern)
   MediaAttachment.include(NewsmastMastodon::Concerns::MediaAttachmentConcern)
 
+  # --- Local-only posts stay on this server ---
+  StatusPolicy.prepend(NewsmastMastodon::Overrides::LocalOnly::StatusPolicyExtension)
+  AccountsController.prepend(NewsmastMastodon::Overrides::LocalOnly::AccountsControllerExtension)
+  Api::OEmbedController.prepend(NewsmastMastodon::Overrides::LocalOnly::OEmbedControllerExtension)
+  ActivityPub::RepliesController.prepend(NewsmastMastodon::Overrides::LocalOnly::RepliesControllerExtension)
+  ActivityPub::CollectionsController.prepend(NewsmastMastodon::Overrides::LocalOnly::CollectionsControllerExtension)
+  ActivityPub::DistributionWorker.prepend(NewsmastMastodon::Overrides::LocalOnly::DistributionWorkerExtension)
+  ActivityPub::StatusUpdateDistributionWorker.prepend(NewsmastMastodon::Overrides::LocalOnly::DistributionWorkerExtension)
+  ActivityPub::DistributePollUpdateWorker.prepend(NewsmastMastodon::Overrides::LocalOnly::DistributionWorkerExtension)
+  ActivityPub::QuoteRequestWorker.prepend(NewsmastMastodon::Overrides::LocalOnly::QuoteRequestWorkerExtension)
+  AnnualReport::TopStatuses.prepend(NewsmastMastodon::Overrides::LocalOnly::TopStatusesExtension)
+  AnnualReportsPresenter.prepend(NewsmastMastodon::Overrides::LocalOnly::AnnualReportsPresenterExtension)
+
   # --- ActivityPub relay interception ---
   ActivityPub::Activity::Create.prepend(NewsmastMastodon::Overrides::ActivityCreateRelayExtension)
 

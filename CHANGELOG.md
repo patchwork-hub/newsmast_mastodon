@@ -80,6 +80,7 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ### Security
 
+- "Local Only" posts can now be read only by people signed in on the same server. They were kept from being delivered to other servers, but anyone could still read them: through the post's address (page, ActivityPub object, embed and API), the outbox, pinned posts, replies, RSS feeds, and the public, hashtag, profile and trends API. Visitors who aren't signed in and other servers now get "not found", and lists leave the posts out. The server also no longer sends them out through poll results, quote requests to other servers, email subscriptions, shared annual reports, or the `BOOST_POST_ENABLED` and `REBLOG_ENABLED` integrations. This applies to existing local-only posts too. Copies that other servers or caches already fetched aren't removed.
 - CAMA Cognito ID tokens with a `nbf` (Not Before) claim that isn't a number, such as `"never"` or `""`, are rejected. jwt 2.x reads text as `0`, so its Not Before check passed (GHSA-gp6v-qjfx-hrxc). The fix, jwt `>= 3.3.1`, can't be used yet because Mastodon 4.7.7's `webpush` requires jwt `~> 2.0`, so `bundler-audit` ignores the advisory until the host allows jwt 3.x.
 
 ## [4.7.7.0] - 2026-12-12

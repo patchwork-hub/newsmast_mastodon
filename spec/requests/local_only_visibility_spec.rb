@@ -1,0 +1,190 @@
+# frozen_string_literal: true
+
+require "rails_helper"
+
+# A "Local Only" post is for people signed in on this server. Nobody else may
+# read it: not visitors who aren't signed in, and not other servers.
+RSpec.describe "Who can read local-only posts", type: :request do
+  before do
+    require_host!
+    Sidekiq::Testing.fake!
+    Setting.local_live_feed_access = "public"
+    Setting.remote_live_feed_access = "public"
+    Setting.local_topic_feed_access = "public"
+    Setting.remote_topic_feed_access = "public"
+  end
+
+  let(:alice) { Fabricate(:user, account: Fabricate(:account, username: "alice")).account }
+  let(:reader) { Fabricate(:user, current_sign_in_at: Time.current) }
+  let(:token) { Fabricate(:accessible_access_token, resource_owner_id: reader.id, scopes: "read write") }
+  let(:signed_in) { { "Authorization" => "Bearer #{token.token}" } }
+  let(:remote_account) { Fabricate(:account, domain: "remote.example", uri: "https://remote.example/users/bob", inbox_url: "https://remote.example/users/bob/inbox", protocol: :activitypub) }
+
+  let!(:local_only) { post_by(alice, "Members meeting #gardening", local_only: true) }
+  let!(:federated) { post_by(alice, "Open day #gardening", local_only: false) }
+
+  let(:json) { { "Accept" => "application/activity+json" } }
+
+  def post_by(account, text, **) = PostStatusService.new.call(account, text: text, **)
+  def ids = response.parsed_body.map { |status| status["id"].to_i }
+
+  describe "the post itself" do
+    it "is not found by visitors and other servers, on any of its addresses" do
+      [ "/@alice/#{local_only.id}", "/@alice/#{local_only.id}/embed", "/api/v1/statuses/#{local_only.id}",
+        "/api/v1/statuses/#{local_only.id}/context", "/api/web/embeds/#{local_only.id}" ].each do |path|
+        get path, headers: { "Accept" => "application/json" }
+        expect(response).to have_http_status(:not_found), path
+      end
+
+      [ "", "/activity", "/replies", "/likes", "/shares" ].each do |suffix|
+        get "/users/alice/statuses/#{local_only.id}#{suffix}", headers: json
+        expect(response).to have_http_status(:not_found), suffix
+      end
+    end
+
+    it "is not embeddable" do
+      get "/api/oembed", params: { url: short_account_status_url(alice, local_only) }
+      expect(response).to have_http_status(:not_found)
+
+      get "/api/oembed", params: { url: short_account_status_url(alice, federated) }
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "is shown to people signed in on this server" do
+      get "/api/v1/statuses/#{local_only.id}", headers: signed_in
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("id" => local_only.id.to_s, "local_only" => true)
+    end
+
+    it "is allowed for local accounts only, even when a remote account follows or is mentioned" do
+      remote_account.follow!(alice)
+      Fabricate(:mention, status: local_only, account: remote_account)
+
+      expect(StatusPolicy.new(nil, local_only).show?).to be(false)
+      expect(StatusPolicy.new(remote_account, local_only).show?).to be(false)
+      expect(StatusPolicy.new(reader.account, local_only).show?).to be(true)
+      expect(StatusPolicy.new(alice, local_only).show?).to be(true)
+    end
+
+    it "keeps the visibility rules of local-only posts between local accounts" do
+      local_only.update!(visibility: :private)
+      expect(StatusPolicy.new(reader.account, local_only).show?).to be(false)
+    end
+
+    it "leaves other posts readable by everyone" do
+      get "/api/v1/statuses/#{federated.id}"
+      expect(response).to have_http_status(:ok)
+      get "/users/alice/statuses/#{federated.id}", headers: json
+      expect(response).to have_http_status(:ok)
+    end
+  end
+
+  describe "ActivityPub collections" do
+    it "leave it out of the outbox" do
+      get "/users/alice/outbox", params: { page: true }, headers: json
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Open day")
+      expect(response.body).not_to include("Members meeting")
+    end
+
+    it "leave it out of the pinned posts" do
+      [ local_only, federated ].each { |status| StatusPin.create!(account: alice, status: status) }
+      get "/users/alice/collections/featured", headers: json
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Open day")
+      expect(response.body).not_to include("Members meeting")
+    end
+
+    it "leave it out of the replies to a federated post" do
+      post_by(alice, "Parking for members", thread: federated, local_only: true)
+      post_by(alice, "Parking for all", thread: federated)
+      get "/users/alice/statuses/#{federated.id}/replies", params: { page: true }, headers: json
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Parking for all")
+      expect(response.body).not_to include("Parking for members")
+    end
+  end
+
+  describe "RSS" do
+    it "leaves it out of the feeds of the account and the hashtag" do
+      [ "/@alice.rss", "/@alice/tagged/gardening.rss", "/tags/gardening.rss" ].each do |path|
+        get path
+        expect(response).to have_http_status(:ok), path
+        expect(response.body).to include("Open day"), path
+        expect(response.body).not_to include("Members meeting"), path
+      end
+    end
+  end
+
+  describe "API lists" do
+    before do
+      [ local_only, federated ].each.with_index(1) do |status, rank|
+        Fabricate(:status_trend, status: status, account: alice, allowed: true, rank: rank, score: 10, language: "en")
+      end
+    end
+
+    let(:paths) do
+      [ "/api/v1/accounts/#{alice.id}/statuses", "/api/v1/timelines/public?local=true",
+        "/api/v1/timelines/tag/gardening", "/api/v1/trends/statuses" ]
+    end
+
+    it "leave it out for visitors" do
+      paths.each do |path|
+        get path
+        expect(response).to have_http_status(:ok), path
+        expect(ids).to contain_exactly(federated.id), path
+      end
+    end
+
+    it "include it for people signed in on this server" do
+      paths.each do |path|
+        get path, headers: signed_in
+        expect(response).to have_http_status(:ok), path
+        expect(ids).to contain_exactly(local_only.id, federated.id), path
+      end
+    end
+  end
+
+  describe "what this server sends out" do
+    before { remote_account.follow!(alice) }
+
+    let(:deliveries) { ActivityPub::DeliveryWorker }
+
+    it "has no poll results, edits or posts of it" do
+      poll = { options: %w[Yes No], expires_in: 1.day.to_i }
+      private_poll = post_by(alice, "Members vote", poll: poll, local_only: true)
+      open_poll = post_by(alice, "Open vote", poll: poll, local_only: false)
+      deliveries.clear
+
+      ActivityPub::DistributePollUpdateWorker.new.perform(private_poll.id)
+      ActivityPub::DistributionWorker.new.perform(private_poll.id)
+      ActivityPub::StatusUpdateDistributionWorker.new.perform(private_poll.id, { "updated_at" => Time.now.utc.iso8601 })
+      expect(deliveries.jobs).to be_empty
+
+      ActivityPub::DistributePollUpdateWorker.new.perform(open_poll.id)
+      expect(deliveries.jobs).not_to be_empty
+    end
+
+    it "has no request to quote a remote post in it, which would carry its text" do
+      quoted = Fabricate(:status, account: remote_account, uri: "https://remote.example/notes/1")
+      quotes = [ local_only, federated ].map { |status| Fabricate(:quote, status: status, quoted_status: quoted, state: :pending) }
+      deliveries.clear
+
+      ActivityPub::QuoteRequestWorker.new.perform(quotes.first.id)
+      expect(deliveries.jobs).to be_empty
+
+      ActivityPub::QuoteRequestWorker.new.perform(quotes.last.id)
+      expect(deliveries.jobs).not_to be_empty
+    end
+  end
+
+  it "is not the top post of a shared annual report" do
+    report = instance_double(GeneratedAnnualReport, status_ids: [ local_only.id, federated.id ])
+    expect(AnnualReportsPresenter.new([ report ]).statuses).to contain_exactly(federated)
+
+    local_only.status_stat.update!(reblogs_count: 9)
+    federated.status_stat.update!(reblogs_count: 1)
+    top = AnnualReport::TopStatuses.new(alice, Time.current.year).generate
+    expect(top.dig(:top_statuses, :by_reblogs)).to eq(federated.id.to_s)
+  end
+end
