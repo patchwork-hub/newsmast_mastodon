@@ -31,6 +31,9 @@ RSpec.describe "Brand account ownership", type: :request do
 
     before do
       require_host!
+      # Mastodon allows 5 signups per IP in 30 minutes. The count is kept in the
+      # original Rails.cache, which isn't cleared while it is swapped out above.
+      Rack::Attack.reset!
       Setting.registrations_mode = "open"
     end
 
