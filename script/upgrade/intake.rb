@@ -77,6 +77,11 @@ chewy      = changed.grep(%r{\Aapp/chewy/})
 security   = git(repo, "log", "--format=%h %s", "#{from_tag}..#{to_tag}").lines.map(&:strip)
                 .grep(/security|GHSA|CVE|vulnerab|forg|bypass|XSS|SSRF/i)
 
+# Stable releases after FROM that TO contains, so not the backports to an older line.
+releases = git(repo, "tag", "--merged", to_tag).split.grep(/\Av\d+\.\d+\.\d+\z/)
+             .sort_by { |tag| Gem::Version.new(tag.delete_prefix("v")) }
+             .select { |tag| Gem::Version.new(tag.delete_prefix("v")) > Gem::Version.new(from_tag.delete_prefix("v")) }
+
 def show(repo, tag, path)
   out, _err, status = Open3.capture3("git", "-C", repo, "show", "#{tag}:#{path}")
   status.success? ? out.strip : "(missing)"
@@ -99,6 +104,10 @@ puts <<~MD
   - Changed files: #{changed.size}
   - Ruby: #{show(repo, from_tag, ".ruby-version")} → #{show(repo, to_tag, ".ruby-version")}
   - Node: #{show(repo, from_tag, ".nvmrc")} → #{show(repo, to_tag, ".nvmrc")}
+
+  ## Releases to read (#{releases.size})
+
+  #{releases.map { |tag| "- [#{tag}](https://github.com/mastodon/mastodon/releases/tag/#{tag})" }.join("\n")}
 
   ## Migrations (#{migrations.size})
 

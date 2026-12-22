@@ -77,6 +77,19 @@ RSpec.describe "script/upgrade/intake.rb" do
     expect(output).to match(/^- `\h+ Fix signature forgery \(GHSA-xxxx\)`$/)
   end
 
+  it "lists every release of the range with its notes, also the skipped ones" do
+    git(@repo, "commit", "-q", "--allow-empty", "-m", "next")
+    git(@repo, "tag", "v4.0.2-rc.1")
+    git(@repo, "tag", "v4.0.2")
+
+    expect(intake(@repo, "4.0.0", "4.0.2")).to include(<<~MD)
+      ## Releases to read (2)
+
+      - [v4.0.1](https://github.com/mastodon/mastodon/releases/tag/v4.0.1)
+      - [v4.0.2](https://github.com/mastodon/mastodon/releases/tag/v4.0.2)
+    MD
+  end
+
   it "fails on an unknown tag" do
     _out, err, status = Open3.capture3(RbConfig.ruby, script, @repo, "4.0.0", "9.9.9")
 

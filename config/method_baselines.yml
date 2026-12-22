@@ -210,16 +210,16 @@ methods:
   upstream: true
   upstream_file: app/controllers/api/v1/scheduled_statuses_controller.rb
   baseline_sha256: 5f9d3a9a11f1f20d0ea92b6a2bcf48bf23550e05d677986bbd8d43c21d46cfff
+- key: Api::V1::Statuses::ContextsController#decorate_context_response!
+  gem_module: NewsmastMastodon::Overrides::ContextsControllerExtension
+  upstream: false
+  upstream_file:
+  baseline_sha256:
 - key: Api::V1::StatusesController#create
   gem_module: NewsmastMastodon::Api::V1::StatusesControllerExtension
   upstream: true
   upstream_file: app/controllers/api/v1/statuses_controller.rb
   baseline_sha256: cb180ac557a2479b04bfdf22f4e4ea85fcd1d237f07bcc4a2a41fed7205592e6
-- key: Api::V1::StatusesController#decorate_context_response!
-  gem_module: NewsmastMastodon::Api::V1::StatusesControllerExtension
-  upstream: false
-  upstream_file:
-  baseline_sha256:
 - key: Api::V1::StatusesController#decorate_single_status_response!
   gem_module: NewsmastMastodon::Api::V1::StatusesControllerExtension
   upstream: false

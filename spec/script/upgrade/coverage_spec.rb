@@ -151,20 +151,49 @@ RSpec.describe "Upgrade coverage" do
     end
 
     it "passes the host suite when every process did, and lists the failures in an annotation" do
-      write("workers.json", [ { "name" => "1", "files" => [ "spec/a_spec.rb" ] }, { "name" => "2", "files" => [ "spec/b_spec.rb" ] } ])
+      write("workers.json", [ { "name" => "1", "files" => [ "spec/a_spec.rb" ] }, { "name" => "2", "files" => [ "spec/b_spec.rb" ] },
+                              { "name" => "browser", "files" => [ "spec/b_spec.rb" ] },
+                              { "name" => "gem-browser", "files" => [ "/gem/spec/browser/c_spec.rb" ] } ])
       write_run("1", "upstream", example("spec/a_spec.rb"))
+      write_run("gem-browser", "upstream", example("/gem/spec/browser/c_spec.rb"))
+      write_run("browser", "upstream", example("spec/b_spec.rb", description: "Clicks"))
       expect(run("host-core", "--dir", @dir, "--gem-version", "4.7.7.0")).to match([ 3, /blocked: Process 2: the upstream tests did not run/ ])
 
       write_run("2", "upstream", example("spec/b_spec.rb"))
       expect(run("host-core", "--dir", @dir, "--gem-version", "4.7.7.0", "--evidence-dir", "#{@dir}/out").first).to eq(0)
       expect(JSON.parse(File.read("#{@dir}/out/summary.json"))).to include(
-        "verdict" => "passed", "processes" => 2, "identity" => { "mastodon_version" => "4.7.7", "gem_version" => "4.7.7.0" }
+        "verdict" => "passed", "processes" => 4, "spec_files" => 3, "identity" => { "mastodon_version" => "4.7.7", "gem_version" => "4.7.7.0" }
       )
 
       write_run("2", "upstream", example("spec/b_spec.rb", "failed", message: "100% wrong"), example("spec/b_spec.rb", "failed", description: "B"))
       code, output = run("host-core", "--dir", @dir, "--gem-version", "4.7.7.0")
       expect(code).to eq(1)
       expect(output.lines.grep(/::error::/)).to contain_exactly(/"Thing works" failed: 100%25 wrong%0Afailed: .*"B" failed/)
+    end
+
+    it "needs Mastodon's browser tests, with a result from each file" do
+      write_run("1", "upstream", example("spec/a_spec.rb"))
+      check = -> { run("host-core", "--dir", @dir, "--gem-version", "4.7.7.0") }
+      write("workers.json", [ { "name" => "1", "files" => [ "spec/a_spec.rb" ] } ])
+      expect(check.call).to match([ 3, /blocked: Mastodon's browser tests did not run/ ])
+
+      expect(check.call.last).to match(/blocked: The gem's browser tests did not run/)
+
+      write("workers.json", [ { "name" => "1", "files" => [ "spec/a_spec.rb" ] }, { "name" => "browser", "files" => %w[spec/b_spec.rb spec/c_spec.rb] },
+                              { "name" => "gem-browser", "files" => [ "/gem/spec/browser/d_spec.rb" ] } ])
+      write_run("gem-browser", "upstream", example("/gem/spec/browser/d_spec.rb"))
+      write_run("browser", "upstream", example("spec/b_spec.rb"), example("spec/c_spec.rb", "pending"))
+      expect(check.call).to match([ 3, /blocked: No browser test ran in spec\/c_spec.rb$/ ])
+
+      write_run("browser", "upstream", example("spec/b_spec.rb"), example("spec/c_spec.rb", "failed", message: "no button"))
+      expect(check.call).to match([ 1, /spec\/c_spec.rb:3 "Thing works" failed: no button/ ])
+
+      write_run("browser", "upstream", example("spec/b_spec.rb"), example("spec/c_spec.rb"))
+      expect(check.call.first).to eq(0)
+
+      # Of the gem's own, not even one may be left out.
+      write_run("gem-browser", "upstream", example("/gem/spec/browser/d_spec.rb"), example("/gem/spec/browser/d_spec.rb", "pending", description: "Posts"))
+      expect(check.call).to match([ 3, /blocked: The browser test "Posts" was skipped/ ])
     end
 
     it "spreads many failures over annotations that GitHub keeps whole" do
@@ -211,6 +240,32 @@ RSpec.describe "Upgrade coverage" do
       end
     end
 
+    it "runs only the browser and streaming tests when asked, and keeps the earlier processes" do
+      Dir.mktmpdir do |dir|
+        FileUtils.mkdir_p("#{dir}/host/spec")
+        { "a" => "RSpec.describe 'A', :js, :streaming do", "b" => "  it 'b', js: true do", "c" => "visit 'x' # :json, js", "d" => "RSpec.describe 'D', :inline_jobs, :streaming do" }
+          .each { |name, text| File.write("#{dir}/host/spec/#{name}_spec.rb", text) }
+        fake = [ RbConfig.ruby, "-e", "puts ENV.fetch('TEST_ENV_NUMBER'), ARGV.join(' ')", "--" ]
+        run = ->(*args) { Dir.chdir("#{dir}/host") { described_class.run([ "--dir", "#{dir}/out", *args ], env: {}, out: StringIO.new, command: fake) } }
+
+        expect(run.call("--processes", "1")).to eq(0)
+        2.times { expect(run.call("--browser", "5")).to eq(0) }
+        workers = JSON.parse(File.read("#{dir}/out/workers.json"))
+        expect(workers.map { |worker| worker.values_at("name", "number") }).to eq([ %w[1 1], %w[browser 5] ])
+        expect(workers.last["files"]).to eq(%w[spec/a_spec.rb spec/b_spec.rb spec/d_spec.rb])
+        expect(File.read("#{dir}/out/browser/console.log")).to match(/\A5\n--tag js --tag streaming .*spec\/d_spec.rb$/)
+        expect(File.read("#{dir}/out/1/console.log")).not_to include("--tag")
+
+        expect(run.call("--gem-browser", "5")).to eq(0)
+        own = JSON.parse(File.read("#{dir}/out/workers.json")).last
+        expect(own).to include("name" => "gem-browser", "files" => include(end_with("/spec/browser/composer_spec.rb")).and(all(include("/spec/browser/"))))
+
+        %w[a b d].each { |name| File.delete("#{dir}/host/spec/#{name}_spec.rb") }
+        expect(run.call("--browser", "5")).to eq(2)
+        expect(run.call("--browser", "0")).to eq(2)
+      end
+    end
+
     it "runs the spec that deletes the other processes' uploads after they are done" do
       Dir.mktmpdir do |dir|
         media = "spec/lib/mastodon/cli/media_spec.rb"
@@ -219,7 +274,7 @@ RSpec.describe "Upgrade coverage" do
         code = Dir.chdir("#{dir}/host") { described_class.run([ "--dir", "#{dir}/out", "--processes", "2" ], env: {}, out: StringIO.new, command: fake) }
 
         expect(code).to eq(0)
-        expect(JSON.parse(File.read("#{dir}/out/workers.json")).last).to eq("name" => "alone", "files" => [ media ])
+        expect(JSON.parse(File.read("#{dir}/out/workers.json")).last).to eq("name" => "alone", "number" => "1", "files" => [ media ])
         expect(File.read("#{dir}/out/alone/console.log")).to eq("1\n2\n")
       end
     end

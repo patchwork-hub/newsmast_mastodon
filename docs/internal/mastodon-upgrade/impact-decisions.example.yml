@@ -37,6 +37,12 @@ advisories:
       by: "@reviewer"
       reason: The gem neither overrides nor exposes the affected endpoint; upstream's fix ships as is.
 
+# Releases of the range whose notes you read and that fix no advisory. An upgrade
+# can skip releases (4.7.7 to 4.7.10), so each one must be listed here or be in
+# the fixed_in of an advisory above. A security fix without an advisory goes
+# under fixes.
+releases_without_advisories: [4.7.6]
+
 # The range's other fixes, from the "Fixed" section of the release notes.
 # Same rules as advisories.
 fixes:
