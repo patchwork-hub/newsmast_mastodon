@@ -21,6 +21,8 @@ module NewsmastMastodon
     # @return [Array<Status>]
     def get(limit, max_id = nil, since_id = nil, min_id = nil)
       status_ids = redis.zrange(NewsmastMastodon::VideoLocalTimelineService::TIMELINE_KEY, 0, -1)
+      # Checked on read because BanStatusWorker marks a post after it joins the feed.
+      status_ids -= NewsmastMastodon::FeedService.new.excluded_status_ids
       return [] if status_ids.empty?
 
       scope = Status.where(id: status_ids)
