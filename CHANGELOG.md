@@ -66,6 +66,10 @@ tracks the target Mastodon version and `N` is the gem patch level).
 - Without a "Long posts" setting, the post length limit is Mastodon's own `MAX_CHARS` instead of a fixed 500. Both are 500 in 4.7.7.
 - `bin/check-host-diff --release` no longer rejects correct host pins. Bundler locks an annotated tag's own object ID as `revision:` in `Gemfile.lock`, but the check accepted only the commit the tag points to. It now accepts either for the approved tag, and still rejects any other revision.
 
+### Security
+
+- CAMA Cognito ID tokens with a `nbf` (Not Before) claim that isn't a number, such as `"never"` or `""`, are rejected. jwt 2.x reads text as `0`, so its Not Before check passed (GHSA-gp6v-qjfx-hrxc). The fix, jwt `>= 3.3.1`, can't be used yet because Mastodon 4.7.7's `webpush` requires jwt `~> 2.0`, so `bundler-audit` ignores the advisory until the host allows jwt 3.x.
+
 ## [4.7.7.0] - 2026-12-12
 
 Ported the hardening from TheNewsmastFoundation/newsmast-mastodon (4.6.5.1 and later).

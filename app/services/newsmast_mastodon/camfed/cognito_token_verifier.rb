@@ -31,6 +31,10 @@ module NewsmastMastodon
           verify_aud: true
         )
 
+        # jwt 2.x coerces a non-numeric nbf with to_i, so "never" passes its
+        # Not Before check (GHSA-gp6v-qjfx-hrxc). jwt >= 3.3.1 fixes it, but
+        # Mastodon 4.7.7 pins jwt ~> 2.0. Remove once the host allows 3.x.
+        raise Invalid, "malformed nbf claim" if claims.key?("nbf") && !claims["nbf"].is_a?(Numeric)
         raise Invalid, "not an ID token" unless claims["token_use"] == "id"
         raise Invalid, "missing subject" if claims["sub"].blank?
         raise Invalid, "expired token" unless claims["exp"].to_i > Time.now.to_i
