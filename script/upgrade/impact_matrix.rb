@@ -63,6 +63,13 @@ module ImpactMatrix
       @cache[[ tag, dir, :list ]] ||= git("ls-tree", "--name-only", tag, "#{dir}/").lines.map(&:strip)
     end
 
+    # Mastodon's stable releases after `from` that `to` contains, oldest first.
+    # Backports to an older line aren't in it.
+    def releases(from, to)
+      versions = git("tag", "--merged", to).split.grep(/\Av\d+\.\d+\.\d+\z/).map { |tag| Gem::Version.new(tag.delete_prefix("v")) }
+      versions.select { |version| version > Gem::Version.new(from.delete_prefix("v")) }.sort.map(&:to_s)
+    end
+
     # The files at one tag, as MethodDrift reads them.
     def at(tag) = Tree.new(self, tag)
 
@@ -358,6 +365,7 @@ module ImpactMatrix
                       evidence: "no advisory list was supplied, and upstream fix commits rarely say \"security\"",
                       test: "list the range's advisories under advisories: (an empty list means none)")
     end
+    rows += release_rows(upstream.releases(from_tag, to_tag), advisories, decisions)
     rows += advisories.map do |a|
       verdict, detail = advisory_status(a, evidence)
       Row.new(id: "security:#{a['id']}", kind: "security", source: a["url"] || compare, gem_ref: Array(a["gem_refs"]).join(", ").then { |s| s.empty? ? "no direct override match" : s },
@@ -374,6 +382,24 @@ module ImpactMatrix
                       test: "map it to an advisory, or decide it does not apply")
     end
     rows
+  end
+
+  # An upgrade can skip releases, and an advisory of a skipped one is easy to
+  # forget. So each release of the range has an advisory, or is listed as one
+  # that was read and has none.
+  def release_rows(releases, advisories, decisions)
+    return [] unless decisions.key?("advisories")
+
+    fixed = advisories.flat_map { |a| Array(a["fixed_in"]).map(&:to_s) }
+    without = Array(decisions["releases_without_advisories"]).map(&:to_s)
+    both = fixed & without
+    raise Error, "releases_without_advisories: #{both.join(', ')} has an advisory" if both.any?
+
+    (releases - fixed - without).map do |version|
+      Row.new(id: "security:release:v#{version}", kind: "security", source: "https://github.com/mastodon/mastodon/releases/tag/v#{version}",
+              gem_ref: "the reviewed decisions file", verdict: "unknown", evidence: "no advisory names this release as fixed_in",
+              test: "read its notes, then list its advisories, or the release under releases_without_advisories:")
+    end
   end
 
   def advisory_status(advisory, evidence)

@@ -91,8 +91,10 @@ Maintainers only.
 
 ## 4. Supporting a new Mastodon version
 
-A maintainer cuts `mastodon-X.Y.Z` (the new version) from the head of the
-previous line and follows the upgrade guide
+A maintainer cuts `mastodon-X.Y.Z` (the new version) from the head of the line of
+the version that the hosts run now. An upgrade can skip Mastodon versions, and the
+skipped ones need no line. The upgrade is made on a `feat/…` branch and merged into the new line
+by pull request, following the upgrade guide
 ([`docs/internal/mastodon-upgrade/GUIDE.md`](internal/mastodon-upgrade/GUIDE.md)).
 The first release on the new line is `X.Y.Z.0`. The old line stays open for
 patch releases while hosts still run that Mastodon version.

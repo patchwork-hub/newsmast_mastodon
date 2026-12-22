@@ -5,9 +5,20 @@
 #
 #   ruby ../gem/script/ci/run_host_core.rb --dir DIR --processes 4
 #
+# Mastodon leaves out its browser and streaming tests unless they are asked for.
+# Run them afterwards, as process 5:
+#
+#   ruby ../gem/script/ci/run_host_core.rb --dir DIR --browser 5
+#
+# They need the built frontend and Playwright's Chromium, and use port 3000.
+#
+# This gem's own browser tests (spec/browser) run the same way, as process 5:
+#
+#   ruby ../gem/script/ci/run_host_core.rb --dir DIR --gem-browser 5
+#
 # Process N uses the database that TEST_ENV_NUMBER=N selects, and its own Redis
 # database, so REDIS_URL must not be set (Mastodon prefers it). Writes
-# DIR/workers.json and DIR/<N>/{results.json,identity.json,exit-code,console.log}
+# DIR/workers.json and DIR/<N, browser or gem-browser>/{results.json,identity.json,exit-code,console.log}
 # for script/ci/check_coverage.rb, which decides what the results mean.
 #
 # Exit status: 0 when every process ran to the end, whatever its examples did,
@@ -19,6 +30,12 @@ require "optparse"
 
 module RunHostCore
   IDENTITY = File.expand_path("../upgrade/suite_identity.rb", __dir__)
+  BROWSER = "browser"
+  GEM_BROWSER = "gem-browser"
+  GEM_TESTS = File.expand_path("../../spec/browser", __dir__)
+  # Mastodon's spec/rails_helper.rb excludes these tags.
+  BROWSER_TAGS = %w[js streaming].freeze
+  BROWSER_TEST = /[\s,(](?::(?:#{BROWSER_TAGS.join('|')})\b|(?:#{BROWSER_TAGS.join('|')}): true)/
 
   module_function
 
@@ -27,23 +44,38 @@ module RunHostCore
     OptionParser.new do |o|
       o.on("--dir DIR") { |value| options[:dir] = File.expand_path(value) }
       o.on("--processes N", Integer) { |value| options[:processes] = value }
+      o.on("--browser N", Integer) { |value| options.merge!(browser: value, name: BROWSER) }
+      o.on("--gem-browser N", Integer) { |value| options.merge!(browser: value, name: GEM_BROWSER) }
     end.parse!(argv)
     raise OptionParser::MissingArgument, "--dir" unless options[:dir]
     raise OptionParser::InvalidArgument, "--processes must be at least 1" unless options[:processes].positive?
+    raise OptionParser::InvalidArgument, "--#{options[:name]} must be at least 1" unless options[:browser].nil? || options[:browser].positive?
     raise OptionParser::InvalidArgument, "unset REDIS_URL: the processes would share one Redis database" unless env["REDIS_URL"].to_s.empty?
 
-    files = Dir.glob("spec/**/*_spec.rb")
-    raise OptionParser::InvalidArgument, "no spec files here" if files.empty?
+    files = Dir.glob(options[:name] == GEM_BROWSER ? "#{GEM_TESTS}/**/*_spec.rb" : "spec/**/*_spec.rb")
+    files.select! { |file| File.read(file, encoding: "UTF-8").match?(BROWSER_TEST) } if options[:name] == BROWSER
+    raise OptionParser::InvalidArgument, "no #{'browser ' if options[:browser]}spec files here" if files.empty?
 
-    workers = partition(files, options[:processes]).each.with_index(1).map { |group, number| { "name" => number.to_s, "files" => group } }
-    FileUtils.mkdir_p(options[:dir])
-    File.write(File.join(options[:dir], "workers.json"), JSON.pretty_generate(workers))
+    workers =
+      if options[:browser] then [ { "name" => options[:name], "number" => options[:browser].to_s, "files" => files.sort } ]
+      else partition(files, options[:processes]).each.with_index(1).map { |group, number| { "name" => number.to_s, "number" => number.to_s, "files" => group } }
+      end
+    record(options[:dir], workers)
     codes = workers.map { |worker| start(worker, options[:dir], command) }.map { |dir, pid| finish(dir, pid) }
     workers.zip(codes) { |worker, code| out.puts "Process #{worker['name']}: #{worker['files'].size} files, exit status #{code}" }
     codes.all? { |code| [ 0, 1 ].include?(code) } ? 0 : 1
   rescue OptionParser::ParseError => e
     out.puts "::error::#{e.message}"
     2
+  end
+
+  # Keeps the processes of an earlier call, so that the check sees all of them.
+  def record(dir, workers)
+    FileUtils.mkdir_p(dir)
+    path = File.join(dir, "workers.json")
+    names = workers.map { |worker| worker["name"] }
+    earlier = File.file?(path) ? JSON.parse(File.read(path)).reject { |worker| names.include?(worker["name"]) } : []
+    File.write(path, JSON.pretty_generate(earlier + workers))
   end
 
   # Largest files first, each to the group with the least so far.
@@ -60,8 +92,9 @@ module RunHostCore
   def start(worker, dir, command)
     target = File.join(dir, worker["name"])
     FileUtils.mkdir_p(target)
-    env = { "TEST_ENV_NUMBER" => worker["name"], "NEWSMAST_SPEC_IDENTITY_PATH" => File.join(target, "identity.json") }
-    pid = Process.spawn(env, *command, "--require", IDENTITY, "--format", "progress",
+    env = { "TEST_ENV_NUMBER" => worker["number"], "NEWSMAST_SPEC_IDENTITY_PATH" => File.join(target, "identity.json") }
+    tags = [ BROWSER, GEM_BROWSER ].include?(worker["name"]) ? BROWSER_TAGS.flat_map { |tag| [ "--tag", tag ] } : []
+    pid = Process.spawn(env, *command, *tags, "--require", IDENTITY, "--format", "progress",
                         "--format", "json", "--out", File.join(target, "results.json"), *worker["files"],
                         in: File::NULL, %i[out err] => File.join(target, "console.log"))
     [ target, pid ]

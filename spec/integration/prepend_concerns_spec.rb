@@ -4,6 +4,7 @@
 # Every example is `skip`ped until the Mastodon host harness is available.
 # Remove the `skip` and implement the expectation once the host is loaded.
 require "rails_helper"
+require_relative "../../script/upgrade/method_drift"
 
 RSpec.describe "Concern prepends", type: :integration do
   it "Status ancestors include NewsmastMastodon::Concerns::StatusConcern" do
@@ -41,6 +42,28 @@ RSpec.describe "Concern prepends", type: :integration do
       expect(serializer._attributes).to include(:owner)
     end
     expect(REST::PartialAccountSerializer._attributes).not_to include(:owner)
+  end
+
+  # When Mastodon moves a method, the gem's addition to it never runs, without
+  # any error. The reactions in threads were lost like that in Mastodon 4.6.
+  it "adds only to methods that Mastodon still has" do
+    require_host!
+    lost = MethodDrift.hooks.filter_map { |host, name, kind| [ host, name ] if kind == :prepend && Object.const_defined?(host) }.flat_map do |host, name|
+      added = Object.const_get(MethodDrift.resolve_module(name))
+      # Some are added only when their feature is configured, such as Cognito.
+      next [] unless Object.const_get(host).ancestors.include?(added)
+
+      (added.instance_methods(false) + added.private_instance_methods(false)).filter_map do |method_name|
+        # The gem's version, from the bottom of what is prepended or included.
+        method = Object.const_get(host).instance_method(method_name)
+        method = method.super_method until method.nil? || method.owner == added
+        next unless method && RubyVM::InstructionSequence.of(method)&.disasm&.include?("invokesuper")
+
+        "#{host}##{method_name} (#{added})" unless method.super_method
+      end
+    end
+
+    expect(lost).to be_empty
   end
 
   # `bin/rails newsmast_mastodon:install` copies the engine's Chewy indexes

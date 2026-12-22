@@ -85,6 +85,7 @@ Rails.application.config.to_prepare do
   Api::V1::AccountsController.prepend(NewsmastMastodon::Concerns::AccountsCreation)
   Api::V1::Accounts::CredentialsController.prepend(NewsmastMastodon::Concerns::AccountsUpdate)
   Api::V1::StatusesController.prepend(NewsmastMastodon::Api::V1::StatusesControllerExtension)
+  Api::V1::Statuses::ContextsController.prepend(NewsmastMastodon::Overrides::ContextsControllerExtension)
   Api::V1::Accounts::StatusesController.prepend(NewsmastMastodon::Overrides::AccountStatusesControllerExtension)
   Api::V1::ScheduledStatusesController.prepend(NewsmastMastodon::Overrides::ScheduledStatusesController)
   Api::V1::NotificationsController.prepend(NewsmastMastodon::Overrides::NotificationV1ExtendedController)

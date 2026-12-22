@@ -322,6 +322,31 @@ RSpec.describe ImpactMatrix do
     expect(row(build(decisions: { "advisories" => advisories }, evidence: failing), "security:GHSA-tested")["evidence"]).to include("failed")
   end
 
+  # An upgrade can skip releases. Their advisories are easy to forget, and
+  # nothing else would say so.
+  it "blocks until every release of the range is reviewed, also the skipped ones" do
+    { "v4.7.8" => "one", "v4.7.9-rc.1" => "two", "v4.7.9" => "three" }.each do |tag, body|
+      write(@upstream, "app/models/other.rb", "# #{body}\n")
+      git(@upstream, "add", "-A")
+      git(@upstream, "commit", "-qm", tag)
+      git(@upstream, "tag", tag)
+    end
+    # A patch of an older line, which the target doesn't contain.
+    git(@upstream, "checkout", "-q", "-b", "older", "v4.7.6")
+    git(@upstream, "commit", "-q", "--allow-empty", "-m", "backport")
+    git(@upstream, "tag", "v4.7.6.1")
+    git(@upstream, "tag", "v4.7.20")
+    advisory = { "id" => "GHSA-new", "summary" => "x", "fixed_in" => [ "4.7.9", "4.6.1" ] }
+    unread = lambda do |**decisions|
+      build(to: "4.7.9", decisions: { "advisories" => [ advisory ] }.merge(decisions.transform_keys(&:to_s)))["blocking"].grep(/release/)
+    end
+
+    expect(unread.call).to eq(%w[security:release:v4.7.7 security:release:v4.7.8])
+    expect(unread.call(releases_without_advisories: [ "4.7.7" ])).to eq(%w[security:release:v4.7.8])
+    expect(unread.call(releases_without_advisories: [ "4.7.7", "4.7.8" ])).to be_empty
+    expect { unread.call(releases_without_advisories: [ "4.7.7", "4.7.8", "4.7.9" ]) }.to raise_error(ImpactMatrix::Error, /4\.7\.9 has an advisory/)
+  end
+
   it "applies reviewed decisions with who and why, but never to security rows" do
     decision = { "row" => "callback:Account", "verdict" => "compatible", "by" => "@reviewer", "reason" => "indexing only" }
     expect(row(build(decisions: { "decisions" => [ decision ] }), "callback:Account"))
