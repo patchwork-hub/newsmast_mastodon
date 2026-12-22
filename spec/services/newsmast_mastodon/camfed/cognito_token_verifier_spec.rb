@@ -60,6 +60,43 @@ RSpec.describe NewsmastMastodon::Camfed::CognitoTokenVerifier do
       .to raise_error(described_class::Invalid)
   end
 
+  # JWT.encode refuses a non-numeric nbf, so sign the token by hand, as an
+  # issuer with a lax serializer would.
+  def issue_raw_token(claim_overrides, key: private_key, kid: "cama-test-key")
+    claims = {
+      "iss" => "https://cognito-idp.us-east-1.amazonaws.com/test_pool",
+      "aud" => "mobile-client",
+      "sub" => "cognito-subject",
+      "token_use" => "id",
+      "iat" => Time.now.to_i,
+      "exp" => Time.now.to_i + 3600
+    }.merge(claim_overrides)
+    header = { "alg" => "RS256", "kid" => kid }
+    signing_input = [ header, claims ].map { |part| Base64.urlsafe_encode64(part.to_json, padding: false) }.join(".")
+    signature = Base64.urlsafe_encode64(key.sign(OpenSSL::Digest.new("SHA256"), signing_input), padding: false)
+    "#{signing_input}.#{signature}"
+  end
+
+  it "accepts a numeric nbf in the past" do
+    expect(verifier.verify!(issue_token({ "nbf" => Time.now.to_i - 60 }))).to include("sub" => "cognito-subject")
+  end
+
+  it "rejects a numeric nbf in the future" do
+    expect { verifier.verify!(issue_token({ "nbf" => Time.now.to_i + 3600 })) }
+      .to raise_error(described_class::Invalid)
+  end
+
+  it "signs the hand-built token the same way as JWT.encode" do
+    expect(verifier.verify!(issue_raw_token({ "nbf" => Time.now.to_i - 60 }))).to include("sub" => "cognito-subject")
+  end
+
+  [ "never", "", "NaN", "0", (Time.now.to_i - 60).to_s, nil ].each do |nbf|
+    it "rejects a non-numeric nbf (#{nbf.inspect}) (GHSA-gp6v-qjfx-hrxc)" do
+      expect { verifier.verify!(issue_raw_token({ "nbf" => nbf })) }
+        .to raise_error(described_class::Invalid)
+    end
+  end
+
   it "refetches JWKS when the token key ID is unknown" do
     other_key = OpenSSL::PKey::RSA.generate(2048)
     other_jwk = JWT::JWK.new(other_key.public_key, kid: "rotated-key").export
