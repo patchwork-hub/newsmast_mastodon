@@ -21,6 +21,9 @@
 # DIR/workers.json and DIR/<N, browser or gem-browser>/{results.json,identity.json,exit-code,console.log}
 # for script/ci/check_coverage.rb, which decides what the results mean.
 #
+# The processes share one folder for uploaded files, so the specs in ALONE run
+# after the others, as the process "alone" with the first process's databases.
+#
 # Exit status: 0 when every process ran to the end, whatever its examples did,
 # 1 otherwise, 2 for a wrong call.
 
@@ -36,6 +39,9 @@ module RunHostCore
   # Mastodon's spec/rails_helper.rb excludes these tags.
   BROWSER_TAGS = %w[js streaming].freeze
   BROWSER_TEST = /[\s,(](?::(?:#{BROWSER_TAGS.join('|')})\b|(?:#{BROWSER_TAGS.join('|')}): true)/
+  # `tootctl media remove-orphans` deletes every uploaded file that isn't in its
+  # own database, which includes those of the other processes.
+  ALONE = %w[spec/lib/mastodon/cli/media_spec.rb].freeze
 
   module_function
 
@@ -56,12 +62,17 @@ module RunHostCore
     files.select! { |file| File.read(file, encoding: "UTF-8").match?(BROWSER_TEST) } if options[:name] == BROWSER
     raise OptionParser::InvalidArgument, "no #{'browser ' if options[:browser]}spec files here" if files.empty?
 
+    alone = options[:browser].nil? && options[:processes] > 1 ? files & ALONE : []
     workers =
       if options[:browser] then [ { "name" => options[:name], "number" => options[:browser].to_s, "files" => files.sort } ]
-      else partition(files, options[:processes]).each.with_index(1).map { |group, number| { "name" => number.to_s, "number" => number.to_s, "files" => group } }
+      else partition(files - alone, options[:processes]).each.with_index(1).map { |group, number| { "name" => number.to_s, "number" => number.to_s, "files" => group } }
       end
+    together = workers.dup
+    workers << { "name" => "alone", "number" => "1", "files" => alone } if alone.any?
     record(options[:dir], workers)
-    codes = workers.map { |worker| start(worker, options[:dir], command) }.map { |dir, pid| finish(dir, pid) }
+    codes = [ together, workers - together ].flat_map do |group|
+      group.map { |worker| start(worker, options[:dir], command) }.map { |dir, pid| finish(dir, pid) }
+    end
     workers.zip(codes) { |worker, code| out.puts "Process #{worker['name']}: #{worker['files'].size} files, exit status #{code}" }
     codes.all? { |code| [ 0, 1 ].include?(code) } ? 0 : 1
   rescue OptionParser::ParseError => e

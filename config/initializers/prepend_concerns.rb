@@ -62,6 +62,7 @@ Rails.application.config.to_prepare do
   PostStatusService.prepend(NewsmastMastodon::Concerns::DraftStatusService)
   ReblogService.prepend(NewsmastMastodon::Overrides::ReblogServiceExtension)
   UpdateStatusService.prepend(NewsmastMastodon::Overrides::UpdateStatusServiceExtension)
+  ActivityPub::ProcessStatusUpdateService.prepend(NewsmastMastodon::Overrides::ProcessStatusUpdateServiceExtension)
   ProcessHashtagsService.prepend(NewsmastMastodon::Concerns::ProcessHashtagsServiceExtension)
 
   # --- Serializer / Validator overrides ---

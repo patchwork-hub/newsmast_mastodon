@@ -266,6 +266,19 @@ RSpec.describe "Upgrade coverage" do
       end
     end
 
+    it "runs the spec that deletes the other processes' uploads after they are done" do
+      Dir.mktmpdir do |dir|
+        media = "spec/lib/mastodon/cli/media_spec.rb"
+        [ media, "spec/a_spec.rb", "spec/b_spec.rb" ].each { |file| FileUtils.mkdir_p(File.dirname("#{dir}/host/#{file}")) && File.write("#{dir}/host/#{file}", "x") }
+        fake = [ RbConfig.ruby, "-e", "sleep 0.3 unless ARGV.include?('#{media}'); puts ENV.fetch('TEST_ENV_NUMBER'), Dir['#{dir}/out/*/exit-code'].size", "--" ]
+        code = Dir.chdir("#{dir}/host") { described_class.run([ "--dir", "#{dir}/out", "--processes", "2" ], env: {}, out: StringIO.new, command: fake) }
+
+        expect(code).to eq(0)
+        expect(JSON.parse(File.read("#{dir}/out/workers.json")).last).to eq("name" => "alone", "number" => "1", "files" => [ media ])
+        expect(File.read("#{dir}/out/alone/console.log")).to eq("1\n2\n")
+      end
+    end
+
     it "refuses a shared Redis database and a directory without specs" do
       out = StringIO.new
       expect(described_class.run([ "--dir", "x" ], env: { "REDIS_URL" => "redis://localhost" }, out: out)).to eq(2)

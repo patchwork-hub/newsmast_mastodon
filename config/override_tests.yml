@@ -192,6 +192,14 @@ classes:
       spec/browser/composer_spec.rb:
         - "posts, edits and deletes"
         - "marks a local only post on its page, and keeps it local after an edit"
+      spec/integration/edited_posts_filter_spec.rb:
+        - "hides a post when an edit adds a filtered word"
+        - "hides a post when an edit adds a filtered hashtag"
+  - class: ActivityPub::ProcessStatusUpdateService
+    module: NewsmastMastodon::Overrides::ProcessStatusUpdateServiceExtension
+    tests:
+      spec/integration/edited_posts_filter_spec.rb:
+        - "hides a post from another server when its author adds a filtered word or hashtag"
   - class: ProcessHashtagsService
     module: NewsmastMastodon::Concerns::ProcessHashtagsServiceExtension
     tests:
