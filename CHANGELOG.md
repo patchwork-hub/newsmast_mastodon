@@ -55,6 +55,7 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ### Fixed
 
+- CI jobs no longer wait up to 30 minutes for Ubuntu packages when the runner's mirror is slow. The setup action installs the `libvips42` runtime library instead of `libvips-dev`, which pulled in over 200 packages (97 MB), as Mastodon's own CI does, leaves out recommended packages, and keeps the downloaded packages in a cache. A download that takes over two minutes is stopped and continues from Ubuntu's own mirror (`.github/actions/setup/install_packages.sh`).
 - Content and spam filters also check a post when it is edited, on this server or on another one. Before, they checked only new posts, so a filtered keyword or hashtag that was added by an edit stayed visible. An edit doesn't boost the post to the channels again.
 - The `host-core` CI job no longer fails now and then in Mastodon's own tests. Its four test processes shared one folder for uploaded files, and Mastodon's test of `tootctl media remove-orphans` deletes every file that isn't in its own process's database. That test now runs by itself, after the others.
 - CAMA `POST /api/v1/camfed/members/:sub/suspend` and `DELETE /api/v1/camfed/members/:sub` authenticate like `POST /api/v1/patchwork/accounts/:id/suspend`: with `client_id` and `client_secret` of an application owned by a moderator, who becomes the acting moderator, instead of the unprivileged federation actor. Suspension uses Mastodon's admin account action (strike and audit log). Deletion also requires the Delete user data permission.

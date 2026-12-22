@@ -173,7 +173,7 @@ jobs:
           ruby-version: .ruby-version
           working-directory: previous
           bundler-cache: "false"
-          extra-packages: libicu-dev libpq-dev libvips-dev
+          extra-packages: libicu-dev libpq-dev libvips42
 
       - name: Install the previous release
         working-directory: previous
@@ -332,7 +332,7 @@ jobs:
           ruby-version: .ruby-version
           working-directory: host
           bundler-cache: "false"
-          extra-packages: libicu-dev libpq-dev libvips-dev
+          extra-packages: libicu-dev libpq-dev libvips42
 
       - name: Install the gem into the host
         working-directory: host
@@ -495,7 +495,7 @@ jobs:
           ruby-version: .ruby-version
           working-directory: host
           bundler-cache: "false"
-          extra-packages: libicu-dev libpq-dev libvips-dev
+          extra-packages: libicu-dev libpq-dev libvips42
 
       - name: Start the search server
         env:
@@ -629,7 +629,7 @@ jobs:
           ruby-version: .ruby-version
           working-directory: previous
           bundler-cache: "false"
-          extra-packages: ffmpeg libicu-dev libpq-dev libvips-dev
+          extra-packages: ffmpeg libicu-dev libpq-dev libvips42
 
       - name: Install the gem into the previous Mastodon
         working-directory: previous
@@ -801,7 +801,7 @@ jobs:
           ruby-version: .ruby-version
           working-directory: host
           bundler-cache: "false"
-          extra-packages: ffmpeg libheif-plugin-aomdec libheif-plugin-libde265 libicu-dev libpam-dev libpq-dev libvips-dev
+          extra-packages: ffmpeg libheif-plugin-aomdec libheif-plugin-libde265 libicu-dev libpam-dev libpq-dev libvips42
 
       - name: Install the gem into the host
         working-directory: host
