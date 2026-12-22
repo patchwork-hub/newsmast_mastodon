@@ -6,6 +6,7 @@ RSpec.describe NewsmastMastodon::CustomNotificationService, type: :service do
   before do
     status_class = Class.new do
       def self.column_names = []
+      def self.find(*); end
       def self.find_by(*) = nil
     end
 
@@ -41,7 +42,7 @@ RSpec.describe NewsmastMastodon::CustomNotificationService, type: :service do
       def self.find(*); end
     end
     stub_const("Account", account_class)
-    allow(Account).to receive(:find).with(9).and_return(instance_double("Account", username: "alice"))
+    allow(Account).to receive(:find).with(9).and_return(instance_double("Account", username: "alice", display_name: nil))
 
     allow(I18n).to receive(:t).and_call_original
     allow(I18n).to receive(:t).with("notification_mailer.follow.subject", name: "alice").and_return("Alice followed you")
@@ -73,7 +74,7 @@ RSpec.describe NewsmastMastodon::CustomNotificationService, type: :service do
       def self.find(*); end
     end
     stub_const("Account", account_class)
-    allow(Account).to receive(:find).with(9).and_return(instance_double("Account", username: "alice"))
+    allow(Account).to receive(:find).with(9).and_return(instance_double("Account", username: "alice", display_name: nil))
 
     allow(I18n).to receive(:t).and_return("body")
     allow(NewsmastMastodon::FirebaseNotificationService).to receive(:send_notification)
@@ -100,7 +101,7 @@ RSpec.describe NewsmastMastodon::CustomNotificationService, type: :service do
       def self.find(*); end
     end
     stub_const("Account", account_class)
-    allow(Account).to receive(:find).with(3).and_return(instance_double("Account", username: "bob"))
+    allow(Account).to receive(:find).with(3).and_return(instance_double("Account", username: "bob", display_name: nil))
 
     allow(I18n).to receive(:t).with("notification_mailer.follow.subject", name: "bob").and_return("Bob followed you")
     allow(ENV).to receive(:[]).and_call_original
@@ -140,7 +141,7 @@ RSpec.describe NewsmastMastodon::CustomNotificationService, type: :service do
 
     account_class = Class.new { def self.find(*); end }
     stub_const("Account", account_class)
-    allow(Account).to receive(:find).with(3).and_return(instance_double("Account", username: "bob"))
+    allow(Account).to receive(:find).with(3).and_return(instance_double("Account", username: "bob", display_name: nil))
 
     allow(I18n).to receive(:t).with("notification_mailer.follow.subject", name: "bob").and_return("Bob followed you")
     allow(ENV).to receive(:[]).and_call_original
@@ -160,10 +161,10 @@ RSpec.describe NewsmastMastodon::CustomNotificationService, type: :service do
 
     expect(NewsmastMastodon::UnreadNotificationCountService).to have_received(:call).with(recipient)
     expect(NewsmastMastodon::FirebaseNotificationService).to have_received(:send_notification).with(
-      "device-1", "Patchwork App", "Bob followed you", hash_including(badge: "7")
+      "device-1", "CAMFED", "Bob followed you", hash_including(badge: "7")
     )
     expect(NewsmastMastodon::CrossInstancePushDeliveryWorker).to have_received(:perform_async).with(
-      "recipient", "Patchwork App", "Bob followed you", hash_including("badge" => "7")
+      "recipient", "CAMFED", "Bob followed you", hash_including("badge" => "7")
     )
   end
 
@@ -177,7 +178,7 @@ RSpec.describe NewsmastMastodon::CustomNotificationService, type: :service do
 
     account_class = Class.new { def self.find(*); end }
     stub_const("Account", account_class)
-    allow(Account).to receive(:find).with(3).and_return(instance_double("Account", username: "bob"))
+    allow(Account).to receive(:find).with(3).and_return(instance_double("Account", username: "bob", display_name: nil))
 
     allow(I18n).to receive(:t).with("notification_mailer.follow.subject", name: "bob").and_return("Bob followed you")
     allow(ENV).to receive(:[]).and_call_original
@@ -204,7 +205,7 @@ RSpec.describe NewsmastMastodon::CustomNotificationService, type: :service do
 
     account_class = Class.new { def self.find(*); end }
     stub_const("Account", account_class)
-    allow(Account).to receive(:find).with(3).and_return(instance_double("Account", username: "bob"))
+    allow(Account).to receive(:find).with(3).and_return(instance_double("Account", username: "bob", display_name: nil))
     allow(I18n).to receive(:t).with("notification_mailer.follow.subject", name: "bob").and_return("Bob followed you")
     allow(ENV).to receive(:[]).and_call_original
     allow(ENV).to receive(:[]).with("CROSS_INSTANCE_PUSH_TARGET_URL").and_return("https://instance-b.example/api/v1/cross_instance_push")
@@ -232,7 +233,7 @@ RSpec.describe NewsmastMastodon::CustomNotificationService, type: :service do
 
     account_class = Class.new { def self.find(*); end }
     stub_const("Account", account_class)
-    allow(Account).to receive(:find).with(3).and_return(instance_double("Account", username: "bob"))
+    allow(Account).to receive(:find).with(3).and_return(instance_double("Account", username: "bob", display_name: nil))
     allow(I18n).to receive(:t).with("notification_mailer.follow.subject", name: "bob").and_return("Bob followed you")
     allow(ENV).to receive(:[]).and_call_original
     allow(ENV).to receive(:[]).with("CROSS_INSTANCE_PUSH_TARGET_URL").and_return("https://instance-b.example/api/v1/cross_instance_push")
@@ -257,7 +258,7 @@ RSpec.describe NewsmastMastodon::CustomNotificationService, type: :service do
 
     account_class = Class.new { def self.find(*); end }
     stub_const("Account", account_class)
-    allow(Account).to receive(:find).with(10).and_return(instance_double("Account", username: "newuser"))
+    allow(Account).to receive(:find).with(10).and_return(instance_double("Account", username: "newuser", display_name: nil))
 
     allow(I18n).to receive(:t).and_call_original
     allow(I18n).to receive(:t).with("notification_mailer.admin.sign_up.subject", name: "newuser").and_return("New user signed up")
@@ -272,7 +273,7 @@ RSpec.describe NewsmastMastodon::CustomNotificationService, type: :service do
 
     expect(NewsmastMastodon::FirebaseNotificationService).to have_received(:send_notification).with(
       "admin-tok",
-      "Patchwork",
+      "CAMFED",
       "New user signed up",
       hash_including(noti_type: :'admin.sign_up')
     )
@@ -288,7 +289,7 @@ RSpec.describe NewsmastMastodon::CustomNotificationService, type: :service do
 
     account_class = Class.new { def self.find(*); end }
     stub_const("Account", account_class)
-    allow(Account).to receive(:find).with(11).and_return(instance_double("Account", username: "reporter"))
+    allow(Account).to receive(:find).with(11).and_return(instance_double("Account", username: "reporter", display_name: nil))
 
     allow(I18n).to receive(:t).and_call_original
     allow(I18n).to receive(:t).with("notification_mailer.admin.report.subject", name: "reporter").and_return("New report filed")
@@ -303,9 +304,103 @@ RSpec.describe NewsmastMastodon::CustomNotificationService, type: :service do
 
     expect(NewsmastMastodon::FirebaseNotificationService).to have_received(:send_notification).with(
       "admin-tok-2",
-      "Patchwork",
+      "CAMFED",
       "New report filed",
       hash_including(noti_type: :'admin.report', destination_id: "99")
+    )
+  end
+
+  it "uses the sender display name and CAMFED title in direct-message pushes" do
+    token = instance_double("NotificationToken", notification_token: "dm-device", mute: false)
+    token_chain = build_notification_tokens_chain([ token ])
+
+    notification_token_class = Class.new { def self.where(*); end }
+    stub_const("NewsmastMastodon::NotificationToken", notification_token_class)
+    allow(NewsmastMastodon::NotificationToken).to receive(:where).with(account_id: 2).and_return(token_chain)
+
+    account_class = Class.new { def self.find(*); end }
+    stub_const("Account", account_class)
+    allow(Account).to receive(:find).with(3).and_return(instance_double("Account", username: "alice", display_name: "  Alice Smith  "))
+
+    mention_class = Class.new { def self.find(*); end }
+    stub_const("Mention", mention_class)
+    allow(Mention).to receive(:find).with(20).and_return(instance_double("Mention", status_id: 40))
+
+    status = instance_double(
+      "Status",
+      id: 40,
+      spoiler_text: nil,
+      text: "hi3",
+      visibility: "direct",
+      media_attachments: []
+    )
+    allow(Status).to receive(:find).with(40).and_return(status)
+
+    notification_request_class = Class.new { def self.find_by(*); end }
+    stub_const("NotificationRequest", notification_request_class)
+    allow(NotificationRequest).to receive(:find_by).with(account_id: 2).and_return(nil)
+
+    allow(ENV).to receive(:[]).and_call_original
+    allow(ENV).to receive(:[]).with("NOTIFICATION_SENDER_NAME").and_return("Development Patchwork")
+    allow(NewsmastMastodon::FirebaseNotificationService).to receive(:send_notification)
+
+    recipient = instance_double("Recipient", id: 2)
+    notification = instance_double("Notification", type: :mention, from_account_id: 3, activity_id: 20, account_id: 2)
+
+    described_class.new.call(recipient, notification)
+
+    expect(NewsmastMastodon::FirebaseNotificationService).to have_received(:send_notification).with(
+      "dm-device",
+      "CAMFED",
+      "Alice Smith: hi3",
+      hash_including(noti_type: :mention, destination_id: "40", visibility: "direct")
+    )
+  end
+
+  it "falls back to the sender username in direct-message pushes" do
+    token = instance_double("NotificationToken", notification_token: "dm-device", mute: false)
+    token_chain = build_notification_tokens_chain([ token ])
+
+    notification_token_class = Class.new { def self.where(*); end }
+    stub_const("NewsmastMastodon::NotificationToken", notification_token_class)
+    allow(NewsmastMastodon::NotificationToken).to receive(:where).with(account_id: 2).and_return(token_chain)
+
+    account_class = Class.new { def self.find(*); end }
+    stub_const("Account", account_class)
+    allow(Account).to receive(:find).with(3).and_return(instance_double("Account", username: "alice", display_name: " "))
+
+    mention_class = Class.new { def self.find(*); end }
+    stub_const("Mention", mention_class)
+    allow(Mention).to receive(:find).with(20).and_return(instance_double("Mention", status_id: 40))
+
+    status = instance_double(
+      "Status",
+      id: 40,
+      spoiler_text: nil,
+      text: "hi3",
+      visibility: "direct",
+      media_attachments: []
+    )
+    allow(Status).to receive(:find).with(40).and_return(status)
+
+    notification_request_class = Class.new { def self.find_by(*); end }
+    stub_const("NotificationRequest", notification_request_class)
+    allow(NotificationRequest).to receive(:find_by).with(account_id: 2).and_return(nil)
+
+    allow(ENV).to receive(:[]).and_call_original
+    allow(ENV).to receive(:[]).with("NOTIFICATION_SENDER_NAME").and_return(" ")
+    allow(NewsmastMastodon::FirebaseNotificationService).to receive(:send_notification)
+
+    recipient = instance_double("Recipient", id: 2)
+    notification = instance_double("Notification", type: :mention, from_account_id: 3, activity_id: 20, account_id: 2)
+
+    described_class.new.call(recipient, notification)
+
+    expect(NewsmastMastodon::FirebaseNotificationService).to have_received(:send_notification).with(
+      "dm-device",
+      "CAMFED",
+      "alice: hi3",
+      hash_including(noti_type: :mention, destination_id: "40", visibility: "direct")
     )
   end
 
@@ -319,7 +414,7 @@ RSpec.describe NewsmastMastodon::CustomNotificationService, type: :service do
 
     account_class = Class.new { def self.find(*); end }
     stub_const("Account", account_class)
-    allow(Account).to receive(:find).with(12).and_return(instance_double("Account", username: "unknown"))
+    allow(Account).to receive(:find).with(12).and_return(instance_double("Account", username: "unknown", display_name: nil))
 
     allow(Rails.logger).to receive(:warn)
     allow(NewsmastMastodon::FirebaseNotificationService).to receive(:send_notification)

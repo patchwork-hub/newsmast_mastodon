@@ -1,6 +1,4 @@
 # frozen_string_literal: true
-
-
 module NewsmastMastodon
   class CustomNotificationService < BaseService
     include NonChannelHelper
@@ -17,20 +15,21 @@ module NewsmastMastodon
       visibility = ""
       notification_request = nil
       notification_type = notification.type&.to_sym
-      from_account_username = Account.find(notification.from_account_id).username
+      from_account = Account.find(notification.from_account_id)
+      from_account_name = from_account.display_name.to_s.strip.presence || from_account.username
 
       # To skip sending notification when the status is reblogged by the Group channels and local_only is true
       return nil if skip_local_only_notify?(notification)
 
       case notification_type
       when :status
-        body = I18n.t("notification_mailer.status.subject", name: from_account_username)
+        body = I18n.t("notification_mailer.status.subject", name: from_account_name)
         destination_id = Status.find(notification.activity_id).id
       when :update
-        body = I18n.t("notification_mailer.update.subject", name: from_account_username)
+        body = I18n.t("notification_mailer.update.subject", name: from_account_name)
         destination_id = Status.find(notification.activity_id).id
       when :reblog
-        body = I18n.t("notification_mailer.reblog.subject", name: from_account_username)
+        body = I18n.t("notification_mailer.reblog.subject", name: from_account_name)
         status = Status.find(notification.activity_id)
         destination_id = status.id
         reblogged_id = status.reblog_of_id
@@ -39,7 +38,7 @@ module NewsmastMastodon
         status = Status.find(favourite.status_id)
         return nil if visibility_key_for(status) == "direct"
 
-        body = I18n.t("notification_mailer.favourite.subject", name: from_account_username)
+        body = I18n.t("notification_mailer.favourite.subject", name: from_account_name)
         destination_id = status.id
       when :mention
         mention = Mention.find(notification.activity_id)
@@ -48,13 +47,13 @@ module NewsmastMastodon
         visibility_key = visibility_key_for(status)
 
         body = if notification_request.present? && visibility_key == "direct"
-                 I18n.t("notification.mention.conversation_request", name: from_account_username)
+                 I18n.t("notification.mention.conversation_request", name: from_account_name)
         elsif notification_request.present? && visibility_key == "public"
-                 I18n.t("notification_mailer.mention.subject", name: from_account_username)
+                 I18n.t("notification_mailer.mention.subject", name: from_account_name)
         elsif notification_request.blank? && visibility_key == "direct"
-                 direct_message_body(status, from_account_username)
+                 direct_message_body(status, from_account_name)
         else
-                 I18n.t("notification_mailer.mention.subject", name: from_account_username)
+                 I18n.t("notification_mailer.mention.subject", name: from_account_name)
         end
         destination_id = status.id
         visibility = status.visibility
@@ -63,23 +62,23 @@ module NewsmastMastodon
         body = notification.from_account_id == poll.account_id ? I18n.t("notification.poll.ended_you") : I18n.t("notification.poll.ended_voted")
         destination_id = Status.find(poll.status_id).id
       when :follow
-        body = I18n.t("notification_mailer.follow.subject", name: from_account_username)
+        body = I18n.t("notification_mailer.follow.subject", name: from_account_name)
         destination_id = notification.from_account_id
       when :follow_request
-        body = I18n.t("notification_mailer.follow_request.subject", name: from_account_username)
+        body = I18n.t("notification_mailer.follow_request.subject", name: from_account_name)
         destination_id = notification.from_account_id
       when :quote
-        body = I18n.t("notification_mailer.quote.subject", name: from_account_username)
+        body = I18n.t("notification_mailer.quote.subject", name: from_account_name)
         destination_id = Quote.find(notification.activity_id)&.status_id
       when :quoted_update
-        body = I18n.t("notification_mailer.update.subject", name: from_account_username)
+        body = I18n.t("notification_mailer.update.subject", name: from_account_name)
         destination_id = Quote.find(notification.activity_id)&.status_id
       when :'admin.sign_up'
         return nil if ENV["SKIP_SIGNUP_PUSH_NOTI"].present? && ENV["SKIP_SIGNUP_PUSH_NOTI"] == "true"
-        body = I18n.t("notification_mailer.admin.sign_up.subject", name: from_account_username)
+        body = I18n.t("notification_mailer.admin.sign_up.subject", name: from_account_name)
         destination_id = notification.from_account_id
       when :'admin.report'
-        body = I18n.t("notification_mailer.admin.report.subject", name: from_account_username)
+        body = I18n.t("notification_mailer.admin.report.subject", name: from_account_name)
         destination_id = notification.activity_id
       else
         Rails.logger.warn "[CustomNotificationService] Unhandled notification type: #{notification.type}"
@@ -107,7 +106,7 @@ module NewsmastMastodon
       # ios & android
       ios_android_devices = notification_tokens.where.not(platform_type: "huawei").pluck(:notification_token)
 
-      app_title = ENV["NOTIFICATION_SENDER_NAME"] || "Development Patchwork"
+      app_title = ENV["NOTIFICATION_SENDER_NAME"].to_s.strip.presence || "CAMFED"
 
       if cross_instance_push_enabled
         Rails.logger.info "<<<< Cross-instance push enabled >>>>"
@@ -136,13 +135,13 @@ module NewsmastMastodon
       status.visibility.to_s
     end
 
-    def direct_message_body(status, from_account_username)
+    def direct_message_body(status, from_account_name)
       text = message_text(status)
 
-      return text if text.present?
-      return I18n.t("notification.mention.direct_message_attachment", name: from_account_username) if status.media_attachments.any?
+      return "#{from_account_name}: #{text}" if text.present?
+      return I18n.t("notification.mention.direct_message_attachment", name: from_account_name) if status.media_attachments.any?
 
-      I18n.t("notification.mention.direct_message", name: from_account_username)
+      I18n.t("notification.mention.direct_message", name: from_account_name)
     end
 
     # Mentions are stripped so the body reads as the message the sender typed.
