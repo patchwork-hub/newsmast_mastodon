@@ -127,7 +127,7 @@ module NewsmastMastodon
       end
 
       def boost_posts
-        return unless local? && !reblog? && !reply?
+        return unless local? && !local_only? && !reblog? && !reply?
         return unless ENV.values_at("BOOST_POST_INSTANCE_URL", "BOOST_POST_USERNAME", "BOOST_POST_USER_DOMAIN").all?(&:present?)
 
         post_url = ActivityPub::TagManager.instance.url_for(self)
