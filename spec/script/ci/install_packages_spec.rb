@@ -11,6 +11,7 @@ RSpec.describe "Installing CI packages" do
   root = File.expand_path("../../..", __dir__)
   action = File.join(root, ".github/actions/setup")
   script = File.join(action, "install_packages.sh")
+  browser_script = File.join(root, "script/ci/install_browser.sh")
 
   around do |example|
     Dir.mktmpdir do |dir|
@@ -47,11 +48,26 @@ RSpec.describe "Installing CI packages" do
     BASH
   end
 
-  define_method(:install) do |*packages, cache: nil|
+  # `playwright install-deps --dry-run` prints this report and fails when
+  # packages are missing.
+  def fake_playwright(report)
+    File.write(File.join(@dir, "report"), report)
+    executable("yarn", <<~BASH)
+      echo "yarn $*" >> "$FAKE/calls"
+      case "$*" in
+        *--dry-run*) cat "$FAKE/report"; ! grep -q Missing "$FAKE/report" ;;
+      esac
+    BASH
+  end
+
+  def run_script(path, *arguments, cache: nil)
     env = { "PATH" => "#{@dir}/bin:#{ENV.fetch('PATH')}", "FAKE" => @dir, "APT_MIRRORS" => mirrors,
             "APT_ARCHIVES" => File.join(@dir, "archives"), "PACKAGE_CACHE" => cache }
-    Open3.capture2e(env, "bash", script, *packages)
+    Open3.capture2e(env, "bash", path, *arguments)
   end
+
+  define_method(:install) { |*packages, **options| run_script(script, *packages, **options) }
+  define_method(:install_browser) { run_script(browser_script) }
 
   it "downloads with a time limit, then installs without the network or recommended packages" do
     fake_apt
@@ -97,12 +113,45 @@ RSpec.describe "Installing CI packages" do
     expect(Dir.children(cache)).to contain_exactly("old.deb", "new.deb")
   end
 
+  describe "for the browser" do
+    before { fake_apt }
+
+    it "installs the packages that Playwright misses, then the browser without its own apt-get" do
+      fake_playwright("Missing system dependencies (2):\n  fonts-unifont\n  libpango-1.0-0\n")
+      output, status = install_browser
+
+      expect(status).to be_success, output
+      expect(downloads).to contain_exactly(end_with("fonts-unifont libpango-1.0-0\n"))
+      expect(calls.lines.last).to eq("yarn run playwright install chromium\n")
+    end
+
+    it "installs only the browser when no package is missing" do
+      fake_playwright("All system dependencies are installed.\n")
+      output, status = install_browser
+
+      expect(status).to be_success, output
+      expect(calls).not_to include("apt-get")
+      expect(calls.lines.last).to eq("yarn run playwright install chromium\n")
+    end
+
+    it "fails when it can't read Playwright's report" do
+      [ "", "Something new\n", "Missing system dependencies (2):\n  fonts-unifont\n" ].each do |report|
+        fake_playwright(report)
+        output, status = install_browser
+
+        expect(status).not_to be_success
+        expect(output).to include("::error::")
+        expect(calls).not_to match(/apt-get|playwright install chromium/)
+      end
+    end
+  end
+
   it "is the only way that workflows install apt packages, and none asks for libvips-dev" do
     files = Dir[File.join(root, ".github/{workflows,actions}/**/*.yml")]
-    offenders = files.select { |file| File.read(file).match?(/apt-get|libvips-dev/) }
+    offenders = files.select { |file| File.read(file).match?(/apt-get|--with-deps|libvips-dev/) }
 
     expect(offenders).to be_empty
-    expect(File.executable?(script)).to be(true)
+    expect([ script, browser_script ]).to all(satisfy { |path| File.executable?(path) })
     expect(YAML.load_file(File.join(action, "action.yml")).to_s).to include("install_packages.sh")
   end
 end

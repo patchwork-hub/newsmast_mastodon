@@ -17,6 +17,10 @@ inputs:
     description: Additional apt packages to install (space-separated)
     required: false
     default: ""
+  package-cache:
+    description: Name for a separate package cache, for a job that adds packages to it in a later step
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
@@ -28,8 +32,9 @@ runs:
       shell: bash
       env:
         EXTRA_PACKAGES: ${{ inputs.extra-packages }}
+        PACKAGE_CACHE_NAME: ${{ inputs.package-cache }}
       run: |
-        list="$(sha256sum <<< "$EXTRA_PACKAGES" | cut -c1-16)"
+        list="$(sha256sum <<< "$PACKAGE_CACHE_NAME $EXTRA_PACKAGES" | cut -c1-16)"
         echo "key=apt-${ImageOS}-${ImageVersion}-${list}" >> "$GITHUB_OUTPUT"
 
     - name: Cache native dependencies
