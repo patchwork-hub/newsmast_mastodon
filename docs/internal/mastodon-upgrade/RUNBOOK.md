@@ -839,10 +839,12 @@ example.
    everything the gem changes in Mastodon. Add a line there with each new override: the
    gem's specs fail without one, or when a test it names is gone.
 
-   CI's `host-core` job runs all of these for a clean Mastodon with the gem installed. When
-   a browser test fails, the artifact's `screenshots` folder shows what the browser did. For
-   the gem's tests it also has a recording, for `yarn run playwright show-trace FILE`.
-   Its `verification-host-core` artifact must say `passed`. When an example
+   CI's three `host-core-part` jobs run all of these for a clean Mastodon with the gem
+   installed, and `host-core` checks that nothing was left out. When a browser test fails,
+   the `screenshots` folder of the `verification-host-core-part-browser` artifact shows what
+   the browser did. For the gem's tests it also has a recording, for
+   `yarn run playwright show-trace FILE`.
+   The `verification-host-core` artifact must say `passed`. When an example
    fails because the gem changes that behaviour on purpose, list it under
    `host_core.known_failures` in
    [`config/upgrade_policy.yml`](../../../config/upgrade_policy.yml) with a

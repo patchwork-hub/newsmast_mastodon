@@ -5,6 +5,11 @@
 #
 #   ruby ../gem/script/ci/run_host_core.rb --dir DIR --processes 4
 #
+# --part 1/2 runs the first half of the files, for a job that shares the suite
+# with another. The processes are numbered across the jobs, and workers.json
+# lists all of them, with the other jobs' marked `elsewhere`, so the check
+# notices a job whose results are missing.
+#
 # Mastodon leaves out its browser and streaming tests unless they are asked for.
 # Run them afterwards, as process 5:
 #
@@ -50,26 +55,34 @@ module RunHostCore
     OptionParser.new do |o|
       o.on("--dir DIR") { |value| options[:dir] = File.expand_path(value) }
       o.on("--processes N", Integer) { |value| options[:processes] = value }
+      o.on("--part PART", %r{\A[1-9]\d*/[1-9]\d*\z}) { |value| options[:part] = value.split("/").map(&:to_i) }
       o.on("--browser N", Integer) { |value| options.merge!(browser: value, name: BROWSER) }
       o.on("--gem-browser N", Integer) { |value| options.merge!(browser: value, name: GEM_BROWSER) }
     end.parse!(argv)
     raise OptionParser::MissingArgument, "--dir" unless options[:dir]
     raise OptionParser::InvalidArgument, "--processes must be at least 1" unless options[:processes].positive?
     raise OptionParser::InvalidArgument, "--#{options[:name]} must be at least 1" unless options[:browser].nil? || options[:browser].positive?
+    part, parts = options.fetch(:part, [ 1, 1 ])
+    raise OptionParser::InvalidArgument, "--part #{part}/#{parts}" if part > parts || (options[:part] && options[:browser])
     raise OptionParser::InvalidArgument, "unset REDIS_URL: the processes would share one Redis database" unless env["REDIS_URL"].to_s.empty?
 
     files = Dir.glob(options[:name] == GEM_BROWSER ? "#{GEM_TESTS}/**/*_spec.rb" : "spec/**/*_spec.rb")
     files.select! { |file| File.read(file, encoding: "UTF-8").match?(BROWSER_TEST) } if options[:name] == BROWSER
     raise OptionParser::InvalidArgument, "no #{'browser ' if options[:browser]}spec files here" if files.empty?
 
-    alone = options[:browser].nil? && options[:processes] > 1 ? files & ALONE : []
-    workers =
+    processes = options[:processes]
+    alone = options[:browser].nil? && processes * parts > 1 ? files & ALONE : []
+    plan =
       if options[:browser] then [ { "name" => options[:name], "number" => options[:browser].to_s, "files" => files.sort } ]
-      else partition(files - alone, options[:processes]).each.with_index(1).map { |group, number| { "name" => number.to_s, "number" => number.to_s, "files" => group } }
+      else
+        partition(files - alone, processes * parts).each_with_index.map do |group, index|
+          { "name" => (index + 1).to_s, "number" => (index % processes + 1).to_s, "files" => group, "elsewhere" => (true if index / processes != part - 1) }.compact
+        end
       end
-    together = workers.dup
-    workers << { "name" => "alone", "number" => "1", "files" => alone } if alone.any?
-    record(options[:dir], workers)
+    plan << { "name" => "alone", "number" => "1", "files" => alone, "elsewhere" => (true if part != 1) }.compact if alone.any?
+    record(options[:dir], plan)
+    workers = plan.reject { |worker| worker["elsewhere"] }
+    together = workers.reject { |worker| worker["name"] == "alone" }
     codes = [ together, workers - together ].flat_map do |group|
       group.map { |worker| start(worker, options[:dir], command) }.map { |dir, pid| finish(dir, pid) }
     end
