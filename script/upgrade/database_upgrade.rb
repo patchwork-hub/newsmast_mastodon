@@ -10,6 +10,8 @@ require "date"
 # - after: the candidate, after every migration.
 # - fresh: a new database built by the candidate.
 #
+# and from what script/upgrade/use_upgraded_data.rb could do with the data.
+#
 # Pure logic: script/ci/check_database_upgrade.rb reads the files.
 module DatabaseUpgrade
   PHASES = %w[before pre_deployment after fresh].freeze
@@ -21,6 +23,18 @@ module DatabaseUpgrade
     user_roles accounts users statuses follows favourites bookmarks media_attachments
     patchwork_drafted_statuses patchwork_settings patchwork_notification_tokens patchwork_status_reactions server_settings
   ].freeze
+
+  # Tables that a release may not have yet. One that has them must have rows.
+  SEEDED_WHEN_PRESENT = %w[patchwork_account_owners].freeze
+
+  # What script/upgrade/use_upgraded_data.rb does with the upgraded database.
+  USES = {
+    "existing_data" => "showing the existing accounts, posts and draft",
+    "accounts_without_owner" => "showing an existing account that has no owner record",
+    "owner_for_existing_account" => "adding an owner to an existing account",
+    "registration_with_owner" => "registering a brand account with its owner",
+    "registration_without_owner" => "registering an account without an owner"
+  }.freeze
 
   # Rails' own tables: their rows aren't data.
   INTERNAL_TABLES = %w[schema_migrations ar_internal_metadata].freeze
@@ -40,15 +54,17 @@ module DatabaseUpgrade
   module_function
 
   # snapshots: { phase => parsed JSON or nil }. expect: { from: {...}, to: {...} }
-  # with "mastodon_version", "gem_version" and optionally "gem_revision".
+  # with "mastodon_version", "gem_version" and optionally "gem_revision" and
+  # "gem_commit". use: the parsed result of use_upgraded_data.rb. roles: why the
+  # upgrade started there, from script/upgrade/starting_points.rb.
   # allowed: from .load_policy.
-  def check(snapshots:, expect:, allowed: [], today: Date.today)
+  def check(snapshots:, expect:, use:, roles: [], allowed: [], today: Date.today)
     findings = PHASES.flat_map { |phase| usable(phase, snapshots[phase]) }
-    return Result.new(findings.map(&:message), [], { "verdict" => "failed" }) if findings.any?
+    return Result.new(findings.map(&:message), [], { "verdict" => "failed", "starting_point" => roles, "deployments" => [] }) if findings.any?
 
     before, pre, after, fresh = snapshots.values_at(*PHASES)
     findings = PHASES.flat_map { |phase| identity(phase, snapshots[phase], expect.fetch(phase == "before" ? :from : :to)) }
-    findings += seed(before)
+    findings += commits(expect) + used(use, expect.fetch(:to)) + seed(before)
     findings += migrations(before, pre, after, fresh)
     { "pre_deployment" => pre, "after" => after }.each { |phase, snapshot| findings += data(phase, before, snapshot) }
     PHASES.each { |phase| findings += health(phase, snapshots[phase]) }
@@ -57,7 +73,9 @@ module DatabaseUpgrade
     errors, notices = apply_policy(findings.uniq, allowed, today)
     summary = summarize(before, pre, after)
     notices << "No migration ran: #{expect[:from]['mastodon_version']} and #{expect[:to]['mastodon_version']} have the same schema." if summary["migrations_run"].values.all?(&:empty?)
-    Result.new(errors, notices, summary.merge("verdict" => errors.empty? ? "passed" : "failed"))
+    deployments = roles.filter_map { |role| role[/\Adeployed:(.+)\z/, 1] }
+    notices << "No confirmed deployment runs the release this upgrade started from, so it says nothing about a deployment." if deployments.empty?
+    Result.new(errors, notices, summary.merge("verdict" => errors.empty? ? "passed" : "failed", "starting_point" => roles, "deployments" => errors.empty? ? deployments : []))
   end
 
   # Validates database_upgrade.allowed_changes in config/upgrade_policy.yml.
@@ -95,9 +113,33 @@ module DatabaseUpgrade
     end
   end
 
+  # The versions can be equal: a branch keeps the last release's version until
+  # the next release.
+  def commits(expect)
+    from, to = expect.values_at(:from, :to).map { |side| side["gem_commit"] }
+    return [] if from.nil? || from != to
+
+    [ Finding.new("identity:same-commit", "The upgrade starts and ends at commit #{from}, so nothing was rehearsed.") ]
+  end
+
+  def used(use, expected)
+    return [ Finding.new("use:missing", "The upgraded data was not used: use_upgraded_data.rb left no readable result.") ] unless use.is_a?(Hash) && use["checks"].is_a?(Array)
+
+    findings = []
+    findings << Finding.new("use:gem_commit", "The upgraded data was used with commit #{use['gem_commit'].inspect}, not #{expected['gem_commit']}.") if use["gem_commit"] != expected["gem_commit"]
+    results = use["checks"].grep(Hash).to_h { |check| [ check["id"], check ] }
+    USES.each do |id, description|
+      result = results[id]
+      next if result && result["status"] == "passed"
+
+      findings << Finding.new("use:#{id}", "After the upgrade, #{description} #{result ? "failed: #{result['detail']}" : 'did not run'}.")
+    end
+    findings
+  end
+
   def seed(before)
     present = before["records"].compact.keys.map { |key| key.split("/").first }
-    (SEEDED_TABLES - present).map { |table| Finding.new("seed:#{table}", "No seeded row in #{table} before the upgrade.") }
+    (SEEDED_TABLES + (SEEDED_WHEN_PRESENT & before["relations"].keys) - present).map { |table| Finding.new("seed:#{table}", "No seeded row in #{table} before the upgrade.") }
   end
 
   def migrations(before, pre, after, fresh)
@@ -223,7 +265,7 @@ module DatabaseUpgrade
   def summarize(before, pre, after)
     run = ->(from, to) { after["migrations"]["files"].select { |file| (recorded(to) - recorded(from)).include?(file["version"]) }.map { |file| label(file) } }
     {
-      "versions" => { "before" => before, "after" => after }.transform_values { |s| s.slice("mastodon_version", "gem_version", "gem_revision", "postgres_version") },
+      "versions" => { "before" => before, "after" => after }.transform_values { |s| s.slice("mastodon_version", "gem_version", "gem_revision", "gem_commit", "postgres_version") },
       "migrations_run" => { "pre_deployment" => run.call(before, pre), "post_deployment" => run.call(pre, after) },
       "seeded_records" => before["records"].size,
       "tables_compared" => before["relations"].size

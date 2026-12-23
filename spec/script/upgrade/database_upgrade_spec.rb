@@ -6,8 +6,9 @@ require "tmpdir"
 require_relative "../../../script/ci/check_database_upgrade"
 
 RSpec.describe DatabaseUpgrade do
-  let(:from) { { "mastodon_version" => "4.6.10", "gem_version" => "4.6.10.0", "gem_revision" => "abc123" } }
-  let(:to) { { "mastodon_version" => "4.7.7", "gem_version" => "4.7.7.0" } }
+  let(:from) { { "mastodon_version" => "4.6.10", "gem_version" => "4.6.10.0", "gem_revision" => "abc123", "gem_commit" => "a" * 40 } }
+  let(:to) { { "mastodon_version" => "4.7.7", "gem_version" => "4.7.7.0", "gem_commit" => "b" * 40 } }
+  let(:use) { { "gem_commit" => "b" * 40, "checks" => DatabaseUpgrade::USES.keys.map { |id| { "id" => id, "status" => "passed" } } } }
   let(:old_file) { file("20250101000000", "create_things") }
   let(:pre_file) { file("20260101000000", "add_column_to_things") }
   let(:post_file) { file("20260102000000", "clean_up_things", post: true, source: "gem") }
@@ -41,14 +42,14 @@ RSpec.describe DatabaseUpgrade do
   end
 
   def check(**options)
-    described_class.check(snapshots: snapshots, expect: { from: from, to: to }, **options)
+    described_class.check(snapshots: snapshots, use: use, expect: { from: from, to: to }, **options)
   end
 
   # The finding keys, without their messages.
   def keys = check.errors.map { |error| error[/\[([^\]]+)\]/, 1] }
 
   it "passes an intact upgrade and lists what ran in each stage" do
-    result = check
+    result = check(roles: %w[deployed:production])
 
     expect(result.errors).to eq([])
     expect(result.notices).to eq([])
@@ -64,7 +65,7 @@ RSpec.describe DatabaseUpgrade do
 
     result = check
     expect(result).to be_ok
-    expect(result.notices).to contain_exactly(a_string_including("No migration ran"))
+    expect(result.notices).to include(a_string_including("No migration ran"))
   end
 
   # Each entry damages one thing. Only its own finding may appear.
@@ -109,6 +110,62 @@ RSpec.describe DatabaseUpgrade do
     end
   end
 
+  it "fails when the upgrade starts or ends at another commit, also for the same version" do
+    snapshots["before"]["gem_commit"] = "d" * 40
+    %w[pre_deployment after fresh].each { |phase| snapshots[phase]["gem_commit"] = nil }
+    expect(keys).to eq(%w[identity:before:gem_commit identity:pre_deployment:gem_commit identity:after:gem_commit identity:fresh:gem_commit])
+  end
+
+  it "fails when both sides are the same commit, which rehearses nothing" do
+    to["gem_commit"] = from["gem_commit"]
+    use["gem_commit"] = from["gem_commit"]
+    snapshots.each_value { |snapshot| snapshot["gem_commit"] = from["gem_commit"] }
+    expect(keys).to eq(%w[identity:same-commit])
+  end
+
+  # Before a release that has the table there is nothing to seed.
+  it "needs seeded rows of a newer table only from a release that has it" do
+    snapshots["before"]["relations"]["patchwork_account_owners"] = { "kind" => "table", "owner" => "mastodon", "populated" => true, "rows" => 0 }
+    %w[pre_deployment after fresh].each { |phase| snapshots[phase]["relations"]["patchwork_account_owners"] = snapshots["before"]["relations"]["patchwork_account_owners"].dup }
+    expect(keys).to eq(%w[seed:patchwork_account_owners])
+  end
+
+  it "seeds every table that a migration of the gem creates" do
+    created = Dir[File.expand_path("../../../db/migrate/*.rb", __dir__)].flat_map { |path| File.read(path).scan(/create_table :(\w+)/).flatten }.uniq
+    expect(created).to include("patchwork_account_owners")
+    expect(created - described_class::SEEDED_TABLES - described_class::SEEDED_WHEN_PRESENT).to be_empty
+  end
+
+  describe "the use of the upgraded data" do
+    it "fails on a check that failed or didn't run" do
+      use["checks"].first.merge!("status" => "failed", "detail" => "KeyError")
+      last = use["checks"].pop["id"]
+      expect(check.errors).to contain_exactly(/failed: KeyError.*\[use:#{use['checks'].first['id']}\]/, /did not run.*\[use:#{last}\]/)
+    end
+
+    it "fails without a result, or with one of another commit" do
+      expect(check(use: nil).errors).to contain_exactly(/upgraded data was not used/)
+      use["gem_commit"] = "d" * 40
+      expect(keys).to eq(%w[use:gem_commit])
+    end
+
+    it "has the same checks as the script that runs them" do
+      source = File.read(File.expand_path("../../../script/upgrade/use_upgraded_data.rb", __dir__))
+      expect(source.scan(/^\s*check\.call\("(\w+)"\)/).flatten).to match_array(described_class::USES.keys)
+    end
+  end
+
+  it "says which start it was, and claims nothing about a deployment unless it was one" do
+    expect(check(roles: %w[same_mastodon]).summary).to include("starting_point" => %w[same_mastodon], "deployments" => [])
+    expect(check(roles: %w[same_mastodon]).notices).to include(/says nothing about a deployment/)
+    deployed = check(roles: %w[same_mastodon deployed:production])
+    expect(deployed.summary["deployments"]).to eq(%w[production])
+    expect(deployed.notices).to be_empty
+
+    snapshots["after"]["relations"]["follows"]["rows"] = 2
+    expect(check(roles: %w[deployed:production]).summary).to include("verdict" => "failed", "deployments" => [])
+  end
+
   it "ignores the generated name of a foreign key, which a renamed table keeps" do
     keys = snapshots["after"]["foreign_keys"]
     keys["statuses.fk_rails_9"] = keys.delete("statuses.fk_rails_1")
@@ -144,7 +201,7 @@ RSpec.describe DatabaseUpgrade do
     it "excuse a reviewed change until they expire" do
       allowed = check(allowed: [ entry ], today: Date.new(2027, 1, 1))
       expect(allowed).to be_ok
-      expect(allowed.notices).to contain_exactly(a_string_including("Duplicates removed."))
+      expect(allowed.notices).to include(a_string_including("Duplicates removed."))
 
       expect(check(allowed: [ entry ], today: Date.new(2027, 1, 2)).errors).to contain_exactly(a_string_including("expired"))
     end
@@ -172,12 +229,12 @@ RSpec.describe DatabaseUpgrade do
       out = StringIO.new
       code = described_class.run(
         [ "--dir", @dir, "--from-mastodon", "4.6.10", "--from-gem", "4.6.10.0", "--from-revision", "abc123",
-          "--to-mastodon", "4.7.7", "--to-gem", "4.7.7.0", *extra ], env: env, out: out
+          "--to-mastodon", "4.7.7", "--to-gem", "4.7.7.0", "--from-commit", "a" * 40, "--to-commit", "b" * 40, "--roles", "same_mastodon", *extra ], env: env, out: out
       )
       [ code, out.string ]
     end
 
-    before { snapshots.each { |phase, data| File.write(File.join(@dir, "#{phase}.json"), JSON.generate(data)) } }
+    before { snapshots.merge("use" => use).each { |phase, data| File.write(File.join(@dir, "#{phase}.json"), JSON.generate(data)) } }
 
     it "passes an intact upgrade" do
       expect(run).to match([ 0, a_string_including("intact", "1 pre-deployment and 1 post-deployment migrations ran") ])
@@ -199,7 +256,7 @@ RSpec.describe DatabaseUpgrade do
     it "treats an incomplete invocation as an error, not as a pass" do
       out = StringIO.new
       expect(described_class.run([ "--dir", @dir ], env: {}, out: out)).to eq(2)
-      expect(out.string).to include("--from-mastodon")
+      expect(out.string).to include("--from-mastodon", "--from-commit", "--to-commit", "--roles")
     end
   end
 end

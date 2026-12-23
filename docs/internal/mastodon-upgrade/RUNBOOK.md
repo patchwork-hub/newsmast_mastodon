@@ -702,8 +702,11 @@ Every **Needs fix** row becomes a Phase C task.
    warns in development/test and **aborts** in production.
 
 > The `Upgrade verification` workflow rehearses step 1 with synthetic data: it
-> upgrades a database from the previous release, and one from the newest
-> maintenance-line release, to the checkout under test. Read its
+> upgrades databases from the previous release, the newest maintenance-line
+> release, the newest release for the same Mastodon, and each release in
+> [`config/deployed_releases.yml`](../../../config/deployed_releases.yml) to the
+> checkout under test. A result speaks for a deployment only when `deployments` in its
+> `summary.json` names it. Read the
 > `verification-database-upgrade-*` evidence before migrating the staging clone. When it
 > reports a change to existing data or to the schema's shape that upstream
 > intended, add the printed key to `database_upgrade.allowed_changes` in

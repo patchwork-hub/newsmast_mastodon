@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       from_tag:
-        description: "Release tag to upgrade from (vX.Y.Z.N). Empty uses the previous release and the newest maintenance-line release."
+        description: "Release tag to upgrade from (vX.Y.Z.N). Empty uses every release that script/upgrade/starting_points.rb picks."
         required: false
         type: string
         default: ""
@@ -43,6 +43,7 @@ jobs:
       previous_mastodon: ${{ steps.versions.outputs.previous_mastodon }}
       mastodon_version: ${{ steps.versions.outputs.mastodon_version }}
       gem_version: ${{ steps.versions.outputs.gem_version }}
+      gem_commit: ${{ steps.versions.outputs.gem_commit }}
     steps:
       - name: Checkout code
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
@@ -62,7 +63,8 @@ jobs:
         run: |
           target=$(ruby -e 'print Gem::Specification.load("newsmast_mastodon.gemspec").metadata.fetch("mastodon_version_requirement")')
           gem_version=$(ruby -e 'print Gem::Specification.load("newsmast_mastodon.gemspec").version')
-          from=$(ruby script/upgrade/previous_release.rb --target "$target" --tag "$FROM_TAG")
+          gem_commit=$(git rev-parse HEAD)
+          from=$(ruby script/upgrade/starting_points.rb --target "$target" --candidate "$gem_commit" --tag "$FROM_TAG")
           # The regressions compare with the Mastodon version right before this
           # one, whichever release a manual run upgrades the database from.
           # shellcheck disable=SC2016 # $stdin is Ruby's
@@ -71,9 +73,10 @@ jobs:
             echo "previous_mastodon=${previous}"
             echo "mastodon_version=${target}"
             echo "gem_version=${gem_version}"
+            echo "gem_commit=${gem_commit}"
             echo "from=${from}"
           } >> "$GITHUB_OUTPUT"
-          echo "Upgrading to ${gem_version} from: ${from}"
+          echo "Upgrading to ${gem_version} (${gem_commit}) from: ${from}"
 
   database-upgrade:
     needs: versions
@@ -222,6 +225,11 @@ jobs:
           bin/rails db:migrate 2>&1 | tee "$EVIDENCE/post-deployment.log"
           bin/rails runner "$SCRIPTS/database_snapshot.rb" "$EVIDENCE/after.json" "$RUNNER_TEMP/seed.json"
 
+      # After the last snapshot, because it adds accounts.
+      - name: Use the upgraded data
+        working-directory: candidate
+        run: bin/rails runner "$SCRIPTS/use_upgraded_data.rb" "$EVIDENCE/use.json" 2>&1 | tee "$EVIDENCE/use.log"
+
       # The upgraded database must have the same shape as this one. The
       # migrations above rewrote db/schema.rb from the upgraded database, so
       # put the released one back first.
@@ -243,12 +251,15 @@ jobs:
           FROM_MASTODON: ${{ matrix.from.mastodon_version }}
           FROM_GEM: ${{ matrix.from.gem_version }}
           FROM_REVISION: ${{ matrix.from.revision }}
+          FROM_COMMIT: ${{ matrix.from.commit }}
+          ROLES: ${{ join(matrix.from.roles, ',') }}
           TO_MASTODON: ${{ needs.versions.outputs.mastodon_version }}
           TO_GEM: ${{ needs.versions.outputs.gem_version }}
+          TO_COMMIT: ${{ needs.versions.outputs.gem_commit }}
         run: |
           ruby script/ci/check_database_upgrade.rb --dir "$EVIDENCE" \
-            --from-mastodon "$FROM_MASTODON" --from-gem "$FROM_GEM" --from-revision "$FROM_REVISION" \
-            --to-mastodon "$TO_MASTODON" --to-gem "$TO_GEM" \
+            --from-mastodon "$FROM_MASTODON" --from-gem "$FROM_GEM" --from-revision "$FROM_REVISION" --from-commit "$FROM_COMMIT" \
+            --to-mastodon "$TO_MASTODON" --to-gem "$TO_GEM" --to-commit "$TO_COMMIT" --roles "$ROLES" \
             --evidence-dir "$RUNNER_TEMP/checked"
 
       - name: Upload database evidence

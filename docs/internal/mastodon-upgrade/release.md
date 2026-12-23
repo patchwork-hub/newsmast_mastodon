@@ -233,6 +233,27 @@ patch keeps changes on the branch that don't come from the gem, and the run and
 A pull request that changes the workflow or the generation script rehearses
 this with the newest release, up to the specs, and writes no handoff.
 
+### Record what is deployed
+
+CI rehearses the database upgrade from the releases in
+[`config/deployed_releases.yml`](../../../config/deployed_releases.yml). Until a
+deployment is listed there, no CI result says anything about upgrading it, and the
+newest release is no substitute: it may not be deployed.
+
+After a deployment, its operator looks up what runs there and opens a pull request
+with the new entry into the current `mastodon-X.Y.Z` branch. Never into `main`: the
+upgrade verification, which compares the entry with the tags, doesn't run there.
+
+1. On the host, run `script/staging/deployed_revision.rb` as described in
+   [staging-checks.md](staging-checks.md). It only reads.
+2. Take `gem_tag` from `gem_source.tag`, and `mastodon_version` without anything
+   after a `+`. `gem_source.revision` must be what `git rev-parse vX.Y.Z.N` prints here.
+3. Take `gem_commit` from `git rev-parse "vX.Y.Z.N^{commit}"`.
+4. Put your GitHub name in `confirmed_by` and the date you looked in `confirmed_on`.
+
+CI refuses an entry whose tag, commit or Mastodon version don't belong together. A
+host that doesn't pin a `vX.Y.Z.N` tag, such as one on `v4.6.5`, can't be listed.
+
 State of `patchwork-mastodon` on 2026-12-15:
 
 - No branch is protected and there are no rulesets, so nothing there enforces
@@ -295,3 +316,4 @@ Use this checklist for each release:
 7. Signed tag `vX.Y.Z.N` created on that branch and pushed.
 8. `Verify release tag` workflow passed and the GitHub Release exists.
 9. `Prepare host pin` passed, and its patch is reviewed in a host pull request.
+10. After the deployment, `config/deployed_releases.yml` says what is deployed.

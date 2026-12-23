@@ -86,6 +86,11 @@ Chewy.strategy(:bypass) do
             :account_id, :notification_token, :platform_type, :mute)
   keep.call(NewsmastMastodon::PatchworkStatusReaction.create!(account: bob, status: public_post, name: "👍"),
             :account_id, :status_id, :name)
+  # Bob has no owner, like every account that is older than the table.
+  if ActiveRecord::Base.connection.table_exists?("patchwork_account_owners")
+    keep.call(NewsmastMastodon::AccountOwner.create!(account: alice, first_name: "Synthetic", last_name: "Owner", authenticated_owner: true),
+              :account_id, :first_name, :last_name, :authenticated_owner)
+  end
   parent = keep.call(NewsmastMastodon::ServerSetting.create!(name: "Upgrade parent", value: true, position: 1), :name, :value, :position)
   keep.call(NewsmastMastodon::ServerSetting.create!(name: "Upgrade child", optional_value: "500", position: 2, parent_id: parent.id),
             :name, :optional_value, :parent_id)
