@@ -1,0 +1,65 @@
+name: Build the frontend for the tests
+description: Build a Mastodon's frontend for its specs, or reuse the same build from an earlier job
+inputs:
+  working-directory:
+    description: The Mastodon checkout, with its gems and this gem's files installed
+    required: true
+  packages:
+    description: Install the frontend packages even when the build is reused, for tests that run them (Playwright, streaming)
+    required: false
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      with:
+        node-version-file: ${{ inputs.working-directory }}/.nvmrc
+        package-manager-cache: false
+
+    - name: Name the build
+      id: build
+      shell: bash
+      env:
+        HOST: ${{ inputs.working-directory }}
+      run: |
+        key="$("$GITHUB_ACTION_PATH/build_key.sh" "$HOST")"
+        echo "key=test-frontend-${RUNNER_OS}-${key}" >> "$GITHUB_OUTPUT"
+
+    # Only what Vite writes. No restore-keys: a build of other files is no use.
+    - name: Look for the same build
+      id: cache
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ${{ inputs.working-directory }}/public/packs
+        key: ${{ steps.build.outputs.key }}
+
+    - name: Install the frontend packages
+      if: ${{ steps.cache.outputs.cache-hit != 'true' || inputs.packages == 'true' }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        command -v corepack || npm install --global corepack
+        corepack enable
+        yarn install --immutable
+
+    - name: Build the frontend
+      if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: bin/rails assets:precompile
+
+    # Right after the build, before a test can change it.
+    - name: Keep the build
+      if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ${{ inputs.working-directory }}/public/packs
+        key: ${{ steps.build.outputs.key }}
+
+    # Rails' part depends on Ruby code, so it is made again every time.
+    - name: Prepare the other assets for the reused build
+      if: ${{ steps.cache.outputs.cache-hit == 'true' }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: bin/rails runner "$GITHUB_ACTION_PATH/reuse_build.rb"

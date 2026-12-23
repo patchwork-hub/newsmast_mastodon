@@ -673,22 +673,11 @@ jobs:
           bin/rails newsmast_mastodon:install
           bin/rails db:prepare
 
-      - name: Setup Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version-file: candidate/.nvmrc
-          package-manager-cache: false
-
       # Mastodon renders mails and cached statuses with the test build.
       - name: Build the frontend for the tests
-        working-directory: candidate
-        env:
-          DB_NAME: candidate
-        run: |
-          command -v corepack || npm install --global corepack
-          corepack enable
-          yarn install --immutable
-          bin/rails assets:precompile
+        uses: ./gem/.github/actions/test-frontend
+        with:
+          working-directory: candidate
 
       - name: Run the focused tests on the target Mastodon
         env:
@@ -824,20 +813,12 @@ jobs:
           bundle install --jobs 4
           bin/rails newsmast_mastodon:install
 
-      - name: Setup Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version-file: host/.nvmrc
-          package-manager-cache: false
-
       # Specs that render pages need the test build.
       - name: Build the frontend for the tests
-        working-directory: host
-        run: |
-          command -v corepack || npm install --global corepack
-          corepack enable
-          yarn install --immutable
-          bin/rails assets:precompile
+        uses: ./gem/.github/actions/test-frontend
+        with:
+          working-directory: host
+          packages: ${{ !matrix.specs }}
 
       # Creating a database runs the gem's migrations and rewrites
       # db/schema.rb, so start each one from the released schema. The browser
