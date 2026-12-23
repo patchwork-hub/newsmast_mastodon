@@ -195,9 +195,11 @@ RSpec.describe Federation::Checks do
   it "gives a server its own names only once Bundler has picked the gems" do
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, "Gemfile"), "")
-      env = { "FEDERATION_HOSTS" => "/names", "BUNDLE_GEMFILE" => File.join(dir, "Gemfile"), "RUBYOPT" => "-r#{File.join(root, 'script/federation/resolve_names.rb')}" }
+      # With its own lockfile: `bundle exec` hands down the one of the suite, which this would overwrite.
+      env = { "FEDERATION_HOSTS" => "/names", "BUNDLE_GEMFILE" => File.join(dir, "Gemfile"), "BUNDLE_LOCKFILE" => File.join(dir, "Gemfile.lock"), "RUBYOPT" => "-r#{File.join(root, 'script/federation/resolve_names.rb')}" }
       code = 'puts Resolv::Hosts::DefaultFileName, $LOADED_FEATURES.grep(%r{/(?:bundler/setup|resolv|timeout)\.rb\z}).map { |path| File.basename(path, ".rb") }'
       expect(IO.popen(env, [ RbConfig.ruby, "-e", code ], chdir: dir, &:read).split).to eq(%w[/names setup timeout resolv])
+      expect(File).to exist(File.join(dir, "Gemfile.lock"))
     end
   end
 
