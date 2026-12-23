@@ -14,7 +14,7 @@ RSpec.describe NewsmastMastodon::AccountOwnershipService do
 
   describe ".owner_params" do
     it "keeps only owner keys and casts the checkbox to a boolean" do
-      params = ActionController::Parameters.new(first_name: "Jane", display_name: "Adidas", authenticated_owner: "1").permit!
+      params = ActionController::Parameters.new(first_name: "Jane", display_name: "Adidas", brand_name: "Adidas", authenticated_owner: "1").permit!
 
       expect(described_class.owner_params(params)).to eq(first_name: "Jane", authenticated_owner: true)
     end

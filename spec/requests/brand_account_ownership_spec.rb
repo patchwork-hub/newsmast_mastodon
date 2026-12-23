@@ -26,11 +26,14 @@ RSpec.describe "Brand account ownership", type: :request do
     let(:app_token) { Fabricate(:accessible_access_token, resource_owner_id: nil, application: client_app, scopes: "read write") }
     let(:signup_params) do
       { username: "adidas", email: "brand@example.com", password: "12345678", agreement: "true", locale: "en",
-        first_name: "Jane", last_name: "Doe", authenticated_owner: "true" }
+        first_name: "Jane", last_name: "Doe", authenticated_owner: "true", brand_name: "Adidas" }
     end
 
     before do
       require_host!
+      # Mastodon allows 5 signups per IP in 30 minutes. The count is kept in the
+      # original Rails.cache, which isn't cleared while it is swapped out above.
+      Rack::Attack.reset!
       Setting.registrations_mode = "open"
     end
 
@@ -38,7 +41,9 @@ RSpec.describe "Brand account ownership", type: :request do
       post "/api/v1/accounts", params: signup_params, headers: { "Authorization" => "Bearer #{app_token.token}" }
 
       expect(response).to have_http_status(:ok)
-      owner = Account.find_local("adidas").patchwork_account_owner
+      account = Account.find_local("adidas")
+      expect(account.display_name).to eq("Adidas")
+      owner = account.patchwork_account_owner
       expect(owner).to have_attributes(first_name: "Jane", last_name: "Doe", authenticated_owner: true)
       expect(owner.authenticated_at).to be_present
     end
@@ -52,6 +57,30 @@ RSpec.describe "Brand account ownership", type: :request do
       expect(Account.find_local("adidas")).to be_nil
     end
 
+    it "rejects an invalid brand name without creating the account" do
+      post "/api/v1/accounts", params: signup_params.merge(brand_name: "a" * (Account::DISPLAY_NAME_LENGTH_LIMIT + 1)),
+                               headers: { "Authorization" => "Bearer #{app_token.token}" }
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(Account.find_local("adidas")).to be_nil
+    end
+
+    it "ignores the brand name when the owner is not authenticated" do
+      post "/api/v1/accounts", params: signup_params.merge(authenticated_owner: "false"),
+                               headers: { "Authorization" => "Bearer #{app_token.token}" }
+
+      expect(response).to have_http_status(:ok)
+      expect(Account.find_local("adidas").display_name).to be_blank
+    end
+
+    it "preserves the default display name when no brand name is provided" do
+      post "/api/v1/accounts", params: signup_params.except(:brand_name),
+                               headers: { "Authorization" => "Bearer #{app_token.token}" }
+
+      expect(response).to have_http_status(:ok)
+      expect(Account.find_local("adidas").display_name).to be_blank
+    end
+
     context "when the feature is disabled" do
       let(:enabled) { "false" }
 
@@ -59,7 +88,9 @@ RSpec.describe "Brand account ownership", type: :request do
         post "/api/v1/accounts", params: signup_params, headers: { "Authorization" => "Bearer #{app_token.token}" }
 
         expect(response).to have_http_status(:ok)
-        expect(Account.find_local("adidas").patchwork_account_owner).to be_nil
+        account = Account.find_local("adidas")
+        expect(account.patchwork_account_owner).to be_nil
+        expect(account.display_name).to be_blank
       end
     end
   end

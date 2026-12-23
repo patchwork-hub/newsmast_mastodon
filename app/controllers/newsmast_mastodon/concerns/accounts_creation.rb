@@ -81,6 +81,6 @@ module NewsmastMastodon::Concerns::AccountsCreation
   end
 
   def account_params
-    params.permit(:username, :email, :password, :agreement, :locale, :reason, :time_zone, :invite_code, :date_of_birth, *NewsmastMastodon::AccountOwnershipService::PARAM_KEYS).merge(invitation_code: params[:invitation_code], skip_waitlist: params[:skip_waitlist])
+    params.permit(:username, :email, :password, :agreement, :locale, :reason, :time_zone, :invite_code, :date_of_birth, :brand_name, *NewsmastMastodon::AccountOwnershipService::PARAM_KEYS).merge(invitation_code: params[:invitation_code], skip_waitlist: params[:skip_waitlist])
   end
 end
