@@ -34,6 +34,10 @@ scenarios:
         suite: host_request
         file: spec/requests/local_only_visibility_spec.rb
         name: Who can read local-only posts the post itself is not embeddable
+      - id: LOCAL-001.7
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags local-only posts keeps the posts that are already there private after it is turned off"
 
   - id: LOCAL-002
     expected: Lists, feeds and collections that visitors or other servers can read leave local-only posts out.
@@ -88,6 +92,10 @@ scenarios:
         suite: host_browser
         file: spec/browser/composer_spec.rb
         name: The composer sends a post to other servers unless the author keeps it local
+      - id: LOCAL-003.5
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags local-only posts never sends a post to other servers that an app asked to keep local while it is off"
 
   - id: LOCAL-004
     expected: A post stays local-only when it is edited, redrafted, boosted or answered.
@@ -145,6 +153,10 @@ scenarios:
         suite: web_component
         file: spec/javascript/host/newsmast_local_only-test.jsx
         name: posting sends a federated post without local_only
+      - id: LOCAL-005.7
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags local-only posts tells apps whether the server allows them, and only people who are signed in"
 
   - id: LOCAL-006
     expected: Apps and moderators can see whether a post, also a quoted one, is local-only.

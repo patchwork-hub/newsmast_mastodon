@@ -14,7 +14,7 @@ Point `BASE_URL` at the **Mastodon server** for the environment you're testing, 
 | `POST /api/v1/camfed/members/:sub/role` | Lambda only | HMAC headers | `200` |
 | `POST /api/v1/camfed/members/:sub/suspend` | Lambda / moderation backend | `client_id` + `client_secret` | `200` |
 | `DELETE /api/v1/camfed/members/:sub` | Lambda / moderation backend | `client_id` + `client_secret` | `202` |
-| `GET /auth/cognito/logout` *(intended URL)* | Browser after Mastodon sign-out | Browser navigation | `302` when working; **not currently routable**, see [Browser logout](#browser-logout) |
+| `GET /auth/cognito/logout` | Browser after Mastodon sign-out | Browser navigation | `302`, see [Browser logout](#browser-logout) |
 
 ### 1. Check username availability
 
@@ -77,9 +77,7 @@ With the correct client ID, Mastodon returns `200` for a successful revocation o
 
 ## Browser logout
 
-**Not available in the current routing.** Mastodon's browser sign-out redirects to `/auth/cognito/logout`, but Rails currently generates `/api/v1/patchwork/auth/cognito/logout` and maps it to a controller namespace that does not contain the Cognito logout controller. Do not integrate the namespaced URL as a workaround.
-
-Once the route is corrected, the intended flow is: sign out of Mastodon in the browser → navigate to `GET /auth/cognito/logout` → follow a `302` to Cognito's Hosted UI `/logout` → return to the configured HTTPS `COGNITO_LOGOUT_URI`. This redirect does not revoke native Mastodon tokens or replace Mastodon's own browser sign-out.
+Sign out of Mastodon in the browser → navigate to `GET /auth/cognito/logout` → follow a `302` to Cognito's Hosted UI `/logout` → return to the configured HTTPS `COGNITO_LOGOUT_URI`. The address answers `404` while a setting for it is missing or isn't an HTTPS URL. This redirect does not revoke native Mastodon tokens or replace Mastodon's own browser sign-out.
 
 ## Lambda-only endpoints
 

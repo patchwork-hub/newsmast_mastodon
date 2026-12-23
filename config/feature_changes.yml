@@ -31,3 +31,6 @@ changes:
   - id: Auth::TokensController < NewsmastMastodon::Concerns::CustomAuthenticationBehavior
     change: flags
     reason: Mastodon 4.7 has no such class, and prepend_concerns.rb only changes it where it exists. OAuth::TokensController has the same change and its own tests.
+  - id: cognito
+    change: covers
+    reason: The route of cognito_logouts moved from /api/v1/patchwork to /auth/cognito/logout, where Mastodon sends the browser. It is still covered, under its new name.

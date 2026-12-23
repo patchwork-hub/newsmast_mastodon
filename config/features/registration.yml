@@ -39,7 +39,7 @@ scenarios:
 
   - id: REG-002
     expected: With ALLOWED_SIGNUP_EMAIL_DOMAIN, only addresses of these domains can sign up.
-    required_suites: [ host_spec ]
+    required_suites: [ host_spec, host_request ]
     cases:
       - id: REG-002.1
         suite: host_spec
@@ -53,6 +53,18 @@ scenarios:
         suite: host_spec
         file: spec/models/concerns/user_concern_spec.rb
         name: "NewsmastMastodon::Concerns::UserConcern exempts only externally provisioned users belonging to the configured CAMA application"
+      - id: REG-002.4
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags registration signs up only addresses of the allowed domains, in any case"
+      - id: REG-002.5
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags registration signs up any address without allowed domains"
+      - id: REG-002.6
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags registration leaves existing users with another address alone when the domains are limited"
 
   - id: REG-003
     expected: With CSID_MEMBERSHIP_CHECK_ENABLED, only members and allowed addresses can sign up.
@@ -156,6 +168,10 @@ scenarios:
         suite: host_request
         file: spec/requests/remove_badge_spec.rb
         name: Remove badge with a read-only token DELETE /api/v1/accounts/remove_badge returns 403
+      - id: REG-005.7
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags registration marks only new accounts as pending, and only while that is on"
 
   - id: REG-006
     expected: A new account follows the server's default accounts.
@@ -181,7 +197,33 @@ scenarios:
   - id: REG-007
     expected: With WELCOME_EMAIL_DISABLED, a new user gets no welcome mail.
     required_suites: [ host_spec ]
-    gaps:
-      - suite: host_spec
-        reason: No test calls this yet.
-        expires: 2027-03-31
+    cases:
+      - id: REG-007.1
+        suite: host_spec
+        file: spec/models/concerns/welcome_email_spec.rb
+        name: "NewsmastMastodon::Concerns::OverridePrepareNewUser sends a new user no welcome mail with WELCOME_EMAIL_DISABLED"
+      - id: REG-007.2
+        suite: host_spec
+        file: spec/models/concerns/welcome_email_spec.rb
+        name: "NewsmastMastodon::Concerns::OverridePrepareNewUser sends a new user one welcome mail without it"
+
+  - id: REG-008
+    expected: The settings for an owner, the pending status and a CiviCRM role each do the same in every combination.
+    required_suites: [ host_request ]
+    cases:
+      - id: REG-008.1
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags registration signs up with none of the settings on"
+      - id: REG-008.2
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags registration signs up with the pending status and a CiviCRM role"
+      - id: REG-008.3
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags registration signs up with an owner and a CiviCRM role"
+      - id: REG-008.4
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags registration signs up with an owner and the pending status"
