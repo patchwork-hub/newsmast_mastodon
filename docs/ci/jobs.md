@@ -17,7 +17,8 @@ This repository uses multiple CI jobs for quality, compatibility, and security.
 | `CI` | `upgrade-verification / frontend` | Builds the production frontend with the gem installed and checks translations, types and JavaScript tests. | As above; Node.js. |
 | `CI` | `upgrade-verification / search` | Deploys the search indexes and checks what each search returns. | As above; Elasticsearch and OpenSearch. |
 | `CI` | `upgrade-verification / regressions` | Runs the tests that cover this Mastodon release's changes on the previous and the target version, and resolves the impact matrix from the results. | As above. |
-| `CI` | `upgrade-verification / host-core` | Runs all of Mastodon's own specs with the gem installed. | As above; Node.js. |
+| `CI` | `upgrade-verification / host-core-part` | Three parallel jobs. `specs-1` and `specs-2` each run half of Mastodon's own specs with the gem installed. `browser` runs Mastodon's browser and streaming tests, then the gem's own browser tests (`spec/browser`). | As above; Node.js, and Chromium for `browser`. |
+| `CI` | `upgrade-verification / host-core` | Merges the results of the three parts, and is blocked when a part or a process is missing. | As above; no services. |
 | `CI` | `staging-smoke / rehearse` | Runs the staging smoke checks against a production-mode Mastodon with the gem installed. | As above; Node.js and OpenSearch. |
 | `CI` | `ci-ok` | Aggregates required CI jobs into one stable merge gate. | Runs after required CI jobs complete. |
 | `Security` | `dependency-review` | Detects risky dependency changes. | Pull requests, and pushes to main (compares the commit before the push with the pushed commit). |

@@ -47,6 +47,19 @@ Rails.application.config.to_prepare do
   Notification.prepend(NewsmastMastodon::Concerns::NotificationConcern)
   MediaAttachment.include(NewsmastMastodon::Concerns::MediaAttachmentConcern)
 
+  # --- Local-only posts stay on this server ---
+  StatusPolicy.prepend(NewsmastMastodon::Overrides::LocalOnly::StatusPolicyExtension)
+  AccountsController.prepend(NewsmastMastodon::Overrides::LocalOnly::AccountsControllerExtension)
+  Api::OEmbedController.prepend(NewsmastMastodon::Overrides::LocalOnly::OEmbedControllerExtension)
+  ActivityPub::RepliesController.prepend(NewsmastMastodon::Overrides::LocalOnly::RepliesControllerExtension)
+  ActivityPub::CollectionsController.prepend(NewsmastMastodon::Overrides::LocalOnly::CollectionsControllerExtension)
+  ActivityPub::DistributionWorker.prepend(NewsmastMastodon::Overrides::LocalOnly::DistributionWorkerExtension)
+  ActivityPub::StatusUpdateDistributionWorker.prepend(NewsmastMastodon::Overrides::LocalOnly::DistributionWorkerExtension)
+  ActivityPub::DistributePollUpdateWorker.prepend(NewsmastMastodon::Overrides::LocalOnly::DistributionWorkerExtension)
+  ActivityPub::QuoteRequestWorker.prepend(NewsmastMastodon::Overrides::LocalOnly::QuoteRequestWorkerExtension)
+  AnnualReport::TopStatuses.prepend(NewsmastMastodon::Overrides::LocalOnly::TopStatusesExtension)
+  AnnualReportsPresenter.prepend(NewsmastMastodon::Overrides::LocalOnly::AnnualReportsPresenterExtension)
+
   # --- ActivityPub relay interception ---
   ActivityPub::Activity::Create.prepend(NewsmastMastodon::Overrides::ActivityCreateRelayExtension)
 
@@ -62,6 +75,7 @@ Rails.application.config.to_prepare do
   PostStatusService.prepend(NewsmastMastodon::Concerns::DraftStatusService)
   ReblogService.prepend(NewsmastMastodon::Overrides::ReblogServiceExtension)
   UpdateStatusService.prepend(NewsmastMastodon::Overrides::UpdateStatusServiceExtension)
+  ActivityPub::ProcessStatusUpdateService.prepend(NewsmastMastodon::Overrides::ProcessStatusUpdateServiceExtension)
   ProcessHashtagsService.prepend(NewsmastMastodon::Concerns::ProcessHashtagsServiceExtension)
 
   # --- Serializer / Validator overrides ---
@@ -85,6 +99,7 @@ Rails.application.config.to_prepare do
   Api::V1::AccountsController.prepend(NewsmastMastodon::Concerns::AccountsCreation)
   Api::V1::Accounts::CredentialsController.prepend(NewsmastMastodon::Concerns::AccountsUpdate)
   Api::V1::StatusesController.prepend(NewsmastMastodon::Api::V1::StatusesControllerExtension)
+  Api::V1::Statuses::ContextsController.prepend(NewsmastMastodon::Overrides::ContextsControllerExtension)
   Api::V1::Accounts::StatusesController.prepend(NewsmastMastodon::Overrides::AccountStatusesControllerExtension)
   Api::V1::ScheduledStatusesController.prepend(NewsmastMastodon::Overrides::ScheduledStatusesController)
   Api::V1::NotificationsController.prepend(NewsmastMastodon::Overrides::NotificationV1ExtendedController)

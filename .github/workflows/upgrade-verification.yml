@@ -173,7 +173,7 @@ jobs:
           ruby-version: .ruby-version
           working-directory: previous
           bundler-cache: "false"
-          extra-packages: libicu-dev libpq-dev libvips-dev
+          extra-packages: libicu-dev libpq-dev libvips42
 
       - name: Install the previous release
         working-directory: previous
@@ -332,7 +332,7 @@ jobs:
           ruby-version: .ruby-version
           working-directory: host
           bundler-cache: "false"
-          extra-packages: libicu-dev libpq-dev libvips-dev
+          extra-packages: libicu-dev libpq-dev libvips42
 
       - name: Install the gem into the host
         working-directory: host
@@ -495,7 +495,7 @@ jobs:
           ruby-version: .ruby-version
           working-directory: host
           bundler-cache: "false"
-          extra-packages: libicu-dev libpq-dev libvips-dev
+          extra-packages: libicu-dev libpq-dev libvips42
 
       - name: Start the search server
         env:
@@ -629,7 +629,7 @@ jobs:
           ruby-version: .ruby-version
           working-directory: previous
           bundler-cache: "false"
-          extra-packages: ffmpeg libicu-dev libpq-dev libvips-dev
+          extra-packages: ffmpeg libicu-dev libpq-dev libvips42
 
       - name: Install the gem into the previous Mastodon
         working-directory: previous
@@ -716,10 +716,23 @@ jobs:
   # All of Mastodon's own specs with the engine installed (RUNBOOK Phase E).
   # Failures that the engine causes on purpose are listed under `host_core` in
   # config/upgrade_policy.yml; any other failure fails the job.
-  host-core:
+  #
+  # Three jobs share the work, and `host-core` below checks that together they
+  # ran everything.
+  host-core-part:
     needs: versions
+    name: host-core-part (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: specs-1
+            specs: 1/2
+          - part: specs-2
+            specs: 2/2
+          - part: browser
 
     services:
       postgres:
@@ -801,7 +814,8 @@ jobs:
           ruby-version: .ruby-version
           working-directory: host
           bundler-cache: "false"
-          extra-packages: ffmpeg libheif-plugin-aomdec libheif-plugin-libde265 libicu-dev libpam-dev libpq-dev libvips-dev
+          extra-packages: ffmpeg libheif-plugin-aomdec libheif-plugin-libde265 libicu-dev libpam-dev libpq-dev libvips42
+          package-cache: ${{ matrix.part == 'browser' && 'browser' || '' }}
 
       - name: Install the gem into the host
         working-directory: host
@@ -826,27 +840,119 @@ jobs:
           bin/rails assets:precompile
 
       # Creating a database runs the gem's migrations and rewrites
-      # db/schema.rb, so start each one from the released schema.
+      # db/schema.rb, so start each one from the released schema. The browser
+      # tests run one after the other and share the first one.
       - name: Create a database for each process
         working-directory: host
+        env:
+          DATABASES: ${{ matrix.specs && env.PROCESSES || '1' }}
         run: |
-          for number in $(seq "$PROCESSES"); do
+          for number in $(seq "$DATABASES"); do
             TEST_ENV_NUMBER="$number" bin/rails db:prepare
             git checkout -- db/schema.rb
           done
 
       - name: Run Mastodon's own specs
+        if: ${{ matrix.specs }}
         working-directory: host
-        run: ruby ../gem/script/ci/run_host_core.rb --dir "$EVIDENCE" --processes "$PROCESSES"
+        env:
+          PART: ${{ matrix.specs }}
+        run: ruby ../gem/script/ci/run_host_core.rb --dir "$EVIDENCE" --processes "$PROCESSES" --part "$PART"
 
-      # Tests that never ran show up here as blocked.
+      - name: Install the browser
+        id: browser
+        if: ${{ matrix.part == 'browser' }}
+        working-directory: host
+        env:
+          PACKAGE_CACHE: ${{ runner.temp }}/apt-packages
+        run: ../gem/script/ci/install_browser.sh
+
+      # As in Mastodon's own test workflow: the address that the browser opens,
+      # and no single sign-on.
+      - name: Run Mastodon's browser and streaming tests
+        if: ${{ matrix.part == 'browser' }}
+        working-directory: host
+        env:
+          LOCAL_DOMAIN: localhost:3000
+          LOCAL_HTTPS: "false"
+          PAM_ENABLED: "false"
+          OIDC_ENABLED: "false"
+          SAML_ENABLED: "false"
+          CAS_ENABLED: "false"
+        run: ruby ../gem/script/ci/run_host_core.rb --dir "$EVIDENCE" --browser 1
+
+      # spec/browser: what the gem changes, clicked through in the same browser.
+      - name: Run the gem's browser tests
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        working-directory: host
+        env:
+          LOCAL_DOMAIN: localhost:3000
+          LOCAL_HTTPS: "false"
+          PAM_ENABLED: "false"
+          OIDC_ENABLED: "false"
+          SAML_ENABLED: "false"
+          CAS_ENABLED: "false"
+        run: ruby ../gem/script/ci/run_host_core.rb --dir "$EVIDENCE" --gem-browser 1
+
+      # This job's own tests. Tests that never ran show up as blocked.
       - name: Check the results
         if: ${{ !cancelled() }}
         env:
           TO_MASTODON: ${{ needs.versions.outputs.mastodon_version }}
           GEM_VERSION: ${{ needs.versions.outputs.gem_version }}
         run: |
-          ruby gem/script/ci/check_coverage.rb host-core --dir "$EVIDENCE" \
+          ruby gem/script/ci/check_coverage.rb host-core-part --dir "$EVIDENCE" \
+            --to "$TO_MASTODON" --gem-version "$GEM_VERSION" --evidence-dir "$RUNNER_TEMP/checked"
+
+      # What the browser showed when a test failed, and for the gem's tests a
+      # recording (`playwright show-trace FILE`).
+      - name: Keep the screenshots
+        if: ${{ failure() }}
+        run: |
+          if [ -d host/tmp/capybara ]; then
+            mkdir -p "$RUNNER_TEMP/checked"
+            cp -R host/tmp/capybara "$RUNNER_TEMP/checked/screenshots"
+          fi
+
+      - name: Upload the evidence of this part
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verification-host-core-part-${{ matrix.part }}
+          path: ${{ runner.temp }}/checked
+          if-no-files-found: warn
+
+  # The verdict on the whole suite, and its evidence for a release. It also runs
+  # after a failed part, and is blocked when a part left no results.
+  host-core:
+    needs: [versions, host-core-part]
+    if: ${{ !cancelled() && needs.versions.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+        with:
+          ruby-version: "3.4"
+
+      - name: Download the evidence of every part
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: verification-host-core-part-*
+          path: ${{ runner.temp }}/parts
+
+      - name: Check that the parts are the whole suite
+        if: ${{ !cancelled() }}
+        env:
+          TO_MASTODON: ${{ needs.versions.outputs.mastodon_version }}
+          GEM_VERSION: ${{ needs.versions.outputs.gem_version }}
+        run: |
+          ruby script/ci/check_coverage.rb host-core --dir "$RUNNER_TEMP/parts" \
             --to "$TO_MASTODON" --gem-version "$GEM_VERSION" --evidence-dir "$RUNNER_TEMP/checked"
 
       - name: Upload host core evidence

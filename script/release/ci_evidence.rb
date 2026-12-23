@@ -16,7 +16,7 @@ module CiEvidence
   # Jobs of the upgrade verification, which CI calls as one reusable workflow.
   # GitHub names them "upgrade-verification / <job>". Each must have run.
   VERIFICATION = "upgrade-verification"
-  VERIFICATION_JOBS = %w[versions database-upgrade frontend search regressions host-core].map { |job| "#{VERIFICATION} / #{job}" }.freeze
+  VERIFICATION_JOBS = %w[versions database-upgrade frontend search regressions host-core-part host-core].map { |job| "#{VERIFICATION} / #{job}" }.freeze
   # The staging smoke rehearsal, called the same way. It uploads no summary.
   STAGING = "staging-smoke"
   STAGING_JOBS = [ "#{STAGING} / rehearse" ].freeze

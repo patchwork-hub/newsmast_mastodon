@@ -18,5 +18,8 @@ instructions; use the current runbook for a new cycle.
 | v4.6.10 → v4.7.6   | [report-4.7.6.md](./report-4.7.6.md) |
 | v4.7.6 → v4.7.7    | [report-4.7.7.md](./report-4.7.7.md) |
 
-[replay-4.7.7.md](./replay-4.7.7.md) is a later rehearsal of the last one with
+`exploration-<version>.yml` holds what [exploring the app in a browser](../ai-exploration.md)
+found before that release. The one for 4.7.9 is from a trial upgrade that was not released.
+
+[replay-4.7.7.md](./replay-4.7.7.md) is a later rehearsal of v4.7.6 → v4.7.7 with
 `bin/upgrade`, not an upgrade.

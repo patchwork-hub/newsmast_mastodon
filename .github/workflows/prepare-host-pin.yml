@@ -130,7 +130,7 @@ jobs:
           ruby-version: .ruby-version
           working-directory: candidate
           bundler-cache: "false"
-          extra-packages: libicu-dev libpq-dev libvips-dev
+          extra-packages: libicu-dev libpq-dev libvips42
 
       # After the Ruby setup: the scripts need Ruby 3.3 or later for Prism.
       - name: Verify the release

@@ -5,7 +5,7 @@
 > Developers: start with the [AI upgrade guide](./ai-upgrade-guide.md), which
 > says how to run this with your tool and how to check the result.
 
-Inputs: `FROM` and `TO` Mastodon versions (for example `4.7.7` and `4.7.8`).
+Inputs: `FROM` and `TO` Mastodon versions (for example `4.7.7` and `4.7.10`).
 If FROM is missing, read `mastodon_version_requirement` from
 `newsmast_mastodon.gemspec`. If TO is missing, ask.
 
@@ -39,7 +39,9 @@ collect. When the two disagree, follow the runbook and say so in the report.
 1. Check that `vTO` exists upstream:
    `git ls-remote --tags https://github.com/mastodon/mastodon.git vTO`.
 2. Read the GitHub release notes for **every** version after FROM up to TO,
-   and each linked security advisory (GHSA). List every `### Security` entry.
+   and each linked security advisory (GHSA). List every `### Security` entry, and the
+   upgrade steps of each skipped version. An upgrade can skip versions; `intake.md`
+   (Stage 1) lists the ones in the range.
 3. Check that the previous cycle really finished: the `vFROM.N` tag exists on
    the gem origin (`git ls-remote --tags origin 'vFROM*'`) and the previous
    report's "Outstanding gates" are ticked. Anything open is a **blocker** in
@@ -78,8 +80,9 @@ Ask the developer to approve the plan.
 
 ## Stage 2: Gem changes
 
-1. Branch `mastodon-TO` from the latest gem branch for FROM (RUNBOOK
-   Phase C), unless the developer named a branch.
+1. Work on a `feat/mastodon-TO` branch, cut from the release line `mastodon-TO`,
+   or from `mastodon-FROM` while a maintainer hasn't created it yet (RUNBOOK
+   Phase C). Never commit to a `mastodon-…` branch, and never create one on GitHub.
 2. Bump the contract to `TO.0`: `lib/newsmast_mastodon/version.rb`, the
    gemspec's `mastodon_version_requirement`, the README compatibility section
    and a `CHANGELOG.md` section. Check with
@@ -87,9 +90,15 @@ Ask the developer to approve the plan.
 3. Fix each approved Needs fix row with a focused spec that fails before the
    fix. Re-base vendored overrides only if drift says so, then re-record
    (`bin/check-method-drift <workdir>/pristine --update`,
-   `bin/check-override-drift <workdir>/pristine --update`) and say why in the
-   report.
-4. Commit in small steps on the branch. Do not push.
+   `bin/check-override-drift <workdir>/pristine --update`) once the developer has
+   approved the port, and say why in the report.
+4. Write `reports/impact-TO.yml` from
+   [`impact-decisions.example.yml`](./impact-decisions.example.yml): each advisory of
+   every version in the range, each version without one (`releases_without_advisories`),
+   and the tests for each row that `bin/check-upgrade-impact` reports. CI's
+   `regressions` job needs it. The verdict of a `needs-fix` row is the
+   developer's: ask for it, and record their name only after they approved it.
+5. Commit in small steps on the branch. Do not push.
 
 ## Stage 3: Local host test
 
@@ -147,9 +156,12 @@ Wait until `http://localhost:3000` answers. Then:
    double-submit, local-only post, home/public/tag/list/account timelines,
    banned-keyword search, admin dashboard and the disabled-moderator denial,
    deep links, and one check per security entry.
-   - With a browser tool, sign in as the upgrade admin (the password in
-     `dev-credentials.env` is test data on localhost, so it may be typed into
-     the local login form) and take a screenshot for each item.
+   - With a browser tool, follow [Exploring an upgrade](./ai-exploration.md)
+     instead: the developer starts `script/explore/start.sh` in place of
+     `start-dev.sh`, and you work through its missions and the checklist items
+     they leave out. The password in `dev-credentials.env` is test data on
+     localhost, so it may be typed into the local login form.
+     `script/explore/exploration.rb check` must have no `MISSING` line.
    - Without one, give the developer the checklist and record their results.
    Record pass, fail or "not testable locally" (LDAP/SSO, ES-backed search)
    with the reason.
@@ -166,7 +178,7 @@ Do not do any of this; list it for the developer at the end:
 
 - **STOP 4.** Review the PR and wait for green CI, including
   `host-integration`.
-- A maintainer dates the CHANGELOG, then signs and pushes the `vTO.0` tag
+- A maintainer checks the CHANGELOG date, then signs and pushes the `vTO.0` tag
   (RUNBOOK Phase RELEASE) and confirms `Verify release tag` passed.
 - The host pins `tag: "vTO.0"` (never the `path:` source from Stage 3), and
   staging and production follow RUNBOOK Phases F and G.

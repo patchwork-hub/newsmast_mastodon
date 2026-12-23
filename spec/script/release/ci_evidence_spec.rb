@@ -42,7 +42,7 @@ RSpec.describe CheckCiEvidence do
 
   def jobs(**conclusions)
     matrices = { "test" => %w[3.3 3.4 4.0], "upgrade-verification / search" => %w[elasticsearch opensearch],
-                 "upgrade-verification / database-upgrade" => %w[v4.7.6.0] }
+                 "upgrade-verification / database-upgrade" => %w[v4.7.6.0], "upgrade-verification / host-core-part" => %w[specs-1 specs-2 browser] }
     names = CiEvidence::REQUIRED_JOBS.flat_map { |job| matrices.key?(job) ? matrices[job].map { |value| "#{job} (#{value})" } : [ job ] }
     names.map { |name| { "name" => name, "conclusion" => conclusions.fetch(name.to_sym, "success") } }
   end
@@ -67,7 +67,10 @@ RSpec.describe CheckCiEvidence do
       "verification-search-elasticsearch" => { "verdict" => "passed" },
       "verification-search-opensearch" => { "verdict" => "passed" },
       "verification-regressions" => verification,
-      "verification-host-core" => verification
+      "verification-host-core" => verification,
+      "verification-host-core-part-specs-1" => verification,
+      "verification-host-core-part-specs-2" => verification,
+      "verification-host-core-part-browser" => verification
     }.merge(overrides.transform_keys(&:to_s)).compact
   end
 
@@ -200,7 +203,7 @@ RSpec.describe CheckCiEvidence do
     it "requires each of its jobs by name, so a skipped or missing one blocks" do
       without = jobs.reject { |job| job["name"].start_with?("upgrade-verification /") } + [ { "name" => "upgrade-verification", "conclusion" => "skipped" } ]
       output = check(client(run_jobs: without)).last
-      %w[versions database-upgrade frontend search regressions host-core].each do |job|
+      %w[versions database-upgrade frontend search regressions host-core-part host-core].each do |job|
         expect(output).to include("Required CI job `upgrade-verification / #{job}` is not in the run")
       end
       expect(check(client(run_jobs: jobs("upgrade-verification / search (opensearch)": "failure"))).last)

@@ -1,0 +1,82 @@
+# What to explore in a browser before each release. The results go into
+# exploration.yml; script/explore/exploration.rb checks that none is missing.
+# The guide is docs/internal/mastodon-upgrade/ai-exploration.md.
+#
+# These go beyond spec/browser, which already clicks the main path of each
+# feature on every pull request: combine features, use odd input, go back,
+# reload, and look at how it looks.
+missions:
+  - id: composer
+    goal: Write posts of every kind
+    try:
+      - A content warning, a poll, a picture with a description, and a mention with autocomplete
+      - A long post near the limit of 2000 characters, with emoji and links
+      - Edit a post twice and read its edit history
+      - Leave the page with an unfinished text and come back
+  - id: local-only
+    goal: Keep a post on this server
+    try:
+      - Choose "Local Only", post, and look for the mark on the post's page
+      - Reply to a local-only post, boost it and quote it
+      - Edit it; the choice must be locked
+      - Post again. Which choice is selected now?
+  - id: threads
+    goal: Talk in a thread
+    try:
+      - Reply, boost, quote, favourite and bookmark, then undo each
+      - Delete a post in the middle of a thread; delete and redraft another
+  - id: feeds
+    goal: Read the feeds
+    try:
+      - Home, public, local, a list, a hashtag, a profile with its tabs, trending
+      - Keep home open while another account posts; the post must arrive by itself
+      - Scroll until older posts load; look for posts that are missing or doubled
+  - id: filters
+    goal: Don't see what is filtered
+    try:
+      - Posts with the filtered word "casino" must be in no feed, as a visitor too
+      - Post the filtered word yourself, in other cases and inside a longer word
+      - Post with #unwanted; read the error message
+      - A filter of your own, in the preferences
+  - id: search
+    goal: Find people, hashtags and posts
+    try:
+      - Accounts by name and by display name, a hashtag, the address of a post
+      - Nothing found, one letter, and odd characters
+  - id: notifications
+    goal: Hear about what others do
+    try:
+      - Mentions, follows, favourites, boosts and polls, with each filter
+      - Private mentions
+  - id: account
+    goal: Join and look after an account
+    try:
+      - Sign up, confirm with the mail on /letter_opener, sign in
+      - Forget the password and set a new one; change it in the settings
+      - Two-factor authentication; sign in with it
+      - Change the display name, picture and fields; look at the public profile
+  - id: moderation
+    goal: Moderate, as mod
+    try:
+      - The open report, an account's posts, the mark of a local-only post
+      - Hide an account and undo it; turn a hashtag off
+      - Pages that a moderator may not see must refuse
+  - id: administration
+    goal: Run the server, as upgrade_admin
+    try:
+      - The dashboard, each page of the administration menu, the background jobs at /sidekiq
+      - Change a server setting and look for its effect
+  - id: visitor
+    goal: Look around without an account
+    try:
+      - A profile, a post, the about page and the explore page
+      - Open the address of a local-only and of a private post
+  - id: appearance
+    goal: Look at it in other ways
+    try:
+      - A phone's width, dark mode, the advanced interface with columns
+      - Another language; look for text that is missing, English or cut off
+  - id: this-release
+    goal: What this upgrade changed
+    try:
+      - Every fix and change in reports/impact-<version>.yml that a browser can reach

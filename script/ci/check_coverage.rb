@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # The focused regressions and Mastodon's own suite, for the `regressions` and
-# `host-core` jobs of .github/workflows/upgrade-verification.yml.
+# `host-core*` jobs of .github/workflows/upgrade-verification.yml.
 #
 #   ruby script/ci/check_coverage.rb tests --suite engine|upstream [--previous] --to X.Y.Z
 #       Prints the spec files to run, one per line. --previous: only those
@@ -14,7 +14,12 @@
 #
 #   ruby script/ci/check_coverage.rb host-core --dir DIR --to X.Y.Z --gem-version X.Y.Z.N [--evidence-dir OUT]
 #       DIR holds one numbered directory per process of run_host_core.rb, and
-#       workers.json.
+#       workers.json. Mastodon's browser tests and the gem's must be among them.
+#       When several jobs shared the suite, DIR holds one such directory per job.
+#
+#   ruby script/ci/check_coverage.rb host-core-part (same options)
+#       Checks what one of those jobs ran, but not that the suite is complete.
+#       The job fails with its tests, so re-running failed jobs repeats them.
 #
 # Exit status: 0 passed, 1 failed, 2 invalid invocation or configuration, 3
 # blocked: tests didn't run, which is not a pass.
@@ -24,13 +29,16 @@ require "json"
 require "optparse"
 require "yaml"
 require_relative "check_spec_results"
+require_relative "run_host_core"
 require_relative "../upgrade/coverage_check"
 require_relative "../upgrade/impact_matrix"
 
 module CheckCoverage
   ROOT = File.expand_path("../..", __dir__)
   EXIT = { "passed" => 0, "failed" => 1, "blocked" => 3 }.freeze
-  COMMANDS = { "tests" => %i[suite to], "regressions" => %i[dir upstream from to gem_version], "host-core" => %i[dir to gem_version] }.freeze
+  COMMANDS = { "tests" => %i[suite to], "regressions" => %i[dir upstream from to gem_version], "host-core" => %i[dir to gem_version],
+               "host-core-part" => %i[dir to gem_version] }.freeze
+  BROWSER_RUNS = { RunHostCore::BROWSER => "Mastodon's", RunHostCore::GEM_BROWSER => "The gem's" }.freeze
   CONFIG_ERRORS = [ OptionParser::ParseError, CoverageTests::Error, CoverageCheck::PolicyError, ImpactMatrix::Error,
                     Errno::ENOENT, Psych::Exception, Date::Error ].freeze
 
@@ -41,7 +49,7 @@ module CheckCoverage
     config = load_config(root, options)
     return print_tests(config, options, out) if command == "tests"
 
-    result = command == "regressions" ? regressions(config, options, root) : host_core(config, options)
+    result = command == "regressions" ? regressions(config, options, root) : host_core(config, options, part: command == "host-core-part")
     write_evidence(command, options, result, env) if options[:evidence_dir]
     report(command, result, out, env)
     EXIT.fetch(result.verdict)
@@ -127,26 +135,62 @@ module CheckCoverage
     end
   end
 
-  def host_core(config, options)
-    workers = CheckSpecResults.read_json(File.join(options[:dir], "workers.json"))
-    unless workers.is_a?(Array) && workers.any?
+  def host_core(config, options, part: false)
+    workers, findings = read_workers(options[:dir], part: part)
+    if workers.empty?
       return Verification::Result.new([ Verification.blocked("Mastodon's own suite did not run") ], [], base_summary(options, {}))
     end
 
-    findings = []
     notices = []
-    runs = workers.to_h { |worker| [ worker["name"], read_run(File.join(options[:dir], worker["name"])) ] }
+    runs = workers.to_h { |worker| [ worker["name"], worker["dir"] ? read_run(File.join(worker["dir"], worker["name"])) : nil ] }
     runs.each do |name, run|
       findings.concat(CoverageCheck.usable("Process #{name}", "upstream", run, mastodon_version: options[:to], gem_version: options[:gem_version]))
     end
-    merged = CoverageCheck::Run.new(report: { "examples" => runs.values.flat_map { |run| Array(run.report&.fetch("examples", nil)) } })
+    browser, specs = workers.partition { |worker| BROWSER_RUNS.key?(worker["name"]) }
+    findings << Verification.blocked("Mastodon's own specs did not run") if specs.empty? && !part
+    findings.concat(browser_findings(workers, runs)) if browser.any? || !part
+    merged = CoverageCheck::Run.new(report: { "examples" => runs.values.flat_map { |run| Array(run&.report&.fetch("examples", nil)) } })
     failed, unused, excused = CoverageCheck.failures("Mastodon #{options[:to]}", "upstream", merged, known: config[:known],
-                                                                                                     today: options[:today] || Date.today, complete: findings.empty?)
+                                                                                                     today: options[:today] || Date.today, complete: findings.empty? && !part)
     findings.concat(failed)
     notices.concat(unused)
     summary = base_summary(options, "candidate" => { "upstream" => merged })
-    summary.merge!("processes" => runs.size, "spec_files" => workers.sum { |worker| worker["files"].size }, "known_failures" => excused)
+    summary.merge!("processes" => runs.size, "spec_files" => workers.flat_map { |worker| worker["files"] }.uniq.size, "known_failures" => excused)
     Verification::Result.new(findings, notices, summary)
+  end
+
+  # The processes of the job in dir, or of every job with a directory in it.
+  # "dir" is where a process left its results, nil when no job says it ran it.
+  def read_workers(dir, part: false)
+    lists = [ dir, *Dir.children(dir).sort.map { |name| File.join(dir, name) } ].filter_map do |path|
+      list = CheckSpecResults.read_json(File.join(path, "workers.json"))
+      list.map { |worker| worker.merge("dir" => (path unless worker["elsewhere"])) } if list.is_a?(Array)
+    end
+    lists = lists.first(1).map { |list| list.select { |worker| worker["dir"] } } if part
+
+    findings = []
+    workers = lists.flatten(1).group_by { |worker| worker["name"] }.map do |name, entries|
+      findings << Verification.failed("The jobs disagree about the files of process #{name}") if entries.map { |entry| entry["files"] }.uniq.size > 1
+      entries.find { |entry| entry["dir"] } || entries.first
+    end
+    [ workers, findings ]
+  rescue Errno::ENOENT
+    [ [], [] ]
+  end
+
+  # Mastodon leaves these tests out by default, so that they ran has to be shown:
+  # each file needs an example that wasn't skipped. None of the gem's may be.
+  def browser_findings(workers, runs)
+    BROWSER_RUNS.flat_map do |name, whose|
+      worker = workers.find { |entry| entry["name"] == name }
+      next [ Verification.blocked("#{whose} browser tests did not run") ] unless worker
+
+      pending, ran = Array(runs.fetch(name)&.report&.fetch("examples", nil)).partition { |example| example["status"] == "pending" }
+      missing = worker["files"] - ran.map { |example| CoverageCheck.path(example) }
+      findings = missing.any? ? [ Verification.blocked("No browser test ran in #{missing.join(', ')}") ] : []
+      pending = [] unless name == RunHostCore::GEM_BROWSER
+      findings + pending.map { |example| Verification.blocked("The browser test #{example['full_description'].inspect} was skipped") }
+    end
   end
 
   def read_run(dir)
@@ -171,13 +215,16 @@ module CheckCoverage
     summary = { "check" => command, "verdict" => result.verdict, "findings" => result.findings.map(&:to_h), "notices" => result.notices }.merge(result.summary)
     write.call("summary.json", "#{JSON.pretty_generate(summary)}\n")
     write.call("impact.md", ImpactMatrix.markdown(result.summary["matrix"])) if result.summary["matrix"]
-    Dir.glob("**/*.{json,log}", base: options[:dir]).each do |name|
+    Dir.glob("**/{*.json,*.log,exit-code}", base: options[:dir]).each do |name|
+      # Not the summary of a part next to this one.
+      next if name == "summary.json"
+
       write.call(name, File.read(File.join(options[:dir], name), encoding: "UTF-8").scrub)
     end
   end
 
   def report(command, result, out, env)
-    headline = "#{command == 'host-core' ? "Mastodon's own suite" : 'Focused regressions'}: #{result.verdict}"
+    headline = "#{command == 'regressions' ? 'Focused regressions' : "Mastodon's own suite"}: #{result.verdict}"
     lines = result.findings.map { |finding| "#{finding.status}: #{finding.message}".tr("\n", " ") }
     result.notices.each { |notice| out.puts "::notice::#{notice}" }
     annotations(lines).each { |text| out.puts "::error::#{text.gsub('%', '%25').gsub("\n", '%0A')}" }

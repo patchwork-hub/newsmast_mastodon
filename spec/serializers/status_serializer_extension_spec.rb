@@ -6,9 +6,9 @@ require File.expand_path("../../app/serializers/local_only_posts/status_serializ
 RSpec.describe LocalOnlyPosts::StatusSerializerExtension, type: :serializer do
   let(:status) { Fabricate(:status, local_only: true) }
 
-  def serialize(status, **options)
+  def serialize(status, viewer: nil, **options)
     ActiveModelSerializers::SerializableResource.new(
-      status, serializer: REST::StatusSerializer, scope: nil, scope_name: :current_user, **options
+      status, serializer: REST::StatusSerializer, scope: viewer, scope_name: :current_user, **options
     ).as_json
   end
 
@@ -23,7 +23,15 @@ RSpec.describe LocalOnlyPosts::StatusSerializerExtension, type: :serializer do
 
     quote = Fabricate(:quote, status: Fabricate(:status), quoted_status: status, state: :accepted)
 
-    expect(serialize(quote.status.reload).dig(:quote, :quoted_status, :local_only)).to be(true)
+    expect(serialize(quote.status.reload, viewer: Fabricate(:user)).dig(:quote, :quoted_status, :local_only)).to be(true)
+  end
+
+  it "leaves out a quoted local-only post for visitors who aren't signed in" do
+    require_host!
+
+    quote = Fabricate(:quote, status: Fabricate(:status), quoted_status: status, state: :accepted)
+
+    expect(serialize(quote.status.reload)[:quote]).to include(state: "unauthorized", quoted_status: nil)
   end
 
   it "adds the fields to subclasses that exist already" do
