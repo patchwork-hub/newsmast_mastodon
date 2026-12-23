@@ -1,0 +1,145 @@
+id: drafts
+title: Drafts
+owner: "@TheNewsmastFoundation/newsmast"
+criticality: critical
+covers:
+  routes:
+    drafted_statuses: [ index, create, show, update, destroy, publish ]
+scenarios:
+  - id: DRAFT-001
+    expected: Publishing a valid draft creates exactly one post and removes the draft.
+    required_suites: [ host_request, staging_rehearsal ]
+    cases:
+      - id: DRAFT-001.1
+        suite: host_request
+        file: spec/requests/drafted_statuses_spec.rb
+        name: "DraftedStatuses POST /api/v1/drafted_statuses/:id/publish publishes the draft to a status"
+      - id: DRAFT-001.2
+        suite: host_request
+        file: spec/requests/drafted_statuses_spec.rb
+        name: "DraftedStatuses POST /api/v1/drafted_statuses/:id/publish posts once when two requests publish the same draft"
+      - id: DRAFT-001.3
+        suite: host_request
+        file: spec/requests/drafted_statuses_spec.rb
+        name: "DraftedStatuses POST /api/v1/drafted_statuses/:id/publish queues delivery only once the post is committed"
+      - id: DRAFT-001.4
+        suite: staging_rehearsal
+        name: draft
+
+  - id: DRAFT-002
+    expected: A rejected publish preserves the draft, its text and its attachments.
+    required_suites: [ host_request ]
+    cases:
+      - id: DRAFT-002.1
+        suite: host_request
+        file: spec/requests/drafted_statuses_spec.rb
+        name: "DraftedStatuses POST /api/v1/drafted_statuses/:id/publish keeps the draft when it is rejected for no content"
+      - id: DRAFT-002.2
+        suite: host_request
+        file: spec/requests/drafted_statuses_spec.rb
+        name: "DraftedStatuses POST /api/v1/drafted_statuses/:id/publish keeps the draft when it is rejected for text that is too long"
+      - id: DRAFT-002.3
+        suite: host_request
+        file: spec/requests/drafted_statuses_spec.rb
+        name: "DraftedStatuses POST /api/v1/drafted_statuses/:id/publish keeps the draft when it is rejected for an attachment that doesn't exist"
+      - id: DRAFT-002.4
+        suite: host_request
+        file: spec/requests/drafted_statuses_spec.rb
+        name: "DraftedStatuses POST /api/v1/drafted_statuses/:id/publish keeps the draft when it is rejected for a scheduled time that is too soon"
+      - id: DRAFT-002.5
+        suite: host_request
+        file: spec/requests/drafted_statuses_spec.rb
+        name: "DraftedStatuses POST /api/v1/drafted_statuses/:id/publish keeps the draft and names the accounts it would unexpectedly mention"
+      - id: DRAFT-002.6
+        suite: host_request
+        file: spec/requests/drafted_statuses_spec.rb
+        name: "DraftedStatuses POST /api/v1/drafted_statuses/:id/publish keeps an account that it looked up for a rejected post"
+
+  - id: DRAFT-003
+    expected: A draft can be saved, listed, read, changed and deleted.
+    required_suites: [ host_request ]
+    cases:
+      - id: DRAFT-003.1
+        suite: host_request
+        file: spec/requests/drafted_statuses_spec.rb
+        name: DraftedStatuses POST /api/v1/drafted_statuses creates a draft and returns the serialized draft
+      - id: DRAFT-003.2
+        suite: host_request
+        file: spec/requests/drafted_statuses_spec.rb
+        name: DraftedStatuses GET /api/v1/drafted_statuses lists drafts grouped by date
+      - id: DRAFT-003.3
+        suite: host_request
+        file: spec/requests/drafted_statuses_spec.rb
+        name: "DraftedStatuses GET /api/v1/drafted_statuses/:id shows a single draft"
+      - id: DRAFT-003.4
+        suite: host_request
+        file: spec/requests/drafted_statuses_spec.rb
+        name: "DraftedStatuses PATCH /api/v1/drafted_statuses/:id updates draft params"
+      - id: DRAFT-003.5
+        suite: host_request
+        file: spec/requests/drafted_statuses_spec.rb
+        name: "DraftedStatuses DELETE /api/v1/drafted_statuses/:id destroys the draft"
+
+  - id: DRAFT-004
+    expected: A rejected edit preserves the draft.
+    required_suites: [ host_request ]
+    cases:
+      - id: DRAFT-004.1
+        suite: host_request
+        file: spec/requests/drafted_statuses_spec.rb
+        name: "DraftedStatuses PATCH /api/v1/drafted_statuses/:id keeps the draft when the edit has text that is too long"
+      - id: DRAFT-004.2
+        suite: host_request
+        file: spec/requests/drafted_statuses_spec.rb
+        name: "DraftedStatuses PATCH /api/v1/drafted_statuses/:id keeps the draft when the edit has an attachment that doesn't exist"
+
+  - id: DRAFT-005
+    expected: The limits on the number of drafts stop new drafts, not edits of existing ones.
+    required_suites: [ host_request ]
+    cases:
+      - id: DRAFT-005.1
+        suite: host_request
+        file: spec/requests/drafted_statuses_spec.rb
+        name: DraftedStatuses POST /api/v1/drafted_statuses exceeding TOTAL_LIMIT (300) returns an error
+      - id: DRAFT-005.2
+        suite: host_request
+        file: spec/requests/drafted_statuses_spec.rb
+        name: DraftedStatuses POST /api/v1/drafted_statuses exceeding DAILY_LIMIT (25) returns an error
+      - id: DRAFT-005.3
+        suite: host_request
+        file: spec/requests/drafted_statuses_spec.rb
+        name: "DraftedStatuses PATCH /api/v1/drafted_statuses/:id edits a draft of an account that is at the limit"
+
+  - id: DRAFT-006
+    expected: A draft with a time becomes a scheduled post.
+    required_suites: [ host_request ]
+    cases:
+      - id: DRAFT-006.1
+        suite: host_request
+        file: spec/requests/drafted_statuses_spec.rb
+        name: "DraftedStatuses POST /api/v1/drafted_statuses/:id/publish schedules the draft when a time is given"
+
+  - id: DRAFT-007
+    expected: Nobody can publish the draft of another account.
+    required_suites: [ host_request ]
+    cases:
+      - id: DRAFT-007.1
+        suite: host_request
+        file: spec/requests/drafted_statuses_spec.rb
+        name: "DraftedStatuses POST /api/v1/drafted_statuses/:id/publish doesn't touch another account's draft"
+
+  - id: DRAFT-008
+    expected: Saving a draft or a post twice with the same idempotency key creates it once.
+    required_suites: [ host_spec, staging_rehearsal ]
+    cases:
+      - id: DRAFT-008.1
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/draft_status_service_spec.rb
+        name: "NewsmastMastodon::Concerns::DraftStatusService with the Mastodon host loaded returns the same draft for a double submit with the same Idempotency-Key"
+      - id: DRAFT-008.2
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/draft_status_service_spec.rb
+        name: "NewsmastMastodon::Concerns::DraftStatusService with the Mastodon host loaded returns the same status for a double submit with the same Idempotency-Key"
+      - id: DRAFT-008.3
+        suite: staging_rehearsal
+        name: duplicate

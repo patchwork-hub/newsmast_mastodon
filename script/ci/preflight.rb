@@ -21,7 +21,9 @@ require "yaml"
 module Preflight
   ROOT = File.expand_path("../..", __dir__)
   MANIFESTS = %w[config/override_tests.yml config/upgrade_coverage.yml config/upgrade_policy.yml
-                 config/method_baselines.yml config/override_baselines.yml].freeze
+                 config/method_baselines.yml config/override_baselines.yml
+                 config/feature_suites.yml config/feature_changes.yml].freeze
+  FEATURES = "config/features/*.yml"
 
   FOCUSED_METHODS = %w[fit fdescribe fcontext fspecify fexample focus].freeze
   # What follows a call that defines an example or a group.
@@ -97,7 +99,7 @@ module Preflight
         "::error file=#{path},line=#{line}::Focused example. Only it would run; remove the focus."
       end
     end
-    MANIFESTS.each do |path|
+    (MANIFESTS + Dir.glob(FEATURES, base: root).sort).each do |path|
       problem = manifest_problem(File.join(root, path))
       problems << "::error file=#{path}::#{path} #{problem}." if problem
     end

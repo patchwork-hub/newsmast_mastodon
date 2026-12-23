@@ -9,10 +9,12 @@
 # specs (`host-core` runs all of them). A test that must fail on the previous
 # Mastodon can't render pages or mails: the frontend is built only for the
 # target version.
+# `scenarios` are the scenarios in config/features that show the area works.
 # What one release fixed belongs in
 # docs/internal/mastodon-upgrade/reports/impact-<version>.yml instead.
 areas:
   auth:
+    scenarios: [ LOGIN-001, LOGIN-002, LOGIN-003, LOGIN-004, LOGIN-006, COG-006 ]
     paths:
       - app/controllers/auth/**/*
       - app/controllers/oauth/**/*
@@ -28,6 +30,7 @@ areas:
       - { suite: upstream, file: spec/requests/api/v1/apps_spec.rb }
 
   registration:
+    scenarios: [ REG-001, REG-002, REG-004, BRAND-001, BRAND-002, ACCT-001 ]
     paths:
       - app/controllers/auth/{registrations,confirmations,setup}_controller.rb
       - app/controllers/api/v1/{accounts_controller.rb,emails/**/*}
@@ -46,6 +49,7 @@ areas:
       - { suite: upstream, file: spec/requests/api/v1/accounts_spec.rb }
 
   posting:
+    scenarios: [ POST-001, POST-002, POST-003, POST-005, LOCAL-003, LOCAL-004, DRAFT-001, DRAFT-002 ]
     paths:
       - app/controllers/api/v1/{statuses_controller.rb,statuses/**/*,media_controller.rb,scheduled_statuses_controller.rb}
       - app/services/{post_status,update_status,remove_status,reblog,process_mentions,process_hashtags}_service.rb
@@ -63,6 +67,7 @@ areas:
       - { suite: upstream, file: spec/requests/api/v1/statuses_spec.rb }
 
   feeds:
+    scenarios: [ FEED-001, FEED-002, FEED-003, FEED-004, FEED-005, FILTER-001 ]
     paths:
       - app/controllers/api/v1/timelines/**/*
       - app/lib/feed_manager.rb
@@ -81,6 +86,7 @@ areas:
       - { suite: upstream, file: spec/services/fan_out_on_write_service_spec.rb }
 
   federation:
+    scenarios: [ FED-001, FED-002, LOCAL-002, LOCAL-003, FILTER-002 ]
     paths:
       - app/controllers/activitypub/**/*
       - app/controllers/concerns/signature*
@@ -102,6 +108,7 @@ areas:
       - { suite: upstream, file: spec/services/activitypub/process_account_service_spec.rb }
 
   moderation:
+    scenarios: [ ADMIN-001, ADMIN-002, FILTER-001, FILTER-003 ]
     paths:
       - app/controllers/{admin,api/v1/admin}/**/*
       - app/controllers/api/v1/{collections,collection_items,reports}_controller.rb

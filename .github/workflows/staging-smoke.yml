@@ -202,6 +202,7 @@ jobs:
           ruby "$SCRIPTS/run_smoke_checks.rb" --deployment "$RUNNER_TEMP/deployment.json" --revision "$RUNNER_TEMP/revision.json" \
             --accounts "$RUNNER_TEMP/accounts.json" --out "$RUNNER_TEMP/smoke" | tee "$LOGS/smoke.log" || code=$?
           cat "$RUNNER_TEMP/smoke/smoke.md" >> "$GITHUB_STEP_SUMMARY"
+          ruby gem/script/ci/revisions.rb gem host > "$RUNNER_TEMP/smoke/revisions.json"
           exit "$code"
 
       # A healthy host must give a healthy sample, and a rehearsal's report must

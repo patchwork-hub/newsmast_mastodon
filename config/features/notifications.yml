@@ -1,0 +1,208 @@
+id: notifications
+title: Notifications and private messages
+owner: "@TheNewsmastFoundation/newsmast"
+criticality: high
+covers:
+  routes:
+    notification_tokens: [ create, revoke_notification_token, update_mute, get_mute_status, reset_device_tokens ]
+    patchwork/email_settings: [ index, email_notification ]
+    patchwork/conversations: [ check_conversation, read_all ]
+    webhooks: [ handle_ghost, handle_wordpress ]
+    accounts/ghost_subscriptions: [ manage_subscription ]
+  services:
+    - article_notification_service
+    - custom_notification_service
+    - firebase_notification_service
+    - ghost_notification_service
+    - unread_notification_count_service
+  workers:
+    - article_notification_worker
+    - ghost_notification_worker
+  flags:
+    - DEFAULT_EMAIL_NOTIFICATIONS_ENABLED
+    - IOS_NOTIFICATION_BADGE_ENABLED
+  modules:
+    - "User < NewsmastMastodon::Concerns::EmailNotificationAttributesConcern"
+scenarios:
+  - id: NOTE-001
+    expected: Mentions, follows and favourites are in the notifications, with or without private mentions.
+    required_suites: [ host_browser, host_request, host_spec ]
+    cases:
+      - id: NOTE-001.1
+        suite: host_browser
+        file: spec/browser/feeds_spec.rb
+        name: Feeds shows mentions, follows and favourites in the notifications
+      - id: NOTE-001.2
+        suite: host_request
+        file: spec/requests/overridden_api_spec.rb
+        name: Mastodon's API with this gem's changes notifications can be without private mentions
+      - id: NOTE-001.3
+        suite: host_request
+        file: spec/requests/overridden_api_spec.rb
+        name: Mastodon's API with this gem's changes notifications can be only private mentions
+      - id: NOTE-001.4
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/notify_service_extension_spec.rb
+        name: "NewsmastMastodon::Overrides::NotifyServiceExtension forwards keyword options to the host notification conditions"
+
+  - id: NOTE-002
+    expected: A phone can be registered, muted and removed.
+    required_suites: [ host_request ]
+    cases:
+      - id: NOTE-002.1
+        suite: host_request
+        file: spec/requests/notification_tokens_spec.rb
+        name: NotificationTokens POST /api/v1/notification_tokens creates a token and returns 200
+      - id: NOTE-002.2
+        suite: host_request
+        file: spec/requests/notification_tokens_spec.rb
+        name: NotificationTokens POST /api/v1/notification_tokens with a duplicate token returns an appropriate error
+      - id: NOTE-002.3
+        suite: host_request
+        file: spec/requests/notification_tokens_spec.rb
+        name: NotificationTokens DELETE /api/v1/notification_tokens/revoke_notification_token revokes the token
+      - id: NOTE-002.4
+        suite: host_request
+        file: spec/requests/notification_tokens_spec.rb
+        name: NotificationTokens POST /api/v1/notification_tokens/update_mute updates the mute status
+      - id: NOTE-002.5
+        suite: host_request
+        file: spec/requests/notification_tokens_spec.rb
+        name: NotificationTokens GET /api/v1/notification_tokens/get_mute_status returns the current mute state
+    gaps:
+      - suite: host_request
+        reason: The tests check the answer, not that the phone is stored, muted or removed.
+        expires: 2027-03-31
+
+  - id: NOTE-003
+    expected: All phones of one kind can be removed at once.
+    required_suites: [ host_request ]
+    gaps:
+      - suite: host_request
+        reason: No test calls this yet.
+        expires: 2027-03-31
+
+  - id: NOTE-004
+    expected: A notification is sent to the user's phones, with the number of unread ones when IOS_NOTIFICATION_BADGE_ENABLED is set.
+    required_suites: [ host_spec ]
+    cases:
+      - id: NOTE-004.1
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/custom_notification_service_spec.rb
+        name: "NewsmastMastodon::CustomNotificationService selects device tokens from NotificationToken"
+      - id: NOTE-004.2
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/custom_notification_service_spec.rb
+        name: "NewsmastMastodon::CustomNotificationService routes by notification type (mention, reblog, follow, ...)"
+      - id: NOTE-004.3
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/custom_notification_service_spec.rb
+        name: "NewsmastMastodon::CustomNotificationService includes the unread notification count as badge in local and cross-instance pushes"
+      - id: NOTE-004.4
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/custom_notification_service_spec.rb
+        name: "NewsmastMastodon::CustomNotificationService omits the badge and skips counting when IOS_NOTIFICATION_BADGE_ENABLED is unset"
+      - id: NOTE-004.5
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/custom_notification_service_spec.rb
+        name: "NewsmastMastodon::CustomNotificationService enqueues cross-instance delivery when no local devices are registered"
+      - id: NOTE-004.6
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/firebase_notification_service_spec.rb
+        name: "NewsmastMastodon::FirebaseNotificationService builds the FCM notification payload correctly"
+      - id: NOTE-004.7
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/firebase_notification_service_spec.rb
+        name: "NewsmastMastodon::FirebaseNotificationService handles invalid/expired tokens gracefully"
+
+  - id: NOTE-005
+    expected: A newsroom's new article is announced only for a request with the right signature or token.
+    required_suites: [ host_request ]
+    cases:
+      - id: NOTE-005.1
+        suite: host_request
+        file: spec/requests/webhooks_spec.rb
+        name: GhostWebhooks POST /ghost_webhooks with valid HMAC triggers GhostNotificationWorker
+      - id: NOTE-005.2
+        suite: host_request
+        file: spec/requests/webhooks_spec.rb
+        name: GhostWebhooks POST /ghost_webhooks with invalid HMAC returns 401
+      - id: NOTE-005.3
+        suite: host_request
+        file: spec/requests/webhooks_spec.rb
+        name: GhostWebhooks POST /ghost_webhooks with malformed payload returns 400
+      - id: NOTE-005.4
+        suite: host_request
+        file: spec/requests/webhooks_spec.rb
+        name: WordPressWebhooks POST /wordpress_webhooks with valid auth_token triggers ArticleNotificationWorker
+      - id: NOTE-005.5
+        suite: host_request
+        file: spec/requests/webhooks_spec.rb
+        name: WordPressWebhooks POST /wordpress_webhooks with invalid auth_token returns 401
+      - id: NOTE-005.6
+        suite: host_request
+        file: spec/requests/webhooks_spec.rb
+        name: WordPressWebhooks POST /wordpress_webhooks passes the article to the notification worker
+
+  - id: NOTE-009
+    expected: The announcement goes to the phones of the accounts that asked for it.
+    required_suites: [ host_spec, host_request ]
+    cases:
+      - id: NOTE-009.1
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/article_notification_service_spec.rb
+        name: "NewsmastMastodon::ArticleNotificationService fetches tokens for accounts with article_notifications enabled and sends Firebase notifications"
+      - id: NOTE-009.2
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/ghost_notification_service_spec.rb
+        name: "NewsmastMastodon::GhostNotificationService queries NotificationToken for leicester_notification subscribers"
+    gaps:
+      - suite: host_request
+        reason: The tests use stubs for the accounts and their phones.
+        expires: 2027-03-31
+
+  - id: NOTE-006
+    expected: A user can choose which mails to get.
+    required_suites: [ host_request ]
+    cases:
+      - id: NOTE-006.1
+        suite: host_request
+        file: spec/requests/email_settings_spec.rb
+        name: EmailSettings POST /api/v1/patchwork/email_settings/notification updates email notification preferences
+      - id: NOTE-006.2
+        suite: host_request
+        file: spec/requests/email_settings_spec.rb
+        name: EmailSettings GET /api/v1/patchwork/email_settings returns the current email notification settings
+      - id: NOTE-006.3
+        suite: host_request
+        file: spec/requests/email_settings_spec.rb
+        name: EmailSettings POST /api/v1/patchwork/email_settings/notification unauthenticated returns 401
+    gaps:
+      - suite: host_request
+        reason: The tests check the answer, not that the choice is stored.
+        expires: 2027-03-31
+
+  - id: NOTE-007
+    expected: A user can find the private messages and mark them all as read.
+    required_suites: [ host_request ]
+    cases:
+      - id: NOTE-007.1
+        suite: host_request
+        file: spec/requests/conversations_spec.rb
+        name: Patchwork Conversations GET /api/v1/patchwork/conversations/check_conversation returns paginated conversations
+      - id: NOTE-007.2
+        suite: host_request
+        file: spec/requests/conversations_spec.rb
+        name: Patchwork Conversations POST /api/v1/patchwork/conversations/read_all marks all unread as read and returns 200
+    gaps:
+      - suite: host_request
+        reason: The tests have no messages to find or to mark.
+        expires: 2027-03-31
+
+  - id: NOTE-008
+    expected: A user can subscribe to a newsroom's mails.
+    required_suites: [ host_request ]
+    gaps:
+      - suite: host_request
+        reason: No test calls this yet.
+        expires: 2027-03-31

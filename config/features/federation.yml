@@ -1,0 +1,116 @@
+id: federation
+title: Federation, relays and other servers
+owner: "@TheNewsmastFoundation/newsmast"
+criticality: high
+covers:
+  routes:
+    relays: [ create, destroy ]
+    cross_instance_push: [ create ]
+  services:
+    - cross_instance_push_client
+    - cross_instance_push_service
+    - sync_custom_relays_service
+  workers:
+    - cross_instance_push_delivery_worker
+    - cross_instance_push_worker
+    - relay_env_sync_worker
+scenarios:
+  - id: FED-001
+    expected: A signed request with an ambiguous JSON-LD document is rejected.
+    required_suites: [ host_spec ]
+    cases:
+      - id: FED-001.1
+        suite: host_spec
+        file: spec/integration/upstream_security_spec.rb
+        name: Upstream ActivityPub signature verification accepts a valid signature but rejects a signed ambiguous JSON-LD document
+
+  - id: FED-002
+    expected: Posts from a custom relay appear in the feeds of the relay.
+    required_suites: [ host_spec, host_request ]
+    cases:
+      - id: FED-002.1
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/overrides/activity_create_relay_extension_spec.rb
+        name: "NewsmastMastodon::Overrides::ActivityCreateRelayExtension#create_status adds status to feed if author domain is in CUSTOM_RELAY_DOMAINS"
+      - id: FED-002.2
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/overrides/activity_create_relay_extension_spec.rb
+        name: "NewsmastMastodon::Overrides::ActivityCreateRelayExtension#create_status adds status to feed if relay_status? is true"
+      - id: FED-002.3
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/overrides/activity_create_relay_extension_spec.rb
+        name: "NewsmastMastodon::Overrides::ActivityCreateRelayExtension#create_status does not add status if neither condition is met"
+      - id: FED-002.4
+        suite: host_spec
+        file: spec/tasks/relay_feed_spec.rb
+        name: "newsmast_mastodon:relay_feed:backfill only backfills public statuses, so unlisted, private and direct ones stay out of the relay feed"
+    gaps:
+      - suite: host_request
+        reason: The tests check that the feed is called, not that a post appears in it.
+        expires: 2027-03-31
+
+  - id: FED-003
+    expected: Only an administrator can add and remove relays through the API.
+    required_suites: [ host_request ]
+    cases:
+      - id: FED-003.1
+        suite: host_request
+        file: spec/requests/relays_spec.rb
+        name: Patchwork Relays POST /patchwork/relays allows admin to create a relay
+      - id: FED-003.2
+        suite: host_request
+        file: spec/requests/relays_spec.rb
+        name: "Patchwork Relays DELETE /patchwork/relays/:id allows admin to destroy a relay"
+      - id: FED-003.3
+        suite: host_request
+        file: spec/requests/relays_spec.rb
+        name: Patchwork Relays POST /patchwork/relays returns 403 for non-admin
+
+  - id: FED-004
+    expected: The relays in the server's settings are added and removed on their own.
+    required_suites: [ host_spec ]
+    gaps:
+      - suite: host_spec
+        reason: No test calls this yet.
+        expires: 2027-03-31
+
+  - id: FED-005
+    expected: A push notification from another server is delivered only with a valid, recent signature.
+    required_suites: [ host_request, host_spec ]
+    cases:
+      - id: FED-005.1
+        suite: host_request
+        file: spec/requests/cross_instance_push_spec.rb
+        name: CrossInstancePush POST /cross_instance_push with a valid signature enqueues CrossInstancePushWorker
+      - id: FED-005.2
+        suite: host_request
+        file: spec/requests/cross_instance_push_spec.rb
+        name: CrossInstancePush POST /cross_instance_push with an invalid signature returns 401
+      - id: FED-005.3
+        suite: host_request
+        file: spec/requests/cross_instance_push_spec.rb
+        name: CrossInstancePush POST /cross_instance_push with a stale timestamp returns 401
+      - id: FED-005.4
+        suite: host_request
+        file: spec/requests/cross_instance_push_spec.rb
+        name: CrossInstancePush POST /cross_instance_push with a missing body field returns 422
+      - id: FED-005.5
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/cross_instance_push_service_spec.rb
+        name: "NewsmastMastodon::CrossInstancePushService sends a push to every registered non-huawei device"
+      - id: FED-005.6
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/cross_instance_push_service_spec.rb
+        name: "NewsmastMastodon::CrossInstancePushService does nothing when the account is not local"
+      - id: FED-005.7
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/cross_instance_push_service_spec.rb
+        name: "NewsmastMastodon::CrossInstancePushService skips delivery when any registered token is muted"
+      - id: FED-005.8
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/cross_instance_push_client_spec.rb
+        name: "NewsmastMastodon::CrossInstancePushClient signs the payload and posts it to the partner's endpoint"
+      - id: FED-005.9
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/cross_instance_push_client_spec.rb
+        name: "NewsmastMastodon::CrossInstancePushClient does nothing when target URL or secret is missing"

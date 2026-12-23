@@ -837,7 +837,9 @@ example.
 
    [`config/override_tests.yml`](../../../config/override_tests.yml) names the tests of
    everything the gem changes in Mastodon. Add a line there with each new override: the
-   gem's specs fail without one, or when a test it names is gone.
+   gem's specs fail without one, or when a test it names is gone. Name the scenarios
+   of [`config/features`](../../../config/features) that need it too
+   ([guide](../../ci/features.md)).
 
    CI's four `host-core-part` jobs run all of these for a clean Mastodon with the gem
    installed, and `host-core` checks that nothing was left out. When a browser test fails,

@@ -1,0 +1,199 @@
+id: feeds
+title: Home, public and custom feeds
+owner: "@TheNewsmastFoundation/newsmast"
+criticality: critical
+covers:
+  routes:
+    timelines/feeds: [ show ]
+    timelines/for_you_custom_timeline: [ show ]
+    timelines/instances_timeline: [ show ]
+    timelines/video_local_timeline: [ show ]
+  services:
+    - feed_service
+    - custom_timeline_service
+    - video_local_timeline_service
+  workers:
+    - custom_feed_insert_worker
+  flags:
+    - FOR_YOU_TIMELINE_ENABLED
+    - VIDEO_LOCAL_TIMELINE_ENABLED
+scenarios:
+  - id: FEED-001
+    expected: The home feed shows new posts and boosts of followed accounts, and leaves out what the reader turned off.
+    required_suites: [ host_browser, host_request, staging_rehearsal ]
+    cases:
+      - id: FEED-001.1
+        suite: host_browser
+        file: spec/browser/feeds_spec.rb
+        name: Feeds shows new posts of followed accounts at home
+      - id: FEED-001.2
+        suite: host_browser
+        file: spec/browser/feeds_spec.rb
+        name: Feeds shows a boost at home
+      - id: FEED-001.3
+        suite: host_request
+        file: spec/requests/overridden_api_spec.rb
+        name: Mastodon's API with this gem's changes the home feed leaves out private mentions, answers and followed hashtags when asked
+      - id: FEED-001.4
+        suite: staging_rehearsal
+        name: home-feed
+
+  - id: FEED-002
+    expected: The public feeds show public posts, and answers and boosts only when asked.
+    required_suites: [ host_browser, host_request, staging_rehearsal ]
+    cases:
+      - id: FEED-002.1
+        suite: host_browser
+        file: spec/browser/feeds_spec.rb
+        name: Feeds shows public posts, without replies and unlisted ones
+      - id: FEED-002.2
+        suite: host_request
+        file: spec/requests/overridden_api_spec.rb
+        name: Mastodon's API with this gem's changes the public feed includes answers and boosts when asked
+      - id: FEED-002.3
+        suite: staging_rehearsal
+        name: local-feed
+
+  - id: FEED-003
+    expected: Lists, hashtags, bookmarks, popular posts and profiles show their posts.
+    required_suites: [ host_browser, host_request, staging_rehearsal ]
+    cases:
+      - id: FEED-003.1
+        suite: host_browser
+        file: spec/browser/feeds_spec.rb
+        name: Feeds shows the posts of a list
+      - id: FEED-003.2
+        suite: host_browser
+        file: spec/browser/feeds_spec.rb
+        name: Feeds shows the posts with a hashtag
+      - id: FEED-003.3
+        suite: host_browser
+        file: spec/browser/feeds_spec.rb
+        name: Feeds keeps bookmarks
+      - id: FEED-003.4
+        suite: host_browser
+        file: spec/browser/feeds_spec.rb
+        name: Feeds shows popular posts
+      - id: FEED-003.5
+        suite: host_browser
+        file: spec/browser/feeds_spec.rb
+        name: Feeds shows the posts of a profile
+      - id: FEED-003.6
+        suite: host_request
+        file: spec/requests/overridden_api_spec.rb
+        name: Mastodon's API with this gem's changes the posts of an account can be only boosts, or without original or private posts
+      - id: FEED-003.7
+        suite: staging_rehearsal
+        name: profile-feed
+
+  - id: FEED-004
+    expected: The feed of a channel shows its posts, newest first, page by page, and only for a channel.
+    required_suites: [ host_request ]
+    cases:
+      - id: FEED-004.1
+        suite: host_request
+        file: spec/requests/feeds_spec.rb
+        name: "CustomFeed timelines/@username/feed when the account is an active boost bot GET /api/v1/timelines/@username/feed returns the feed's posts, newest first"
+      - id: FEED-004.2
+        suite: host_request
+        file: spec/requests/feeds_spec.rb
+        name: "CustomFeed timelines/@username/feed when the account is an active boost bot GET /api/v1/timelines/@username/feed honours max_id/since_id/min_id"
+      - id: FEED-004.3
+        suite: host_request
+        file: spec/requests/feeds_spec.rb
+        name: "CustomFeed timelines/@username/feed when the account is an active boost bot GET /api/v1/timelines/@username/feed links to the next and previous page"
+      - id: FEED-004.4
+        suite: host_request
+        file: spec/requests/feeds_spec.rb
+        name: "CustomFeed timelines/@username/feed when the account is an active boost bot GET /api/v1/timelines/@username/feed returns an empty list for an empty feed"
+      - id: FEED-004.5
+        suite: host_request
+        file: spec/requests/feeds_spec.rb
+        name: "CustomFeed timelines/@username/feed when the account is an active boost bot GET /api/v1/timelines/@username/feed returns 404 for an account that isn't one"
+      - id: FEED-004.6
+        suite: host_request
+        file: spec/requests/feeds_spec.rb
+        name: "CustomFeed timelines/@username/feed GET /api/v1/timelines/@username/feed returns 404 for non-existent user"
+
+  - id: FEED-005
+    expected: A removed post leaves the custom feeds of the followers.
+    required_suites: [ host_request ]
+    cases:
+      - id: FEED-005.1
+        suite: host_request
+        file: spec/requests/overridden_api_spec.rb
+        name: Mastodon's API with this gem's changes removing posts takes them out of the custom feeds of followers, one by one or together
+
+  - id: FEED-006
+    expected: The For You feed shows a signed-in user the posts chosen for them.
+    required_suites: [ host_request ]
+    cases:
+      - id: FEED-006.1
+        suite: host_request
+        file: spec/requests/for_you_custom_timeline_spec.rb
+        name: ForYouCustomTimeline GET /api/v1/timelines/for_you_custom_timeline returns personalized timeline for authenticated user
+      - id: FEED-006.2
+        suite: host_request
+        file: spec/requests/for_you_custom_timeline_spec.rb
+        name: ForYouCustomTimeline GET /api/v1/timelines/for_you_custom_timeline returns 401 when unauthenticated
+    gaps:
+      - suite: host_request
+        reason: The feed is empty in the tests. None shows which posts it has.
+        expires: 2027-03-31
+
+  - id: FEED-007
+    expected: With VIDEO_LOCAL_TIMELINE_ENABLED, the video feed shows local public posts that link to the video host, without filtered ones.
+    required_suites: [ host_request, host_spec ]
+    cases:
+      - id: FEED-007.1
+        suite: host_request
+        file: spec/requests/video_local_timeline_spec.rb
+        name: VideoLocalTimeline when enabled returns statuses for an authenticated user
+      - id: FEED-007.2
+        suite: host_request
+        file: spec/requests/video_local_timeline_spec.rb
+        name: VideoLocalTimeline when enabled returns 401 when unauthenticated
+      - id: FEED-007.3
+        suite: host_request
+        file: spec/requests/video_local_timeline_spec.rb
+        name: VideoLocalTimeline when enabled with posts caught by the content filters leaves them out
+      - id: FEED-007.4
+        suite: host_request
+        file: spec/requests/video_local_timeline_spec.rb
+        name: VideoLocalTimeline when enabled with posts caught by the content filters returns them when the filters are off
+      - id: FEED-007.5
+        suite: host_request
+        file: spec/requests/video_local_timeline_spec.rb
+        name: VideoLocalTimeline when disabled returns 404
+      - id: FEED-007.6
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/video_local_timeline_service_spec.rb
+        name: "NewsmastMastodon::VideoLocalTimelineService#sync adds a local public status whose text links to the video host"
+      - id: FEED-007.7
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/video_local_timeline_service_spec.rb
+        name: "NewsmastMastodon::VideoLocalTimelineService#sync removes the status when it is not public"
+      - id: FEED-007.8
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/video_local_timeline_service_spec.rb
+        name: "NewsmastMastodon::VideoLocalTimelineService#sync removes the status when it is deleted"
+      - id: FEED-007.9
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/video_local_timeline_service_spec.rb
+        name: "NewsmastMastodon::VideoLocalTimelineService#sync removes the status when it is remote"
+      - id: FEED-007.10
+        suite: host_spec
+        file: spec/models/concerns/preview_cards_status_concern_spec.rb
+        name: "NewsmastMastodon::Concerns::PreviewCardsStatusConcern checks a local post for the video feed again when it gets a preview"
+      - id: FEED-007.11
+        suite: host_spec
+        file: spec/models/concerns/preview_cards_status_concern_spec.rb
+        name: "NewsmastMastodon::Concerns::PreviewCardsStatusConcern does nothing while the video feed is turned off"
+
+  - id: FEED-008
+    expected: The feed of several servers shows the posts of these servers.
+    required_suites: [ host_request ]
+    gaps:
+      - suite: host_request
+        reason: No test calls this yet.
+        expires: 2027-03-31

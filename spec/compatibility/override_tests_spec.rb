@@ -9,7 +9,8 @@ require_relative "../../script/upgrade/method_drift"
 RSpec.describe "Tests of the overrides" do
   root = File.expand_path("../..", __dir__)
   list = YAML.safe_load_file(File.join(root, "config/override_tests.yml"))
-  named = list["classes"].to_h { |entry| [ entry.values_at("class", "module"), entry["tests"] ] }.merge(list["files"])
+  files = list["files"].transform_values { |tests| tests.except("scenarios") }
+  named = list["classes"].to_h { |entry| [ entry.values_at("class", "module"), entry["tests"] ] }.merge(files)
 
   it "covers every module that the gem adds to a class of Mastodon" do
     expect(list["classes"].map { |entry| entry.values_at("class", "module") }).to match_array(MethodDrift.hooks.map { |hook| hook.first(2) })
@@ -21,7 +22,7 @@ RSpec.describe "Tests of the overrides" do
   end
 
   it "has a browser test for every page and every part of the web app" do
-    pages = list["files"].select { |path, _| path.start_with?("app/javascript/", "app/views/") }
+    pages = files.select { |path, _| path.start_with?("app/javascript/", "app/views/") }
     expect(pages.reject { |_, tests| tests.keys.any? { |file| file.start_with?("spec/browser/") } }).to be_empty
   end
 

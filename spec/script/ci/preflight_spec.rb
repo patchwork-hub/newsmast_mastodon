@@ -72,6 +72,14 @@ RSpec.describe Preflight do
       expect(code).to eq(1)
       expect(output.scan(/::error file=([^:,]+)/).flatten).to contain_exactly(broken, empty, missing)
     end
+
+    it "rejects a feature that can't be read" do
+      write("config/features/drafts.yml", "id: drafts\n")
+      write("config/features/broken.yml", "a: [")
+      code, output = run
+      expect(code).to eq(1)
+      expect(output.scan(/::error file=([^:,]+)/).flatten).to eq([ "config/features/broken.yml" ])
+    end
   end
 
   it "passes this repository" do

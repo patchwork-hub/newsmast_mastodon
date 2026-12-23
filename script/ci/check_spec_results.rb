@@ -7,7 +7,7 @@
 #     --results tmp/spec-evidence/results.json \
 #     --identity tmp/spec-evidence/identity.json \
 #     --exit-code "$(cat tmp/spec-evidence/exit-code)" \
-#     [--log tmp/spec-evidence/console.log] [--evidence-dir DIR] \
+#     [--log tmp/spec-evidence/console.log] [--inventory tmp/spec-evidence/inventory.json] [--evidence-dir DIR] \
 #     [--expect-mastodon-version 4.7.7] [--expect-gem-version 4.7.7.0]
 #
 # Exit status: 0 the run is valid evidence, 1 it is not, 2 invalid invocation
@@ -58,6 +58,7 @@ module CheckSpecResults
       o.on("--exit-code CODE") { |v| options[:exit_code] = Integer(v, exception: false) unless v.strip.empty? }
       o.on("--policy PATH") { |v| options[:policy] = v }
       o.on("--log PATH") { |v| options[:log] = v }
+      o.on("--inventory PATH") { |v| options[:inventory] = v }
       o.on("--evidence-dir DIR") { |v| options[:evidence_dir] = v }
       o.on("--expect-mastodon-version VERSION") { |v| options[:mastodon_version] = v }
       o.on("--expect-gem-version VERSION") { |v| options[:gem_version] = v }
@@ -83,7 +84,7 @@ module CheckSpecResults
     dir = options[:evidence_dir]
     FileUtils.mkdir_p(dir)
     File.write(File.join(dir, "summary.json"), redact("#{JSON.pretty_generate(result.summary.merge('errors' => result.errors, 'notices' => result.notices))}\n", env))
-    [ [ :results, "results.json" ], [ :identity, "identity.json" ], [ :log, "console.log" ] ].each do |key, name|
+    [ [ :results, "results.json" ], [ :identity, "identity.json" ], [ :log, "console.log" ], [ :inventory, "inventory.json" ] ].each do |key, name|
       path = options[key]
       next unless path && File.file?(path)
 
