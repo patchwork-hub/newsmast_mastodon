@@ -12,11 +12,15 @@ RSpec.describe Preflight do
     [
       %(fit "works" do), %(fdescribe Thing do), %(RSpec.fdescribe "x" do), %(fcontext("when") { }), %(fspecify { }), %(focus "x" do),
       %(it "works", :focus do), %(it "works", focus: true do), %(it("works", :slow, :focus) { }), %(it "works", :focus => true do),
-      %(it "works", "focus": true do), %(it "works",\n  :focus do).sub("\n", " "), %(fdescribe ::Thing do), %(fit name do), %(RSpec.describe Thing, :focus do)
+      %(it "works", "focus": true do), %(fdescribe ::Thing do), %(fit name do), %(RSpec.describe Thing, :focus do)
     ].each do |line|
       it "finds `#{line}`" do
         expect(focused("# frozen_string_literal: true\n\n#{line}\nend\n")).to eq([ 3 ])
       end
+    end
+
+    it "finds metadata on a later line of the call" do
+      expect(focused(%(it "works",\n   :focus do\nend\n))).to eq([ 2 ])
     end
 
     [
