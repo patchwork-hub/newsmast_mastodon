@@ -77,3 +77,36 @@ scenarios:
         suite: standalone_spec
         file: spec/models/concerns/status_concern_spec.rb
         name: "NewsmastMastodon::Concerns::StatusConcern #search_word_in_status finds the word next to punctuation, and only as a word of its own"
+
+  - id: FILTER-005
+    expected: The content filters and the spam filters each hide posts from the feeds only while they are on, whatever the other one is.
+    required_suites: [ host_request ]
+    cases:
+      - id: FILTER-005.1
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags content and spam filters shows neither with content filters on and spam filters on"
+      - id: FILTER-005.2
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags content and spam filters shows lottery with content filters on and spam filters off"
+      - id: FILTER-005.3
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags content and spam filters shows casino with content filters off and spam filters on"
+      - id: FILTER-005.4
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags content and spam filters shows casino and lottery with content filters off and spam filters off"
+      - id: FILTER-005.5
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags content and spam filters filters with one of the two settings when the server doesn't have the other"
+      - id: FILTER-005.6
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags content and spam filters shows existing posts again after it is turned off, and leaves older ones alone when it is turned on"
+      - id: FILTER-005.7
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags content and spam filters ignores a keyword that is turned off"

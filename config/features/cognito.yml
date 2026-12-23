@@ -8,7 +8,7 @@ covers:
     camfed/provisions: [ create ]
     camfed/usernames: [ availability ]
     camfed/members: [ role, suspend, destroy ]
-    patchwork/auth/cognito_logouts: [ show ]
+    auth/cognito_logouts: [ show ]
   services:
     - camfed/account_provisioner
     - camfed/cognito_token_verifier
@@ -205,10 +205,14 @@ scenarios:
         suite: host_spec
         file: spec/controllers/concerns/camfed_sign_in_spec.rb
         name: "Signing in and out with Cognito NewsmastMastodon::Concerns::CamfedCognitoLogout signs out of Cognito too, only when that is turned on"
-    gaps:
-      - suite: host_request
-        reason: No test calls the address that Cognito sends the browser back to.
-        expires: 2027-03-31
+      - id: COG-007.2
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags Cognito sends the browser to Cognito to sign out, and back to the configured address"
+      - id: COG-007.3
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags Cognito sends the browser nowhere while signing out of Cognito is off or an address is unusable"
 
   - id: COG-008
     expected: No mail is sent to the placeholder addresses of members.
@@ -222,3 +226,20 @@ scenarios:
         suite: host_spec
         file: spec/services/newsmast_mastodon/camfed/placeholder_email_interceptor_spec.rb
         name: "NewsmastMastodon::Camfed::PlaceholderEmailInterceptor leaves unrelated recipients deliverable"
+
+  - id: COG-009
+    expected: Without its settings, Cognito signs nobody in and creates no account. Members who are signed in stay signed in.
+    required_suites: [ host_request ]
+    cases:
+      - id: COG-009.1
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags Cognito signs nobody in unless every setting is there"
+      - id: COG-009.2
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags Cognito creates no account through the signed address while the secret is missing"
+      - id: COG-009.3
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags Cognito keeps an existing member signed in after it is turned off"

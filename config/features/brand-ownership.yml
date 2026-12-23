@@ -101,3 +101,15 @@ scenarios:
         suite: host_spec
         file: spec/services/newsmast_mastodon/account_ownership_service_spec.rb
         name: "NewsmastMastodon::AccountOwnershipService#call when the feature is disabled leaves the account unchanged"
+      - id: BRAND-004.4
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags brand account ownership changes the profile but not the owner while it is off"
+      - id: BRAND-004.5
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags brand account ownership hides the owner of an existing account while it is off, and shows the same one when it is on again"
+      - id: BRAND-004.6
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags brand account ownership is off without a value, and for an empty one, 0 and off"
