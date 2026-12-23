@@ -35,6 +35,12 @@ touches documentation or repository settings, and on `main`, which only
 receives verified releases. Any other file runs them, and so does every push
 to a `mastodon-X.Y.Z` branch. `ci-ok` accepts the skip only with that answer.
 
+The specs of `regressions` and `host-core-part` need a built frontend.
+`.github/actions/test-frontend` builds it once and keeps it in the cache. The key
+covers every file of the Mastodon checkout with the gem installed, except those
+listed in the action's `build_key.sh`. To force a new build, delete the caches
+that start with `test-frontend-`. `frontend` and `staging-smoke` never use it.
+
 Run the `Upgrade verification` workflow manually to rehearse an upgrade from
 another release tag. A manual run never counts for a release.
 
