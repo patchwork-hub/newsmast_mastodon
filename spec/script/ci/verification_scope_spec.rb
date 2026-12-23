@@ -63,4 +63,36 @@ RSpec.describe VerificationScope do
       expect(triggers.keys).to contain_exactly("workflow_call", "workflow_dispatch")
     end
   end
+
+  describe "the checks before the long jobs" do
+    let(:jobs) { YAML.safe_load_file(File.expand_path("../../../.github/workflows/ci.yml", __dir__), aliases: true)["jobs"] }
+    let(:preflight) { jobs["verification-scope"]["steps"].find { |step| step["name"] == "Check the pull request before the long jobs start" } }
+
+    # A push to a release branch must be verified whatever its changelog says.
+    it "run on pull requests only, in the job that the long jobs wait for" do
+      expect(preflight["if"]).to eq("${{ github.event_name == 'pull_request' }}")
+      expect(preflight["run"]).to include("script/ci/changelog_policy.rb", "script/ci/check_release_flow.rb", "script/ci/preflight.rb")
+      expect(preflight).not_to have_key("continue-on-error")
+      %w[host-integration upgrade-verification staging-smoke].each { |job| expect(jobs[job]["needs"]).to eq("verification-scope") }
+    end
+
+    # Neither may depend on a job that some events skip: GitHub then skips it too.
+    it "leave the scope job itself without conditions" do
+      expect(jobs["verification-scope"].keys).not_to include("if", "needs")
+      expect(jobs["host-integration"]).not_to have_key("if")
+      expect(jobs["ci-ok"]["if"]).to eq("always()")
+    end
+
+    it "report every problem at once" do
+      Dir.mktmpdir do |dir|
+        # Each check fails, and leaves a trace that it ran.
+        File.write(File.join(dir, "ruby"), "#!/bin/sh\necho \"$1\" >> #{dir}/ran\nexit 1\n")
+        File.write(File.join(dir, "git"), "#!/bin/sh\nexit 0\n")
+        File.chmod(0o755, File.join(dir, "ruby"), File.join(dir, "git"))
+        env = { "PATH" => "#{dir}:#{ENV.fetch('PATH')}", "BASE_REF" => "b", "HEAD_REF" => "h", "BASE_SHA" => "1", "HEAD_SHA" => "2", "LABELS" => "[]" }
+        expect(system(env, "bash", "-e", "-c", preflight["run"], out: File::NULL)).to be(false)
+        expect(File.readlines(File.join(dir, "ran"), chomp: true)).to eq(%w[script/ci/changelog_policy.rb script/ci/check_release_flow.rb script/ci/preflight.rb])
+      end
+    end
+  end
 end

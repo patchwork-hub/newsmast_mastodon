@@ -72,6 +72,21 @@ RSpec.describe RequiredJobs do
     expect(described_class.check(needs: current, event_name: "pull_request")).not_to be_ok
   end
 
+  it "names the failed preflight, not the long jobs that it kept from starting" do
+    blocked = { "host-integration": "skipped", "upgrade-verification": "skipped", "staging-smoke": "skipped" }
+    %w[failure cancelled].each do |scope|
+      result = described_class.check(needs: needs("changelog-policy": "failure", "verification-scope": scope, **blocked), event_name: "pull_request")
+      expect(result.errors).to contain_exactly("`changelog-policy` finished with \"failure\".", "`verification-scope` finished with #{scope.inspect}.")
+      expect(result.notices.size).to eq(3)
+      expect(result.notices).to all(match(/didn't start, because `verification-scope` finished with/))
+    end
+  end
+
+  it "doesn't accept a skipped long job because of another job's failure" do
+    result = described_class.check(needs: needs(lint: "failure", "host-integration": "skipped"), event_name: "pull_request")
+    expect(result.errors).to include("`host-integration` was skipped, but it must run on pull_request events.")
+  end
+
   it "rejects failed and cancelled jobs" do
     result = described_class.check(needs: needs(test: "failure", lint: "cancelled"), event_name: "push")
     expect(result.errors).to contain_exactly("`test` finished with \"failure\".", "`lint` finished with \"cancelled\".")
