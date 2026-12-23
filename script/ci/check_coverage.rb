@@ -148,7 +148,7 @@ module CheckCoverage
     end
     browser, specs = workers.partition { |worker| BROWSER_RUNS.key?(worker["name"]) }
     findings << Verification.blocked("Mastodon's own specs did not run") if specs.empty? && !part
-    findings.concat(browser_findings(workers, runs)) if browser.any? || !part
+    findings.concat(browser_findings(workers, runs, only: (browser.map { |worker| worker["name"] } if part)))
     merged = CoverageCheck::Run.new(report: { "examples" => runs.values.flat_map { |run| Array(run&.report&.fetch("examples", nil)) } })
     failed, unused, excused = CoverageCheck.failures("Mastodon #{options[:to]}", "upstream", merged, known: config[:known],
                                                                                                      today: options[:today] || Date.today, complete: findings.empty? && !part)
@@ -180,8 +180,9 @@ module CheckCoverage
 
   # Mastodon leaves these tests out by default, so that they ran has to be shown:
   # each file needs an example that wasn't skipped. None of the gem's may be.
-  def browser_findings(workers, runs)
-    BROWSER_RUNS.flat_map do |name, whose|
+  # only: the runs to check, for a job that has just one of them.
+  def browser_findings(workers, runs, only: nil)
+    BROWSER_RUNS.slice(*(only || BROWSER_RUNS.keys)).flat_map do |name, whose|
       worker = workers.find { |entry| entry["name"] == name }
       next [ Verification.blocked("#{whose} browser tests did not run") ] unless worker
 

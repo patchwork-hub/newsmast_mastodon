@@ -35,6 +35,8 @@ module StagingSmoke
     FEED_WAIT = 60
     # Mastodon adds new records to the search index once a minute.
     INDEX_WAIT = 180
+    # The checks that wait for a new post in the search index, and what each posts.
+    SEARCHABLE = { "search-hashtag" => :new_hashtag, "search-post" => :new_searchable_post, "fix-partial-hashtag" => :new_hashtag }.freeze
     CONSONANTS = %w[b c d f g h j k l m n p q r s t v w x z].freeze
 
     attr_reader :notices
@@ -54,6 +56,7 @@ module StagingSmoke
     end
 
     def run
+      publish_searchable_posts
       ALL.map { |check| run_check(check) }
     ensure
       clean_up
@@ -89,6 +92,21 @@ module StagingSmoke
       when "local-feed" then "the local feed is turned off" if @features["local_feed"] == "disabled"
       when "search-post" then "the host has no search server" unless @features["search_server"]
       end
+    end
+
+    # Before the first check, so that one update of the search index serves all
+    # of them. Each keeps its own post, and a refused one fails only its check.
+    def publish_searchable_posts
+      @searchable = ALL.select { |check| SEARCHABLE.key?(check.id) && !not_applicable(check) }.to_h do |check|
+        [ check.id, send(SEARCHABLE.fetch(check.id)) ]
+      rescue StandardError => e
+        [ check.id, e ]
+      end
+    end
+
+    # What publish_searchable_posts posted for this check.
+    def searchable(id)
+      @searchable.fetch(id).tap { |posted| raise posted if posted.is_a?(StandardError) }
     end
 
     # --- The checks. Each returns a detail, or raises Failed. ---
@@ -199,14 +217,13 @@ module StagingSmoke
     end
 
     def check_search_hashtag
-      tag = new_hashtag
+      tag = searchable("search-hashtag")
       wait_for(index_wait, "##{tag} wasn't found") { found?("hashtags", tag) { |result| result["name"] == tag } }
       nil
     end
 
     def check_search_post
-      word = "smokeword#{SecureRandom.hex(4)}"
-      status = publish({ "status" => "Synthetic searchable post #{word}" })
+      word, status = searchable("search-post")
       wait_for(index_wait, "the post wasn't found") { found?("statuses", word, as: "author") { |result| result["id"] == status["id"] } }
       nil
     end
@@ -229,7 +246,7 @@ module StagingSmoke
     end
 
     def check_fix_partial_hashtag
-      tag = new_hashtag
+      tag = searchable("fix-partial-hashtag")
       wait_for(index_wait, "##{tag} wasn't found as #{tag[0..-4]}") { found?("hashtags", tag[0..-4]) { |result| result["name"] == tag } }
       @features["search_server"] ? nil : "through the database; the fix is about hosts with a search server"
     end
@@ -281,6 +298,11 @@ module StagingSmoke
       tag = "smoke#{Array.new(8) { CONSONANTS.sample(random: SecureRandom) }.join}"
       publish({ "status" => "Synthetic tagged post ##{tag}" })
       tag
+    end
+
+    def new_searchable_post
+      word = "smokeword#{SecureRandom.hex(4)}"
+      [ word, publish({ "status" => "Synthetic searchable post #{word}" }) ]
     end
 
     def index_wait = @features["search_server"] ? INDEX_WAIT : 10

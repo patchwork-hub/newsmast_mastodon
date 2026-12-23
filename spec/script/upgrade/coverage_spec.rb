@@ -208,7 +208,8 @@ RSpec.describe "Upgrade coverage" do
       def write_parts
         write_part("specs-1", %w[1], listed: %w[1 2])
         write_part("specs-2", %w[2], listed: %w[1 2])
-        write_part("browser", %w[browser gem-browser])
+        write_part("browser", %w[browser])
+        write_part("gem-browser", %w[gem-browser])
       end
 
       def check(command = "host-core", dir: @dir, **options)
@@ -223,14 +224,13 @@ RSpec.describe "Upgrade coverage" do
 
       it "is blocked when a job's results are missing, whichever it is" do
         { "specs-1" => /blocked: Process 1: the upstream tests did not run/, "specs-2" => /blocked: Process 2: the upstream tests did not run/,
-          "browser" => /blocked: The gem's browser tests did not run/ }.each do |part, message|
+          "browser" => /blocked: Mastodon's browser tests did not run/, "gem-browser" => /blocked: The gem's browser tests did not run/ }.each do |part, message|
           write_parts
           FileUtils.rm_rf("#{@dir}/#{part}")
           expect(check).to match([ 3, message ]), part
         end
 
         FileUtils.rm_rf(%w[specs-1 specs-2].map { |part| "#{@dir}/#{part}" })
-        write_part("browser", %w[browser gem-browser])
         expect(check).to match([ 3, /blocked: Mastodon's own specs did not run/ ])
       end
 
@@ -242,7 +242,7 @@ RSpec.describe "Upgrade coverage" do
 
       it "checks one job by itself, so that re-running the failed jobs runs its tests again" do
         write_parts
-        %w[specs-1 specs-2 browser].each { |part| expect(check("host-core-part", dir: "#{@dir}/#{part}").first).to eq(0), part }
+        %w[specs-1 specs-2 browser gem-browser].each { |part| expect(check("host-core-part", dir: "#{@dir}/#{part}").first).to eq(0), part }
 
         write_run("specs-2/2", "upstream", example("spec/b_spec.rb", "failed", message: "wrong"))
         expect(check("host-core-part", dir: "#{@dir}/specs-1").first).to eq(0)
@@ -250,14 +250,16 @@ RSpec.describe "Upgrade coverage" do
 
         FileUtils.rm_rf("#{@dir}/specs-1/1")
         expect(check("host-core-part", dir: "#{@dir}/specs-1")).to match([ 3, /blocked: Process 1: / ])
-        write_part("browser", %w[browser])
-        expect(check("host-core-part", dir: "#{@dir}/browser")).to match([ 3, /blocked: The gem's browser tests did not run/ ])
+        write_run("gem-browser/gem-browser", "upstream", example(plan.fetch("gem-browser")), example(plan.fetch("gem-browser"), "pending", description: "Posts"))
+        expect(check("host-core-part", dir: "#{@dir}/gem-browser")).to match([ 3, /blocked: The browser test "Posts" was skipped/ ])
+        FileUtils.rm_rf("#{@dir}/browser/browser")
+        expect(check("host-core-part", dir: "#{@dir}/browser")).to match([ 3, /blocked: Process browser: / ])
         expect(check("host-core-part", dir: "#{@dir}/nothing").first).to eq(3)
       end
 
       it "accepts the evidence that each job uploads" do
         write_parts
-        %w[specs-1 specs-2 browser].each { |part| check("host-core-part", dir: "#{@dir}/#{part}", evidence_dir: "#{@dir}/uploaded/#{part}") }
+        %w[specs-1 specs-2 browser gem-browser].each { |part| check("host-core-part", dir: "#{@dir}/#{part}", evidence_dir: "#{@dir}/uploaded/#{part}") }
         expect(check(dir: "#{@dir}/uploaded").first).to eq(0)
       end
     end

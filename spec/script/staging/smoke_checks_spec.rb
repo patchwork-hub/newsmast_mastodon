@@ -318,6 +318,42 @@ RSpec.describe StagingSmoke do
     end
   end
 
+  # Mastodon fills the search index once a minute. A check that posts only when
+  # its turn comes would wait for a whole minute of its own.
+  describe "with a search index that is filled once a minute" do
+    let(:slow_host) do
+      Class.new(FakeStagingHost) do
+        def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+        def create_status(*)
+          super.tap { |response| (@created_at ||= {})[response.json["id"]] ||= now if response.code == 200 }
+        end
+
+        def search(query)
+          everything = @statuses
+          @statuses = everything.select { |id, _status| @created_at.fetch(id) < now.div(60) * 60 }
+          super
+        ensure
+          @statuses = everything
+        end
+      end
+    end
+
+    it "waits for the index once, not once per search check" do
+      expect(run_checks(slow_host.new(accounts))).to eq(0), out.string
+      expect(report["checks"].sum { |check| check["seconds"] }).to be_between(57, 66)
+    end
+
+    it "fails only the search check whose post was refused" do
+      refusing = Class.new(slow_host) do
+        def create_status(data, *) = data["status"].include?("searchable") ? answer(503) : super
+      end
+      expect(run_checks(refusing.new(accounts))).to eq(1)
+      expect(failed).to eq([ "search-post" ])
+      expect(result("search-post")["detail"]).to include("answered 503")
+    end
+  end
+
   it "says why a check doesn't apply" do
     features = { "search_server" => false, "channel_login" => true, "local_feed" => "disabled" }
     git(gem_root, "tag", "-a", "v4.7.7.0", "-m", "Release")
