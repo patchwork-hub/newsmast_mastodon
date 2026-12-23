@@ -27,6 +27,10 @@ module RequiredJobs
   # counts only when that job succeeded and answered "false".
   SCOPED = { "upgrade-verification" => "verification-scope", "staging-smoke" => "verification-scope" }.freeze
 
+  # The long jobs => the job that checks a pull request before they start. When
+  # it fails they are skipped, and its failure is the one to report.
+  GATED = %w[host-integration upgrade-verification staging-smoke].to_h { |job| [ job, "verification-scope" ] }.freeze
+
   Result = Struct.new(:errors, :notices) do
     def ok? = errors.empty?
   end
@@ -57,6 +61,9 @@ module RequiredJobs
         notices << "`#{job}` was skipped, as expected for #{event_name} events."
       elsif result == "skipped" && out_of_scope?(needs, job)
         notices << "`#{job}` was skipped: `#{SCOPED.fetch(job)}` found that this change doesn't need it."
+      elsif result == "skipped" && (gate = failed_gate(needs, job))
+        # Not a pass: the gate itself is reported as an error.
+        notices << "`#{job}` didn't start, because `#{GATED.fetch(job)}` finished with #{gate.inspect}."
       elsif result == "skipped"
         errors << "`#{job}` was skipped, but it must run on #{event_name} events."
       else
@@ -65,6 +72,13 @@ module RequiredJobs
     end
 
     Result.new(errors, notices)
+  end
+
+  # The result of the job's gate, if it is one that this check rejects.
+  def failed_gate(needs, job)
+    gate = needs[GATED[job]]
+    result = gate["result"] if gate.is_a?(Hash)
+    result if %w[failure cancelled].include?(result)
   end
 
   def out_of_scope?(needs, job)
