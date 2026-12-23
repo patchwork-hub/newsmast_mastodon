@@ -33,14 +33,14 @@ RSpec.describe "NewsmastMastodon Api V1 CustomPasswords", type: :request do
   it "POST /api/v1/custom_passwords/verify_otp accepts a valid OTP" do
     require_host!
     # Set up OTP on user
-    user.update!(otp_secret: "VALIDOTP")
+    user.update!(otp_secret: "VALIDOTP", reset_password_token: "reset-#{SecureRandom.hex(8)}")
     token_id = user.reset_password_token
 
     post "/api/v1/custom_passwords/verify_otp",
       params: { id: token_id, otp_secret: "VALIDOTP" }
 
-    # Either OTP check fails (unprocessable) or succeeds: either way route exists
-    expect(response.status).to be_between(200, 422)
+    expect(response).to have_http_status(:ok)
+    expect(user.reload.otp_secret).to be_nil
   end
 
   it "POST /api/v1/custom_passwords/verify_otp rejects an invalid OTP" do
@@ -76,7 +76,7 @@ RSpec.describe "NewsmastMastodon Api V1 CustomPasswords", type: :request do
     expect(response).to have_http_status(:ok)
   end
 
-  it "POST /api/v1/custom_passwords/change_email updates the authenticated user email" do
+  it "POST /api/v1/custom_passwords/change_email needs the current password" do
     require_host!
     new_email = "newemail#{SecureRandom.hex(4)}@example.com"
     user.update!(otp_secret: nil)
@@ -85,7 +85,7 @@ RSpec.describe "NewsmastMastodon Api V1 CustomPasswords", type: :request do
       headers: headers,
       params: { email: new_email, otp_secret: "otp123" }
 
-    # Route exists; result depends on OTP validation
-    expect(response.status).to be_between(200, 422)
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(user.reload.unconfirmed_email).to be_nil
   end
 end

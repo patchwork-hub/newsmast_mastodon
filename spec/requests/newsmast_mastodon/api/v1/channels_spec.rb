@@ -24,7 +24,7 @@ RSpec.describe "NewsmastMastodon Api V1 Channels", type: :request do
     require_host!
     get "/api/v1/channels/1/starter_packs_detail", headers: headers
 
-    # 200 if file exists, 404 if no starter pack data file present
-    expect(response.status).to be_in([ 200, 404 ])
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body.dig("channel", "id")).to eq("1")
   end
 end

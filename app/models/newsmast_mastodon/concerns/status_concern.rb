@@ -29,8 +29,14 @@ module NewsmastMastodon
           where.not(id: Status.joins(:statuses_tags).where(statuses_tags: { tag_id: tag_ids }).select(:id))
         }
 
+        # The draft that this post is published from (DraftStatusService). It goes
+        # in the transaction that saves the post. `lock!` raises RecordNotFound
+        # when another request already published or edited it.
+        attr_accessor :replaced_draft
+
         # --- Callbacks ---
         before_create :set_locality
+        before_create -> { replaced_draft.lock!.destroy! }, if: :replaced_draft
 
         after_create_commit :filter_banned_keywords
 

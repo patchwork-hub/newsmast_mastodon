@@ -18,11 +18,7 @@ module NewsmastMastodon::Api::V1
 
       render json: @status, serializer: LongPost::DraftedStatusSerializer
     rescue PostStatusService::UnexpectedMentionsError => e
-      unexpected_accounts = ActiveModel::Serializer::CollectionSerializer.new(
-        e.accounts,
-        serializer: REST::AccountSerializer
-      )
-      render json: { error: e.message, unexpected_accounts: unexpected_accounts }, status: 422
+      render json: unexpected_accounts_error_json(e), status: 422
     end
 
     def index
@@ -34,16 +30,11 @@ module NewsmastMastodon::Api::V1
     end
 
     def update
-      @status.destroy!
-      @status = post_status_service
+      @status = post_status_service(replaced_draft: @status)
 
       render json: @status, serializer: LongPost::DraftedStatusSerializer
     rescue PostStatusService::UnexpectedMentionsError => e
-      unexpected_accounts = ActiveModel::Serializer::CollectionSerializer.new(
-        e.accounts,
-        serializer: REST::AccountSerializer
-      )
-      render json: { error: e.message, unexpected_accounts: unexpected_accounts }, status: 422
+      render json: unexpected_accounts_error_json(e), status: 422
     end
 
     def destroy
@@ -52,17 +43,11 @@ module NewsmastMastodon::Api::V1
     end
 
     def publish
-      @status.destroy!
-
-      @status = post_status_service(is_draft: false)
+      @status = post_status_service(is_draft: false, replaced_draft: @status)
 
       render json: @status, serializer: @status.is_a?(ScheduledStatus) ? REST::ScheduledStatusSerializer : REST::StatusSerializer
     rescue PostStatusService::UnexpectedMentionsError => e
-    unexpected_accounts = ActiveModel::Serializer::CollectionSerializer.new(
-      e.accounts,
-      serializer: REST::AccountSerializer
-    )
-    render json: { error: e.message, unexpected_accounts: unexpected_accounts }, status: 422
+      render json: unexpected_accounts_error_json(e), status: 422
     end
 
     private
@@ -161,7 +146,15 @@ module NewsmastMastodon::Api::V1
       end
     end
 
-    def post_status_service(is_draft: true)
+    # As in upstream's StatusesController: the account serializer needs the user.
+    def unexpected_accounts_error_json(error)
+      accounts = ActiveModel::Serializer::CollectionSerializer.new(
+        error.accounts, serializer: REST::AccountSerializer, scope_name: :current_user, scope: current_user
+      )
+      { error: error.message, unexpected_accounts: accounts }
+    end
+
+    def post_status_service(is_draft: true, replaced_draft: nil)
       PostStatusService.new.call(
         current_user.account,
         text: drafted_status_params[:status],
@@ -174,6 +167,7 @@ module NewsmastMastodon::Api::V1
         community_ids: drafted_status_params[:community_ids],
         scheduled_at: drafted_status_params[:scheduled_at],
         drafted: is_draft,
+        replaced_draft: replaced_draft,
         is_only_for_followers: drafted_status_params.include?(:is_only_for_followers) ? drafted_status_params[:is_only_for_followers] : true,
         is_meta_preview: drafted_status_params.include?(:is_meta_preview)? drafted_status_params[:is_meta_preview] : false,
         application: doorkeeper_token.application,

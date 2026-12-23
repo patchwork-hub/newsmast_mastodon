@@ -58,6 +58,9 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ### Fixed
 
+- A draft is no longer lost when publishing or editing it is rejected, for example because the text is too long. The draft was deleted before the new post was checked. Now it is replaced in the same transaction, keeps its text and attachments when the request fails, and is published once when two requests arrive together.
+- `POST /api/v1/drafted_statuses/:id/publish` answers 422 with the unexpected accounts when `allowed_mentions` leaves out a mentioned account, instead of 500.
+- `GET /api/v1/timelines/@:username/feed` no longer fails with 500 when the feed has posts. Its links to the next and previous page used a route that doesn't exist.
 - `GET /api/v1/timelines/video_local_timeline` leaves out posts caught by the content and spam filters, following the same filter settings as the other timelines.
 - CI jobs no longer wait up to 30 minutes for Ubuntu packages when the runner's mirror is slow. The setup action installs the `libvips42` runtime library instead of `libvips-dev`, which pulled in over 200 packages (97 MB), as Mastodon's own CI does, leaves out recommended packages, and keeps the downloaded packages in a cache. A download that takes over two minutes is stopped and continues from Ubuntu's own mirror (`.github/actions/setup/install_packages.sh`). The packages for the browser tests are installed the same way (`script/ci/install_browser.sh`).
 - Content and spam filters also check a post when it is edited, on this server or on another one. Before, they checked only new posts, so a filtered keyword or hashtag that was added by an edit stayed visible. An edit doesn't boost the post to the channels again.
