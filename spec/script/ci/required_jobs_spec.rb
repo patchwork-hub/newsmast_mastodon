@@ -67,17 +67,27 @@ RSpec.describe RequiredJobs do
     expect(described_class.check(needs: needs("staging-smoke": "failure").merge(out_of_scope), event_name: "pull_request")).not_to be_ok
   end
 
+  it "reads the answer about the reused frontend build from its own output" do
+    skipped = needs("frontend-reuse": "skipped")
+    scope = ->(outputs) { skipped.merge("verification-scope" => { "result" => "success", "outputs" => outputs }) }
+    check = ->(outputs) { described_class.check(needs: scope.call(outputs), event_name: "pull_request") }
+
+    expect(check.call({ "applies" => "true", "frontend_reuse" => "false" })).to be_ok
+    expect(check.call({ "applies" => "false", "frontend_reuse" => "true" }).errors).to eq([ "`frontend-reuse` was skipped, but it must run on pull_request events." ])
+    expect(described_class.check(needs: skipped, event_name: "push")).to be_ok
+  end
+
   it "does not excuse a failed verification that was out of scope" do
     current = needs("upgrade-verification": "failure").merge("verification-scope" => { "result" => "success", "outputs" => { "applies" => "false" } })
     expect(described_class.check(needs: current, event_name: "pull_request")).not_to be_ok
   end
 
   it "names the failed preflight, not the long jobs that it kept from starting" do
-    blocked = { "host-integration": "skipped", "upgrade-verification": "skipped", "staging-smoke": "skipped" }
+    blocked = { "host-integration": "skipped", "upgrade-verification": "skipped", "staging-smoke": "skipped", "frontend-reuse": "skipped" }
     %w[failure cancelled].each do |scope|
       result = described_class.check(needs: needs("changelog-policy": "failure", "verification-scope": scope, **blocked), event_name: "pull_request")
       expect(result.errors).to contain_exactly("`changelog-policy` finished with \"failure\".", "`verification-scope` finished with #{scope.inspect}.")
-      expect(result.notices.size).to eq(3)
+      expect(result.notices.size).to eq(4)
       expect(result.notices).to all(match(/didn't start, because `verification-scope` finished with/))
     end
   end
