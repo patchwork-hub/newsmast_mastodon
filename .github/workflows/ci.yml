@@ -286,7 +286,25 @@ jobs:
             spec/models/newsmast_mastodon/notification_token_spec.rb \
             spec/models/newsmast_mastodon/community_spec.rb \
             spec/lib/newsmast_mastodon/schema_load_migrations_spec.rb \
-            --format documentation
+            --format documentation \
+            --format json --out tmp/spec-evidence/results.json
+
+      # feature-coverage reads which examples were skipped here.
+      - name: Record the tested commit
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p tmp/spec-evidence
+          ruby script/ci/revisions.rb . > tmp/spec-evidence/revisions.json
+
+      - name: Upload spec evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: spec-evidence-postgres-subset
+          path: |
+            tmp/spec-evidence/results.json
+            tmp/spec-evidence/revisions.json
+          if-no-files-found: warn
 
   # Upgrade-safety gates. These are static checks (no DB/services needed) that
   # protect every Mastodon upgrade cycle — see docs/internal/mastodon-upgrade/RUNBOOK.md.
@@ -598,22 +616,20 @@ jobs:
       contents: read
     uses: ./.github/workflows/frontend-reuse.yml
 
-  # Which of the features in config/features the jobs above have shown to work
-  # (docs/ci/features.md). It only reports: ci-ok doesn't wait for it, and a
-  # missing or failed test is a line in the report. A release needs a run that
-  # succeeded (script/release/ci_evidence.rb), so a problem of this job itself,
-  # such as a download that fails, must not fail the run.
-  feature-report:
+  # Whether the jobs above have shown every feature in config/features to work
+  # (docs/ci/features.md). It runs even when one of them failed, because the
+  # report then says what that leaves open.
+  feature-coverage:
     runs-on: ubuntu-latest
-    continue-on-error: true
     timeout-minutes: 10
     needs:
       - test
+      - test-postgres-subset
       - host-integration
       - verification-scope
       - upgrade-verification
       - staging-smoke
-    if: ${{ !cancelled() && needs.verification-scope.outputs.applies == 'true' }}
+    if: ${{ !cancelled() && needs.verification-scope.result == 'success' && needs.verification-scope.outputs.applies == 'true' }}
     permissions:
       contents: read
       actions: read
@@ -648,17 +664,27 @@ jobs:
           pattern: staging-smoke-*
           path: ${{ runner.temp }}/evidence
 
-      # Without the list of jobs, the results link the run. Without the base
-      # commit, the report says that there was nothing to compare with.
+      # The check below fails without either. The list has every attempt of each
+      # job, so that a failure before a pass stays visible. A job that has just
+      # ended can still be without its conclusion there, so ask again.
       - name: Get the run's jobs and the base commit
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -o pipefail
-          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
-            --jq '.jobs[] | {name, html_url, conclusion, run_attempt}' | jq -s . > "$RUNNER_TEMP/jobs.json" ||
-            echo "::warning::The list of jobs couldn't be read."
+          needed=$(ruby -ryaml -rjson -e 'puts JSON.generate(YAML.safe_load_file("config/feature_suites.yml")["suites"].values.flat_map { |suite| suite["environments"].map { |entry| entry["job"] } })')
+          for try in 1 2 3 4; do
+            if gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100&filter=all" \
+              --jq '.jobs[] | {name, html_url, conclusion, run_attempt}' | jq -s . > "$RUNNER_TEMP/jobs.json"; then
+              if jq -e --argjson needed "$needed" 'all(.[] | select(.name | IN($needed[])); .conclusion != null)' "$RUNNER_TEMP/jobs.json" > /dev/null; then break; fi
+              echo "::warning::GitHub doesn't list the result of every job yet (try $try)."
+            else
+              rm -f "$RUNNER_TEMP/jobs.json"
+              echo "::warning::The list of jobs couldn't be read (try $try)."
+            fi
+            sleep 10
+          done
           if [ -n "$BASE_SHA" ]; then
             git fetch --no-tags --depth=1 origin "$BASE_SHA" || echo "::warning::The base commit couldn't be fetched."
           fi
@@ -678,6 +704,11 @@ jobs:
           path: ${{ runner.temp }}/features
           if-no-files-found: warn
 
+      - name: Check that every feature has evidence
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: ruby script/ci/check_feature_coverage.rb "$RUNNER_TEMP/features/feature-results.json"
+
   ci-ok:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -694,6 +725,7 @@ jobs:
       - verification-scope
       - upgrade-verification
       - staging-smoke
+      - feature-coverage
       - frontend-reuse
     if: always()
     steps:
@@ -706,8 +738,8 @@ jobs:
       # Every job must succeed. Only the skips listed in
       # script/ci/required_jobs.rb are allowed (release-flow outside pull
       # requests, changelog-policy on manual dispatch, upgrade-verification,
-      # staging-smoke and frontend-reuse when verification-scope says they
-      # don't apply, and frontend-reuse on pushes).
+      # staging-smoke, feature-coverage and frontend-reuse when verification-scope
+      # says they don't apply, and frontend-reuse on pushes).
       - name: Verify required CI jobs passed
         env:
           NEEDS_JSON: ${{ toJson(needs) }}

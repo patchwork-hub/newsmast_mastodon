@@ -111,6 +111,7 @@ RSpec.describe FeatureRegistry do
     end
 
     it "reports references to scenarios that don't exist" do
+      expect(problems(drafts, "config/override_tests.yml" => overrides.sub("scenarios:", "not_in_effect: { reason: x, expires: soon }\n    scenarios:"))).to include(/Status < Gem::StatusConcern: not_in_effect needs a reason and a date in expires/)
       expect(problems(drafts, "config/override_tests.yml" => overrides.sub("DRAFT-001", "DRAFT-009"))).to include(/override_tests.yml: Status < Gem::StatusConcern: unknown scenario DRAFT-009/)
       expect(problems(drafts, "config/upgrade_coverage.yml" => "areas:\n  posting: { scenarios: [NOPE-001] }\n")).to include(/upgrade_coverage.yml: posting: unknown scenario NOPE-001/)
     end
@@ -141,10 +142,29 @@ RSpec.describe FeatureRegistry do
   describe "changes since the base" do
     def changes(text, **files) = described_class.changes(registry, registry(feature: text, **files)).map { |change| change.values_at("id", "change") }
 
-    it "is empty for the same registry and for additions" do
+    let(:added) { "#{drafts}  - id: DRAFT-003\n    expected: New.\n    required_suites: [host_request]\n" }
+    let(:gap) { "    gaps: [{ suite: host_request, reason: x, expires: 2027-01-31 }]\n" }
+
+    it "is empty for the same registry and for an addition with its tests" do
       expect(changes(drafts)).to be_empty
-      added = "#{drafts}  - id: DRAFT-003\n    expected: New.\n    required_suites: [host_request]\n    gaps: [{ suite: host_request, reason: x, expires: 2027-01-31 }]\n"
-      expect(changes(added)).to be_empty
+      expect(changes("#{added}    cases: [{ id: DRAFT-003.1, suite: host_request, file: spec/requests/drafts_spec.rb, name: Drafts new }]\n")).to be_empty
+    end
+
+    it "finds a new gap, which nothing can explain for a critical scenario" do
+      high = ->(text) { text.sub("criticality: critical", "criticality: high") }
+      found = described_class.changes(registry(feature: high.(drafts)), registry(feature: high.(added + gap))).map { |change| change.values_at("id", "change") }
+      expect(found).to eq([ %w[DRAFT-003 gap] ])
+
+      expect(changes(added + gap)).to eq([ %w[DRAFT-003 exemption] ])
+      with_gap = drafts.sub("cases:", "gaps:\n      - { suite: host_request, reason: x, expires: 2027-03-31 }\n    cases:")
+      expect(changes(with_gap)).to eq([ %w[DRAFT-001 exemption] ])
+      explained = { "config/feature_changes.yml" => "changes:\n  - { id: DRAFT-001, change: exemption, reason: Please. }\n" }
+      expect(registry(feature: with_gap, **explained).problems(today: today)).to include(/a change needs an id, a change/)
+    end
+
+    it "lists what was added, changed and removed" do
+      text = added.sub("creates one post", "may create a post").sub(/  - id: DRAFT-002.*(?=  - id: DRAFT-003)/m, "")
+      expect(described_class.difference(registry, registry(feature: text))).to eq("added" => %w[DRAFT-003], "changed" => %w[DRAFT-001], "removed" => %w[DRAFT-002])
     end
 
     {
@@ -196,6 +216,7 @@ RSpec.describe FeatureRegistry do
         expect(changes(drafts, "config/feature_suites.yml" => suites.sub(from, to))).to eq([ %w[host_request evidence] ]), to
       end
       checked = suites.sub("report: results.json,", "report: results.json, summary: summary.json,")
+      expect(changes(drafts, "config/feature_suites.yml" => checked)).to be_empty
       expect(described_class.changes(registry("config/feature_suites.yml" => checked), registry).map { |change| change.values_at("id", "change") }).to eq([ %w[host_request evidence] ])
     end
 
@@ -203,6 +224,23 @@ RSpec.describe FeatureRegistry do
       expect(changes(drafts, "config/override_tests.yml" => overrides.sub("scenarios:", "applies_when: x\n    scenarios:"))).to eq([ [ "Status < Gem::StatusConcern", "flags" ] ])
       expect(changes(drafts, "config/upgrade_coverage.yml" => "areas: {}\n")).to eq([ %w[posting covers] ])
       expect(changes(drafts, "config/upgrade_coverage.yml" => "areas:\n  posting: { paths: [app/x.rb] }\n")).to eq([ %w[posting covers] ])
+    end
+
+    it "finds an override that belongs to fewer scenarios" do
+      expect(changes(drafts, "config/override_tests.yml" => overrides.sub("[DRAFT-001]", "[DRAFT-002]"))).to eq([ [ "Status < Gem::StatusConcern", "covers" ] ])
+    end
+
+    it "finds an override that may now be without effect, or for longer" do
+      known = ->(date, reason = "Later.") { overrides.sub("scenarios:", "not_in_effect: { reason: #{reason}, expires: #{date} }\n    scenarios:") }
+      with = ->(text) { registry("config/override_tests.yml" => text) }
+      found = ->(before, after) { described_class.changes(with.(before), with.(after)).map { |change| change.values_at("id", "change") } }
+      gap = [ [ "Status < Gem::StatusConcern", "gap" ] ]
+      expect(found.(overrides, known.("2027-01-31"))).to eq(gap)
+      expect(found.("classes: []\n", known.("2027-01-31").sub(/^files:.*/m, ""))).to eq(gap)
+      expect(found.(known.("2027-01-31"), known.("2027-02-28"))).to eq(gap)
+      expect(found.(known.("2027-01-31"), known.("2027-01-31", "Never."))).to eq(gap)
+      expect(found.(known.("2027-01-31"), known.("2027-01-30"))).to be_empty
+      expect(found.(known.("2027-01-31"), overrides)).to be_empty
     end
 
     it "finds an explanation that was taken out, which nothing can explain" do

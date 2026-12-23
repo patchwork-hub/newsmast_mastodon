@@ -29,9 +29,26 @@ module FeatureEvidence
   # "commit" of the CI run. jobs: its jobs, from GitHub's API.
   # Returns { [suite, environment] => Environment }
   def load(suites, dir:, run:, jobs: [])
+    jobs = latest(jobs)
     suites.flat_map do |suite, config|
       Array(config["environments"]).map { |entry| [ [ suite, entry["name"] ], environment(suite, config["format"], entry, dir, run, jobs) ] }
     end.to_h
+  end
+
+  # GitHub lists a job once for each attempt.
+  def latest(jobs) = attempts(jobs).values.map(&:last)
+
+  def attempts(jobs) = entries(jobs).group_by { |job| job["name"] }.transform_values { |list| list.sort_by { |job| job["run_attempt"].to_i } }
+
+  # The jobs that failed in an attempt before they passed. A test that passes
+  # only sometimes looks like this. One that hangs ends as cancelled.
+  def retried(jobs)
+    attempts(jobs).filter_map do |name, list|
+      failed = list.select { |job| %w[failure timed_out cancelled].include?(job["conclusion"]) }
+      next unless list.last["conclusion"] == "success" && failed.any?
+
+      { "job" => name, "failed" => failed.map { |job| job["run_attempt"] }, "passed" => list.last["run_attempt"], "url" => failed.last["html_url"] }
+    end
   end
 
   def environment(suite, format, entry, dir, run, jobs)
@@ -74,6 +91,7 @@ module FeatureEvidence
     end
     found.concat(own_verdict(format, data).map { |reason| refused(artifact, reason) })
     found.concat(commit_objections(artifact, identity, run)) if entry["identity"]
+    found.concat(feature_objections(artifact, entry["features"], data)) if entry["features"]
     found.concat(job_objections(artifact, entry["job"], jobs))
   end
 
@@ -82,7 +100,8 @@ module FeatureEvidence
   # What the report says about itself.
   def own_verdict(format, data)
     case format
-    when "rspec" then data["errors_outside_of_examples_count"].to_i.positive? ? [ "errors outside of the tests" ] : []
+    when "rspec"
+      [ ("errors outside of the tests" if data["errors_outside_of_examples_count"].to_i.positive?), ("no tests" if entries(data["examples"]).empty?) ].compact
     when "vitest" then data["success"] == false ? [ "failed" ] : []
     when "smoke"
       [ (data["verdict"] || "no verdict" unless data["verdict"] == "passed"), ("another deployment" if Array(data["mismatches"]).any?) ].compact
@@ -95,6 +114,13 @@ module FeatureEvidence
     return [ "#{artifact} doesn't say which commit ran" ] if commit.nil?
 
     run["commit"].nil? || run["commit"] == commit ? [] : [ "#{artifact} is of #{commit}, not of #{run['commit']}" ]
+  end
+
+  # features: what the tested Mastodon must have turned on or off.
+  def feature_objections(artifact, features, data)
+    observed = data.is_a?(Hash) && data["revision"].is_a?(Hash) ? data["revision"]["features"] : nil
+    observed = {} unless observed.is_a?(Hash)
+    features.reject { |key, value| observed[key] == value }.map { |key, value| "#{artifact} ran with #{key} #{observed[key].inspect}, not #{value.inspect}" }
   end
 
   # A job that is run again and fails early leaves the artifact of the attempt

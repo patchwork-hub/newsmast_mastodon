@@ -174,7 +174,7 @@ RSpec.describe FeatureCoverage do
     it "names what no feature covers, and what a feature covers that is gone" do
       result = described_class.inventory(registry, inventory)
       expect(result["routes"]).to eq("total" => 2, "unclassified" => [ "drafted_statuses#publish" ], "unknown" => [])
-      expect(result["overrides"]).to eq("total" => 3, "unclassified" => [ "Tag < Gem::B", "User < Gem::C" ], "unknown" => [])
+      expect(result["overrides"]).to eq("total" => 3, "unclassified" => [ "Tag < Gem::B", "User < Gem::C" ], "unknown" => [], "not_applied" => nil)
       expect(result["services"]).to eq("total" => 1, "unclassified" => [], "unknown" => [])
 
       inventory["services"] = [ { "name" => "other" } ]
@@ -183,10 +183,15 @@ RSpec.describe FeatureCoverage do
 
     it "names the overrides that aren't in effect, unless they depend on a setting" do
       inventory["declared"] = [ { "name" => "Status < Gem::A", "state" => "applied" }, { "name" => "Tag < Gem::B", "state" => "not_applied" }, { "name" => "Old < Gem::B", "state" => "no_class" } ]
-      expect(described_class.inventory(registry, inventory)["overrides"]).to include("not_applied" => [ "Tag < Gem::B" ])
+      expect(described_class.inventory(registry, inventory)["overrides"]).to include("not_applied" => [ "Old < Gem::B", "Tag < Gem::B" ])
 
       files["config/override_tests.yml"] = files["config/override_tests.yml"].sub("module: Gem::B", "module: Gem::B\n    applies_when: it is turned on")
-      expect(described_class.inventory(FeatureRegistry.new(files), inventory)["overrides"]).to include("not_applied" => [])
+      expect(described_class.inventory(FeatureRegistry.new(files), inventory)["overrides"]).to include("not_applied" => [ "Old < Gem::B" ])
+    end
+
+    it "takes an override that the running Mastodon didn't list as not in effect" do
+      inventory["declared"] = []
+      expect(described_class.inventory(registry, inventory)["overrides"]).to include("not_applied" => [ "Status < Gem::A", "Tag < Gem::B" ])
     end
 
     it "takes a module of the list as classified, whether or not the host has it" do
@@ -199,6 +204,61 @@ RSpec.describe FeatureCoverage do
     it "doesn't claim a kind that wasn't looked at" do
       expect(described_class.inventory(registry, inventory)["workers"]).to be_nil
     end
+  end
+
+  describe "skipped examples" do
+    let(:browser) { evidence[%w[host_browser chromium]].observations }
+
+    def skipped(excused = []) = described_class.skipped_everywhere(registry, evidence, excused)
+
+    it "accepts one that passed in another suite" do
+      browser.push(observed("spec/requests/d_spec.rb", "Drafts waits", "skipped"))
+      expect(skipped).to eq([ [ "spec/requests/d_spec.rb", "Drafts waits" ] ])
+      requests.push(observed("spec/requests/d_spec.rb", "Drafts waits"))
+      expect(skipped).to be_empty
+    end
+
+    it "doesn't take a pass of the same name in the same report, or a failure" do
+      browser.push(observed("spec/a_spec.rb", "A", "skipped"), observed("spec/a_spec.rb", "A"))
+      requests.push(observed("spec/a_spec.rb", "A", "failed"))
+      expect(skipped).to eq([ [ "spec/a_spec.rb", "A" ] ])
+      expect(skipped([ [ "spec/a_spec.rb", "A" ] ])).to be_empty
+    end
+
+    it "says nothing while a report is missing: that is a finding already" do
+      browser.push(observed("spec/a_spec.rb", "A", "skipped"))
+      evidence[%w[host_request host]].problems << "no report"
+      expect(skipped).to be_empty
+    end
+  end
+
+  it "only mentions a change that isn't in effect while its own entry says so" do
+    files["config/override_tests.yml"] = files["config/override_tests.yml"].sub("module: Gem::B", "module: Gem::B\n    not_in_effect: { reason: Later., expires: 2027-03-31 }")
+    inventory = { "overrides" => { "unclassified" => [], "unknown" => [], "not_applied" => [ "Tag < Gem::B", "Status < Gem::A" ] } }
+    expect(described_class.tracked(registry, inventory, today: today)).to eq([ "Tag < Gem::B" ])
+    expect(described_class.tracked(registry, inventory, today: Date.new(2027, 4, 1))).to be_empty
+    messages = described_class.findings(registry, evidence, results: results, overrides: [], inventory: inventory, changes: [], today: today)
+    expect(messages).to contain_exactly(/Status < Gem::A is declared, but not in effect/)
+  end
+
+  # DRAFT-002 has a gap, but for another reason.
+  it "doesn't take a gap of its scenario as the reason why a change isn't in effect" do
+    files["config/override_tests.yml"] = files["config/override_tests.yml"].sub("module: Gem::B", "module: Gem::B\n    scenarios: [DRAFT-002]")
+    expect(described_class.tracked(registry, { "overrides" => { "not_applied" => [ "Tag < Gem::B" ] } }, today: today)).to be_empty
+  end
+
+  it "rejects an inventory that doesn't say what is in effect" do
+    messages = described_class.findings(registry, evidence, results: results, overrides: [], inventory: { "overrides" => { "unclassified" => [], "unknown" => [], "not_applied" => nil } }, changes: [], today: today)
+    expect(messages).to contain_exactly(/doesn't say which changes are in effect/)
+  end
+
+  it "warns a month before a gap expires, and when a change is in effect again" do
+    files["config/override_tests.yml"] = files["config/override_tests.yml"].sub("module: Gem::B", "module: Gem::B\n    not_in_effect: { reason: Later., expires: 2027-03-31 }")
+    notices = ->(day, names = [ "Tag < Gem::B" ]) { described_class.notices(registry, { "overrides" => { "not_applied" => names } }, today: day) }
+    expect(notices.(Date.new(2027, 2, 28))).to contain_exactly(/Tag < Gem::B is declared, but not in effect.*until 2027-03-31/)
+    expect(notices.(Date.new(2027, 3, 1))).to contain_exactly(/Tag < Gem::B is declared/, /DRAFT-002: the gap of host_browser expires on 2027-03-31/)
+    expect(notices.(today, [])).to contain_exactly(/Tag < Gem::B is in effect now/)
+    expect(notices.(today, nil)).to be_empty
   end
 
   it "lists everything a required check would reject" do

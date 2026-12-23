@@ -11,6 +11,7 @@ Paths are under `spec/script/`. **New** marks a test this review added.
 | --- | --- | --- |
 | A1 | Missing report, empty or all-pending suite, failed boot, nonzero exit, new or expired pending example, skipped required job, per event | `ci/spec_results_spec.rb`, `ci/required_jobs_spec.rb` |
 | A1 | A report cut off while RSpec wrote it | **New** in `ci/spec_results_spec.rb` |
+| A1 | A removed or skipped case, a missing browser or search report, results of another commit, a new feature flag without a feature, a weaker requirement without a reason | `ci/check_feature_coverage_spec.rb` |
 | A2 | A green older commit, a cancelled rerun, another workflow, a moved tag | `release/ci_evidence_spec.rb` |
 | A2 | A GitHub Release that doesn't wait for that evidence | **New** `ci/repository_rules_spec.rb` |
 | A3 | An extra file, hand edit, stale override, changed model or wrong lockfile revision | `upgrade/host_diff_spec.rb` |

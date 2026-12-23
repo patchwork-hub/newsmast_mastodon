@@ -8,7 +8,8 @@
 #
 # `scenarios` are the scenarios in config/features that need the change.
 # `applies_when` names the setting that a change depends on: without it, the
-# feature report says when a change isn't in effect. docs/ci/features.md has more.
+# `feature-coverage` job fails when a change isn't in effect. `not_in_effect`
+# accepts that until a date. docs/ci/features.md has more.
 classes:
   - class: Account
     module: NewsmastMastodon::Concerns::AccountConcern
@@ -46,6 +47,9 @@ classes:
         - "signs up, confirms the address and reaches the home feed"
   - class: User::HasSettings
     module: NewsmastMastodon::Concerns::UserSettingExtend
+    not_in_effect:
+      reason: It is added to User::HasSettings after User has included that (CHAN-006).
+      expires: 2027-03-31
     scenarios: [ CHAN-006 ]
     tests:
       spec/browser/composer_spec.rb:
@@ -407,6 +411,7 @@ classes:
   - class: Auth::TokensController
     module: NewsmastMastodon::Concerns::CustomAuthenticationBehavior
     scenarios: [ LOGIN-002 ]
+    applies_when: Mastodon has this class (4.7 has only OAuth::TokensController)
     tests:
       spec/requests/overridden_api_spec.rb:
         - "refuses a password alone when the user has two-factor authentication"

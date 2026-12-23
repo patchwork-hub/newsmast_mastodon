@@ -7,7 +7,8 @@
 #   expected      a scenario expects something else
 #   suites        a scenario needs fewer suites
 #   gap           a suite of a scenario got a gap, or a gap got more time or
-#                 another reason
+#                 another reason. The same for not_in_effect of a change in
+#                 config/override_tests.yml.
 #   environments  a case or a suite runs in fewer environments
 #   evidence      a case is shown by another test, or the results of a suite come
 #                 from somewhere else or are checked in another way
@@ -15,7 +16,7 @@
 #                 depends on one
 #   criticality   a feature is less important, or a scenario moved to one that is
 #   covers        a feature covers less, or an area of config/upgrade_coverage.yml
-#                 needs fewer scenarios
+#                 or a change in config/override_tests.yml has fewer scenarios
 #   tests         config/override_tests.yml names fewer tests for a change
 #
 # Add one entry for each, at the end, and keep the old ones:
@@ -23,4 +24,10 @@
 #   - id: DRAFT-002
 #     change: expected
 #     reason: Why this is right, for the reviewer.
-changes: []
+changes:
+  - id: User::HasSettings < NewsmastMastodon::Concerns::UserSettingExtend
+    change: gap
+    reason: It was never in effect. The gap of CHAN-006 said so already, and the check now needs it here.
+  - id: Auth::TokensController < NewsmastMastodon::Concerns::CustomAuthenticationBehavior
+    change: flags
+    reason: Mastodon 4.7 has no such class, and prepend_concerns.rb only changes it where it exists. OAuth::TokensController has the same change and its own tests.

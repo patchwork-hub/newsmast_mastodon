@@ -9,7 +9,8 @@
 #              them unless it names its environments. `artifact` is the CI
 #              artifact, `job` the CI job. `identity` has the commits and
 #              versions that ran, and `summary` the job's own verdict. Results
-#              without them, or of a job that failed, don't count.
+#              without them, or of a job that failed, don't count. `features`
+#              is what the tested Mastodon must have turned on or off.
 suites:
   host_request:
     title: API requests to Mastodon with the gem installed
@@ -60,6 +61,16 @@ suites:
       - { name: ruby-3.4, artifact: spec-evidence-standalone-ruby-3.4, report: results.json, identity: identity.json, summary: summary.json, job: test (3.4), services: [ sqlite, redis ] }
       - { name: ruby-4.0, artifact: spec-evidence-standalone-ruby-4.0, report: results.json, identity: identity.json, summary: summary.json, job: test (4.0), services: [ sqlite, redis ] }
 
+  # The specs that need PostgreSQL, without Mastodon. No case needs this suite:
+  # its report shows which of them it skipped.
+  postgres_subset:
+    title: Specs without Mastodon on PostgreSQL
+    format: rspec
+    standalone: true
+    files: [ "spec/{lib,models}/newsmast_mastodon/*_spec.rb" ]
+    environments:
+      - { name: postgresql, artifact: spec-evidence-postgres-subset, report: results.json, identity: revisions.json, job: test-postgres-subset, services: [ postgresql, redis ] }
+
   web_component:
     title: This gem's component tests, run by Mastodon's Vitest
     format: vitest
@@ -98,5 +109,6 @@ suites:
         artifact: staging-smoke-rehearsal
         report: "**/smoke.json"
         identity: "**/revisions.json"
+        features: { search_server: true }
         job: staging-smoke / rehearse
         services: [ postgresql, redis, opensearch ]

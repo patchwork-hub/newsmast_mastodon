@@ -85,16 +85,26 @@ RSpec.describe "The repository's rules and workflows" do
 
   it "keep every job that ci-ok needs from passing with a failed step" do
     ci = workflows.fetch("ci.yml")["jobs"]
-    # Only a report that ci-ok doesn't need may fail: script/release/ci_evidence.rb
-    # wants the whole run to succeed, and a report must not stop a release.
-    reports = ci.select { |_, job| job["continue-on-error"] }
-    expect(reports.keys).to eq([ "feature-report" ])
-    expect(ci.dig("ci-ok", "needs")).not_to include(*reports.keys)
-    expect(reports.values.flat_map { |job| job["steps"] }.select { |step| step.key?("continue-on-error") }).to be_empty
-
-    jobs = ci.except(*reports.keys).values + %w[upgrade-verification.yml staging-smoke.yml frontend-reuse.yml].flat_map { |file| workflows.fetch(file)["jobs"].values }
+    jobs = ci.values + %w[upgrade-verification.yml staging-smoke.yml frontend-reuse.yml].flat_map { |file| workflows.fetch(file)["jobs"].values }
 
     expect(jobs.flat_map { |job| [ job, *job["steps"] ] }.select { |entry| entry.key?("continue-on-error") }).to be_empty
+  end
+
+  # Without these, feature-coverage would pass without having looked.
+  it "check the feature report of every suite, also when a job failed" do
+    job = workflows.fetch("ci.yml").dig("jobs", "feature-coverage")
+    steps = job["steps"].select { |step| step["run"] }
+    check = steps.last
+    suites = YAML.safe_load_file(File.join(root, "config/feature_suites.yml"))["suites"].values.flat_map { |suite| suite["environments"] }
+
+    expect(check["run"]).to eq('ruby script/ci/check_feature_coverage.rb "$RUNNER_TEMP/features/feature-results.json"')
+    expect(check).not_to have_key("if")
+    expect(steps.map { |step| step["run"] }.join).to include("filter=all", "script/ci/feature_report.rb", '--jobs "$RUNNER_TEMP/jobs.json"', '--base "$BASE_SHA"')
+    expect(job["needs"]).to include(*suites.map { |entry| entry["job"][/\A[\w-]+/] })
+    patterns = job["steps"].filter_map { |step| step.dig("with", "pattern") }
+    expect(suites.map { |entry| entry["artifact"] }.reject { |name| patterns.any? { |pattern| File.fnmatch?(pattern, name) } }).to be_empty
+    # A failed preflight skips it with the other long jobs (RequiredJobs::GATED).
+    expect(job["if"]).to include("!cancelled()", "needs.verification-scope.result == 'success'", "needs.verification-scope.outputs.applies == 'true'")
   end
 
   it "protect release branches without exceptions, and keep release tags where they are" do

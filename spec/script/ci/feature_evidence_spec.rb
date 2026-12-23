@@ -35,7 +35,7 @@ RSpec.describe FeatureEvidence do
   end
 
   it "takes the commits, versions and services from the evidence, and the job from the run" do
-    write("art/results.json", "examples" => [])
+    write("art/results.json", "examples" => tested["examples"])
     write("art/identity.json", "gem_commit" => "c0ffee", "mastodon_commit" => "def", "gem_version" => "4.7.7.0", "mastodon_version" => "4.7.7", "ruby_version" => "4.0.1")
 
     environment = load("rspec", identity: "identity.json", services: %w[postgresql])
@@ -46,7 +46,7 @@ RSpec.describe FeatureEvidence do
   end
 
   it "leaves out a commit that wasn't recorded, and links the run when the jobs are unknown" do
-    write("art/results.json", "examples" => [])
+    write("art/results.json", "examples" => tested["examples"])
     jobs.clear
     environment = load("rspec", job: "other")
     expect(environment.problems).to be_empty
@@ -108,6 +108,8 @@ RSpec.describe FeatureEvidence do
     end
   end
 
+  let(:tested) { { "examples" => [ { "file_path" => "./spec/a_spec.rb", "full_description" => "A", "status" => "passed" } ] } }
+
   it "says when the job didn't accept its own evidence" do
     write("art/results.json", "examples" => [])
     write("art/summary.json", "verdict" => "passed", "errors" => [ "exit status 1" ])
@@ -120,6 +122,7 @@ RSpec.describe FeatureEvidence do
   {
     "no verdict of the job" => [ "rspec", {}, { summary: "summary.json" }, /art has no usable summary.json/ ],
     "no commit" => [ "rspec", {}, { identity: "identity.json" }, /art doesn't say which commit ran/ ],
+    "a report without a test" => [ "rspec", { "examples" => [] }, {}, /art was not accepted as evidence \(no tests\)/ ],
     "errors outside of the examples" => [ "rspec", { "errors_outside_of_examples_count" => 1 }, {}, /art was not accepted as evidence \(errors outside of the tests\)/ ],
     "a failed Vitest run" => [ "vitest", { "success" => false }, {}, /art was not accepted as evidence \(failed\)/ ],
     "a failed rehearsal" => [ "smoke", { "verdict" => "failed" }, {}, /art was not accepted as evidence \(failed\)/ ],
@@ -128,16 +131,39 @@ RSpec.describe FeatureEvidence do
     "a job that isn't in the run" => [ "rspec", {}, { job: "other" }, /other is not a job of this run/ ]
   }.each do |name, (format, content, options, message)|
     it "doesn't accept #{name}" do
-      write("art/results.json", content)
+      write("art/results.json", format == "rspec" ? tested.merge(content) : content)
       expect(load(format, **options).problems).to contain_exactly(message)
     end
   end
 
   it "doesn't accept another commit, or a job that didn't succeed, whose artifact may be from an earlier attempt" do
-    write("art/results.json", "examples" => [])
+    write("art/results.json", tested)
     write("art/identity.json", "gem_commit" => "abc")
     jobs.first["conclusion"] = "failure"
     expect(load("rspec", identity: "identity.json").problems).to contain_exactly(/art is of abc, not of c0ffee/, /host-integration ended with failure/)
+  end
+
+  it "doesn't accept a rehearsal with other features than the suite is for" do
+    write("art/results.json", "verdict" => "passed", "revision" => { "features" => { "search_server" => false, "local_feed" => "public" } })
+    expect(load("smoke", features: { "search_server" => false }).problems).to be_empty
+    expect(load("smoke", features: { "search_server" => true }).problems).to contain_exactly(/art ran with search_server false, not true/)
+  end
+
+  it "takes the latest attempt of a job" do
+    write("art/results.json", tested)
+    jobs.push("name" => "host-integration", "html_url" => "https://example.test/jobs/2", "run_attempt" => 2, "conclusion" => "failure")
+    environment = load("rspec")
+    expect(environment.job).to include("url" => "https://example.test/jobs/2", "attempt" => "2")
+    expect(environment.problems).to contain_exactly(/host-integration ended with failure/)
+  end
+
+  it "names the jobs that failed, or were cancelled like one that hangs, before they passed" do
+    jobs.push({ "name" => "host-integration", "run_attempt" => 0, "conclusion" => "failure", "html_url" => "https://example.test/jobs/0" },
+              { "name" => "lint", "run_attempt" => 1, "conclusion" => "cancelled" }, { "name" => "lint", "run_attempt" => 2, "conclusion" => "success" },
+              { "name" => "smoke", "run_attempt" => 1, "conclusion" => "skipped" }, { "name" => "smoke", "run_attempt" => 2, "conclusion" => "success" },
+              { "name" => "test", "run_attempt" => 1, "conclusion" => "failure" }, { "name" => "test", "run_attempt" => 2, "conclusion" => "failure" })
+    expect(described_class.retried(jobs)).to eq([ { "job" => "host-integration", "failed" => [ 0 ], "passed" => 1, "url" => "https://example.test/jobs/0" },
+                                                   { "job" => "lint", "failed" => [ 1 ], "passed" => 2, "url" => nil } ])
   end
 
   it "doesn't choose between two reports" do
