@@ -10,6 +10,7 @@ covers:
     - bristolcable_login_service
     - authenticate_user_service
     - fetch_admin_access_token_service
+    - otp_guard
   modules:
     - "Auth::SessionsController < NonChannelHelper"
     - "OAuth::TokensController < NonChannelHelper"
@@ -52,7 +53,7 @@ scenarios:
         name: Mastodon's API with this gem's changes app sign-in gives the app its own token
 
   - id: LOGIN-004
-    expected: A forgotten password can be changed only after the code from the mail was accepted.
+    expected: A forgotten password can be changed only after the code from the mail was accepted, and the code can't be guessed.
     required_suites: [ host_request ]
     cases:
       - id: LOGIN-004.1
@@ -90,11 +91,131 @@ scenarios:
       - id: LOGIN-004.9
         suite: host_request
         file: spec/requests/custom_passwords_spec.rb
-        name: "CustomPasswords PATCH /api/v1/custom_passwords/:id keeps the password when the confirmation differs"
+        name: "CustomPasswords PATCH /api/v1/custom_passwords/:id keeps the password when the confirmation differs, and accepts a second try"
       - id: LOGIN-004.10
         suite: host_request
         file: spec/requests/custom_passwords_spec.rb
         name: CustomPasswords GET /api/v1/custom_passwords/request_otp sends an OTP email
+      - id: LOGIN-004.11
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp refuses even the right OTP after ten attempts, also after a new one was sent"
+      - id: LOGIN-004.12
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp still confirms a signed-in user after someone else used up the attempts for a reset"
+      - id: LOGIN-004.13
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp limits the attempts with an access token too"
+      - id: LOGIN-004.14
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp gives no token when there is no OTP to check"
+      - id: LOGIN-004.15
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp rejects a revoked access token"
+      - id: LOGIN-004.16
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp confirms a new user with the access token from the sign-up"
+      - id: LOGIN-004.17
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords PATCH /api/v1/custom_passwords/:id accepts a reset only once"
+      - id: LOGIN-004.18
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords PATCH /api/v1/custom_passwords/:id refuses an access token, also with every scope"
+      - id: LOGIN-004.19
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords PATCH /api/v1/custom_passwords/:id keeps the password when the OTP was used for something else"
+      - id: LOGIN-004.20
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords PATCH /api/v1/custom_passwords/:id keeps the password when the verified reset ran out after 30 minutes"
+      - id: LOGIN-004.21
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords GET /api/v1/custom_passwords/request_otp gives the new OTP of a reset its own 30 minutes"
+      - id: LOGIN-004.22
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords GET /api/v1/custom_passwords/request_otp leaves a reset alone when a signed-in user asks for an OTP"
+      - id: LOGIN-004.23
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp gives new attempts after 24 hours"
+      - id: LOGIN-004.24
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp limits the attempts of one address for the resets of many users"
+      - id: LOGIN-004.25
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp doesn't change the email address with the ID of a reset"
+      - id: LOGIN-004.26
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords PATCH /api/v1/custom_passwords/:id keeps the password when the OTP of an earlier reset was accepted"
+      - id: LOGIN-004.27
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords keeps two-factor sign-in working, before and after the reset"
+      - id: LOGIN-004.28
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords never accepts the two-factor secret as the code"
+      - id: LOGIN-004.29
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords leaves the code of a sign-up alone"
+      - id: LOGIN-004.30
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp doesn't accept the OTP of a reset with an access token"
+      - id: LOGIN-004.31
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp gives a reset an access token of its own"
+      - id: LOGIN-004.32
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp confirms a sign-up through the API with the code from the mail"
+      - id: LOGIN-004.33
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords PATCH /api/v1/custom_passwords/:id signs out every other device, and keeps the one that did the reset signed in"
+      - id: LOGIN-004.34
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp doesn't count right codes against the address"
+      - id: LOGIN-004.35
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp doesn't leave a count without an end when it expires in between"
+      - id: LOGIN-004.36
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp accepts an OTP only once, and leaves one that was sent meanwhile"
+      - id: LOGIN-004.37
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords PATCH /api/v1/custom_passwords/:id disconnects the other apps from streaming"
+      - id: LOGIN-004.38
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords PATCH /api/v1/custom_passwords/:id sends push notifications to no device until it registers again"
+      - id: LOGIN-004.39
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords PATCH /api/v1/custom_passwords/:id drops an email change that was waiting for its confirmation"
+      - id: LOGIN-004.40
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords PATCH /api/v1/custom_passwords/:id keeps the password when another request used the reset first"
 
   - id: LOGIN-005
     expected: Asking for a code doesn't mail anyone for an unknown address or token.
@@ -141,6 +262,10 @@ scenarios:
         suite: host_browser
         file: spec/browser/accounts_spec.rb
         name: Accounts changes the password, and mails a notice
+      - id: LOGIN-006.8
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/change_password allows it with two-factor sign-in, and while a reset is open"
 
   - id: LOGIN-007
     expected: Members of the Bristol Cable can sign in through its API.

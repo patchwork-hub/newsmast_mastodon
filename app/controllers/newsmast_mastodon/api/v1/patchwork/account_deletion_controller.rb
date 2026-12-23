@@ -2,7 +2,7 @@ module NewsmastMastodon::Api::V1::Patchwork
   class AccountDeletionController < ::Api::BaseController
     include ::NewsmastMastodon::Concerns::ApiResponseHelper
 
-    before_action -> { doorkeeper_authorize! :read, :write }
+    before_action -> { doorkeeper_authorize! :write, :'write:accounts' }
     before_action :require_user!
     before_action :set_account, only: [ :destroy ]
 
@@ -18,8 +18,9 @@ module NewsmastMastodon::Api::V1::Patchwork
 
     private
 
+    # Only the own account. Any other ID gets the same answer as an unknown one.
     def set_account
-      @account = Account.find_by(id: params[:id])
+      @account = current_account if params[:id] == current_account.id.to_s
     end
   end
 end

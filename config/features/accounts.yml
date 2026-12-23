@@ -22,7 +22,7 @@ scenarios:
         name: Mastodon's API with this gem's changes the profile changes, and reports the settings of its owner
 
   - id: ACCT-002
-    expected: An account can be deleted through the API.
+    expected: People can delete their own account through the API, and nobody else's.
     required_suites: [ host_request ]
     cases:
       - id: ACCT-002.1
@@ -37,6 +37,18 @@ scenarios:
         suite: host_request
         file: spec/requests/account_deletion_spec.rb
         name: "AccountDeletion DELETE /api/v1/patchwork/account_deletion/:id with unknown account returns 404"
+      - id: ACCT-002.4
+        suite: host_request
+        file: spec/requests/account_deletion_spec.rb
+        name: "AccountDeletion DELETE /api/v1/patchwork/account_deletion/:id with another account's id returns 404 and deletes nothing"
+      - id: ACCT-002.5
+        suite: host_request
+        file: spec/requests/account_deletion_spec.rb
+        name: "AccountDeletion DELETE /api/v1/patchwork/account_deletion/:id with the own id really deletes only the own account"
+      - id: ACCT-002.6
+        suite: host_request
+        file: spec/requests/account_deletion_spec.rb
+        name: "AccountDeletion with a read-only token DELETE /api/v1/patchwork/account_deletion/:id returns 403 and deletes nothing"
 
   - id: ACCT-003
     expected: A user can ask for the own account to be deleted.

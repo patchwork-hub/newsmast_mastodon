@@ -7,7 +7,8 @@ module NewsmastMastodon::Api::V1
     ACCESS_TOKEN_SCOPES = "read write follow push profile"
     skip_before_action :require_authenticated_user!, except: [ :change_password, :change_email ], raise: false
     before_action :require_authenticated_user!, only: [ :change_password, :change_email ]
-    before_action :set_user, only: [ :update, :verify_otp, :request_otp ]
+    before_action :set_user, only: [ :verify_otp, :request_otp ]
+    before_action :set_user_of_reset, only: [ :update ]
 
     include AccountableConcern if defined?(AccountableConcern)
     include NonChannelHelper
@@ -19,9 +20,8 @@ module NewsmastMastodon::Api::V1
         raw, enc = Devise.token_generator.generate(User, :reset_password_token)
         user.reset_password_token = enc
         user.reset_password_sent_at = Time.now.utc
-        user.otp_secret = generate_otp_token
         user.save!
-        CustomPasswordsMailer.with(user: user).reset_password_confirmation.deliver_later
+        mail_code(user, :reset)
         render_response(key: :reset_password_token, data: user.reload.reset_password_token, status: :ok)
       else
         render_not_found
@@ -29,7 +29,7 @@ module NewsmastMastodon::Api::V1
     end
 
     def update
-      unless @user && password_params[:password].present? && password_params[:password_confirmation].present? && @user&.otp_secret.nil?
+      unless @user && password_params[:password].present? && password_params[:password_confirmation].present? && (access_token_id = otp_guard.confirmed_reset)
         return render_result({}, "api.account.errors.missing_field", :unprocessable_entity)
       end
 
@@ -37,9 +37,19 @@ module NewsmastMastodon::Api::V1
         return render_result({}, "api.account.errors.password_unmatch", :unprocessable_entity)
       end
 
+      return render_result({}, "api.account.errors.password_update_fail", :unprocessable_entity) unless otp_guard.use_reset!
+
       @user.password = password_params[:password]
+      @user.reset_password_token = nil
+      # Whoever knew the old password may have asked for it.
+      @user.unconfirmed_email = nil
+      @user.confirmation_token = nil
+      otp_guard.forget_code!(:token)
       @user.skip_password_change_notification = true
-      @user.save(validate: false)
+      ActiveRecord::Base.transaction do
+        @user.save(validate: false)
+        sign_out_others(access_token_id)
+      end
       render_updated({}, "api.account.messages.password_updated")
     rescue ActiveSupport::MessageVerifier::InvalidSignature
       render_result({}, "api.account.errors.password_update_fail", :unprocessable_entity)
@@ -47,9 +57,7 @@ module NewsmastMastodon::Api::V1
 
     def request_otp
       if @user
-        @user.otp_secret = generate_otp_token
-        @user.save!
-        CustomPasswordsMailer.with(user: @user).reset_password_confirmation.deliver_later
+        mail_code(@user, code_purpose)
         render_response(key: :access_token, data: verify_otp_params[:id], status: :ok)
       else
         render_not_found("api.account.errors.email_not_found")
@@ -57,7 +65,11 @@ module NewsmastMastodon::Api::V1
     end
 
     def verify_otp
-      unless @user && verify_otp?(verify_otp_params[:otp_secret], reset_password: reset_password?)
+      if @user && !(@reset ? otp_guard.reset_attempt?(request.remote_ip) : otp_guard.attempt?)
+        return render_result({}, "errors.429", :too_many_requests)
+      end
+
+      unless @user && otp_guard.code?(code_purpose, verify_otp_params[:otp_secret])
         return render_result({}, "api.account.errors.otp_invalid", :unprocessable_entity)
       end
 
@@ -65,12 +77,19 @@ module NewsmastMastodon::Api::V1
       @can_register = registration_allowed?(waitlist_entry)
       return render_result({}, "api.account.errors.register_not_allow", :unprocessable_entity) unless @can_register
 
+      unless otp_guard.use_code!(code_purpose, verify_otp_params[:otp_secret])
+        return render_result({}, "api.account.errors.otp_invalid", :unprocessable_entity)
+      end
+      otp_guard.right_code_from!(request.remote_ip) if @reset
+
       ActiveRecord::Base.transaction do
         handle_user_confirmation(waitlist_entry)
-        handle_email_change if change_email?
+        handle_email_change if change_email? && !@reset
       end
+      access_token = @reset ? new_access_token : find_or_create_access_token
+      otp_guard.confirm_reset!(access_token) if @reset
 
-      render_response(key: :message, data: generate_access_token, status: :ok)
+      render_response(key: :message, data: access_token_data(access_token), status: :ok)
     rescue ActiveRecord::RecordInvalid => e
       render_result({}, e.message, :unprocessable_entity)
     end
@@ -80,7 +99,7 @@ module NewsmastMastodon::Api::V1
 
       unless @user && password_params[:password].present? &&
       password_params[:password_confirmation].present? &&
-      password_params[:current_password].present? && @user&.otp_secret.nil?
+      password_params[:current_password].present?
         return render_result({}, "api.account.errors.missing_field", :unprocessable_entity)
       end
 
@@ -119,7 +138,6 @@ module NewsmastMastodon::Api::V1
         @user.update!(
           unconfirmed_email: new_email,
           confirmation_sent_at: Time.current,
-          otp_secret: generate_otp_token,
           confirmed_at: nil
         )
         update_bot_email(new_email: new_email) unless is_non_channel?
@@ -128,7 +146,7 @@ module NewsmastMastodon::Api::V1
         # Revoke all access tokens and destroy sessions
         @user.revoke_access!
         Devise.sign_out_all_scopes ? sign_out : sign_out(@user)
-        CustomPasswordsMailer.with(user: @user).reset_password_confirmation.deliver_later
+        mail_code(@user, :token)
       end
 
       render_response(key: :message, data: generate_access_token, status: :ok)
@@ -167,23 +185,49 @@ module NewsmastMastodon::Api::V1
       params.permit(:id, :otp_secret, :is_reset_password, :is_change_email, :invitation_code, :skip_waitlist, :email)
     end
 
+    # By the access token of a sign-up or an email change, or by the ID of a reset.
     def set_user
-      return nil if verify_otp_params[:id].nil?
+      return if verify_otp_params[:id].blank?
 
       token = Doorkeeper::AccessToken.find_by(token: verify_otp_params[:id])
-      @user = if token
-                User.find_by(id: token.resource_owner_id)
-      else
-                User.find_by(reset_password_token: verify_otp_params[:id])
-      end
+      return set_user_of_reset unless token
+
+      @user = User.find_by(id: token.resource_owner_id) if token.accessible?
     end
 
-    def verify_otp?(otp_secret, reset_password: false)
-      if reset_password && (@user.reset_password_sent_at.nil? || @user.reset_password_sent_at < 30.minutes.ago)
-        return false
-      end
+    def set_user_of_reset
+      return if verify_otp_params[:id].blank?
 
-      @user&.otp_secret == otp_secret
+      @user = User.find_by(reset_password_token: verify_otp_params[:id])
+      @reset = @user.present?
+    end
+
+    def otp_guard
+      @otp_guard ||= NewsmastMastodon::OtpGuard.new(@user)
+    end
+
+    # What the caller says the code is for doesn't matter: anyone can start a
+    # reset and gets its ID.
+    def code_purpose
+      @reset ? :reset : :token
+    end
+
+    def mail_code(user, purpose)
+      NewsmastMastodon::OtpGuard.new(user).new_code!(purpose)
+      CustomPasswordsMailer.with(user: user, purpose: purpose).reset_password_confirmation.deliver_later
+    end
+
+    # As Mastodon's own reset (Auth::PasswordsController, User#revoke_access!),
+    # except for the access token of this reset: the apps go on with it.
+    def sign_out_others(access_token_id)
+      # The apps register for push notifications again when they open.
+      NewsmastMastodon::NotificationToken.where(account_id: @user.account_id).delete_all
+      @user.session_activations.destroy_all
+      Doorkeeper::AccessGrant.by_resource_owner(@user).where(revoked_at: nil).find_each(&:revoke)
+      Doorkeeper::AccessToken.by_resource_owner(@user).where(revoked_at: nil).where.not(id: access_token_id).find_each do |token|
+        token.web_push_subscriptions.destroy_all
+        token.revoke
+      end
     end
 
     def reset_password?
@@ -195,14 +239,23 @@ module NewsmastMastodon::Api::V1
     end
 
     def generate_access_token
-      access_token = Doorkeeper::AccessToken.find_or_create_by(
-        resource_owner_id: @user.id,
-        application_id: Doorkeeper::Application.first.id,
-        revoked_at: nil
-      ) do |token|
-        token.scopes = ACCESS_TOKEN_SCOPES
-      end
+      access_token_data(find_or_create_access_token)
+    end
 
+    def find_or_create_access_token
+      Doorkeeper::AccessToken.find_or_create_by(access_token_attributes) { |token| token.scopes = ACCESS_TOKEN_SCOPES }
+    end
+
+    # For a reset: an existing one may be in the hands of whoever made the reset necessary.
+    def new_access_token
+      Doorkeeper::AccessToken.create!(access_token_attributes.merge(scopes: ACCESS_TOKEN_SCOPES))
+    end
+
+    def access_token_attributes
+      { resource_owner_id: @user.id, application_id: Doorkeeper::Application.first.id, revoked_at: nil }
+    end
+
+    def access_token_data(access_token)
       { access_token: access_token.token,
         token_type: "Bearer",
         scope: ACCESS_TOKEN_SCOPES,
@@ -215,10 +268,6 @@ module NewsmastMastodon::Api::V1
       return true if skip_waitlist? || params[:invitation_code].blank? || is_non_channel?
 
       waitlist_entry.present?
-    end
-
-    def generate_otp_token
-      SecureRandom.random_number(10_000).to_s.rjust(4, "0")
     end
 
     def skip_waitlist?
@@ -236,10 +285,8 @@ module NewsmastMastodon::Api::V1
         @user.account.update!(discoverable: false)
         @user.skip_confirmation!
         @user.prepare_new_user!
-        @user.update!(otp_secret: nil, confirmed_at: Time.current, confirmation_sent_at: nil, confirmation_token: nil, approved: true)
+        @user.update!(confirmed_at: Time.current, confirmation_sent_at: nil, confirmation_token: nil, approved: true)
         create_useage_wait_list(waitlist_entry) if @can_register
-      else
-        @user.update!(otp_secret: nil)
       end
     end
 
