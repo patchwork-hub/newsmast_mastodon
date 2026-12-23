@@ -58,6 +58,7 @@ class FeatureRegistry
     @explanations = Array(parse(CHANGES, files[CHANGES] || "changes: []")["changes"])
     manifest = parse(OVERRIDES, files[OVERRIDES] || "{}")
     raise Error, "#{OVERRIDES}: an entry of classes is not a mapping" unless Array(manifest["classes"]).all?(Hash)
+    raise Error, "#{OVERRIDES}: not_in_effect is not a mapping" unless Array(manifest["classes"]).filter_map { |entry| entry["not_in_effect"] }.all?(Hash)
 
     @overrides = Array(manifest["classes"]).to_h { |entry| [ "#{entry['class']} < #{entry['module']}", entry ] }
                                            .merge(mapping(files, OVERRIDES, "files").to_h { |path, tests| [ path, file_entry(tests) ] })
@@ -97,7 +98,7 @@ class FeatureRegistry
 
   # Mistakes in the registry itself. Nothing here depends on test results.
   def problems(today: Date.today)
-    suites.flat_map { |id, suite| suite_problems(id, suite) } + features.flat_map { |id, feature| feature_problems(id, feature) } + duplicates + references + explanation_problems
+    suites.flat_map { |id, suite| suite_problems(id, suite) } + features.flat_map { |id, feature| feature_problems(id, feature) } + duplicates + references + exception_problems + explanation_problems
   end
 
   # What `head` requires less than `base`, or proves in another way.
@@ -117,7 +118,13 @@ class FeatureRegistry
     gone = (base.features.keys - head.features.keys).select { |id| base.scenarios.none? { |scenario, old| old["feature"] == id && head.scenarios.key?(scenario) } }
     kept = base.scenarios.reject { |_, scenario| gone.include?(scenario["feature"]) }
     features + kept.flat_map { |id, old| scenario_changes(base, head, id, old) } + suite_changes(base, head) + override_changes(base, head) +
-      area_changes(base, head) + explanation_changes(base, head)
+      area_changes(base, head) + explanation_changes(base, head) + gaps_of_new_scenarios(base, head)
+  end
+
+  # The IDs of the scenarios that were added, changed in any way, and removed.
+  def self.difference(base, head)
+    old, now = [ base, head ].map { |registry| registry.scenarios.transform_values { |entry| entry.except("feature", "owner") } }
+    { "added" => now.keys - old.keys, "changed" => (old.keys & now.keys).reject { |id| old[id] == now[id] }, "removed" => old.keys - now.keys }
   end
 
   # The changes without an explanation in config/feature_changes.yml. One that
@@ -140,17 +147,31 @@ class FeatureRegistry
     suites = Array(old["required_suites"]) - Array(now["required_suites"])
     found << Change.new(id, "suites", "no longer needs #{suites.join(', ')}") if suites.any?
     before = base.list(old, "gaps").to_h { |gap| [ gap["suite"], gap ] }
-    later = head.list(now, "gaps").select do |gap|
-      suite = gap["suite"]
-      before.key?(suite) ? gap["expires"].to_s > before[suite]["expires"].to_s || gap["reason"] != before[suite]["reason"] : Array(old["required_suites"]).include?(suite)
-    end
-    found << Change.new(id, "gap", later.map { |gap| "#{gap['suite']} until #{gap['expires']}" }.join(", ")) if later.any?
+    kept, added = head.list(now, "gaps").partition { |gap| before.key?(gap["suite"]) }
+    later = kept.select { |gap| gap["expires"].to_s > before[gap["suite"]]["expires"].to_s || gap["reason"] != before[gap["suite"]]["reason"] }
+    found << Change.new(id, "gap", gap_list(later)) if later.any?
+    found << new_gaps(id, added, [ old, now ]) if added.any?
 
     current = head.cases.to_h { |entry| [ entry["id"], entry ] }
     found + base.cases.select { |entry| entry["scenario"] == id && !suites.include?(entry["suite"]) }.flat_map do |entry|
       case_changes(entry, current[entry["id"]], base.environments(entry["suite"]) - head.environments(entry["suite"]))
     end
   end
+
+  def self.gaps_of_new_scenarios(base, head)
+    (head.scenarios.keys - base.scenarios.keys).filter_map do |id|
+      gaps = head.list(head.scenarios[id], "gaps")
+      new_gaps(id, gaps, [ head.scenarios[id] ]) if gaps.any?
+    end
+  end
+
+  # What is critical has to be tested. "exemption" isn't one of CHANGE_KINDS, so
+  # that no entry can explain it.
+  def self.new_gaps(id, gaps, scenarios)
+    Change.new(id, scenarios.any? { |entry| entry["criticality"] == "critical" } ? "exemption" : "gap", gap_list(gaps))
+  end
+
+  def self.gap_list(gaps) = gaps.map { |gap| "#{gap['suite']} until #{gap['expires']}" }.join(", ")
 
   # gone: the environments that the whole suite lost, which is a change of the suite.
   def self.case_changes(old, now, gone)
@@ -177,7 +198,7 @@ class FeatureRegistry
       later = head.list(now, "environments").to_h { |entry| [ entry["name"], entry ] }
       base.list(old, "environments").each do |entry|
         current = later[entry["name"]] or next
-        different.concat(%w[artifact report identity summary job].reject { |key| entry[key] == current[key] }.map { |key| "#{key} of #{entry['name']}" })
+        different.concat(%w[artifact report identity summary job features].reject { |key| entry[key].nil? || entry[key] == current[key] }.map { |key| "#{key} of #{entry['name']}" })
       end
       different.any? ? found << Change.new(suite, "evidence", "another #{different.join(', ')}") : found
     end
@@ -190,11 +211,25 @@ class FeatureRegistry
       now = head.overrides[id] or next []
       found = []
       found << Change.new(id, "flags", "applies when #{now['applies_when']}") if now["applies_when"] && now["applies_when"] != old["applies_when"]
+      areas = Array(old["scenarios"]) - Array(now["scenarios"])
+      found << Change.new(id, "covers", "no longer belongs to #{areas.join(', ')}") if areas.any?
+      found << Change.new(id, "gap", exception(now)) if longer_exception?(old, now)
       lost = tests(old).reject { |file, text| tests(now).include?([ file, text ]) || tests(now).include?([ file, "all" ]) }
       found << Change.new(id, "tests", "no longer needs #{lost.map { |test| test.join(': ') }.join(', ')}") if lost.any?
       found
-    end
+    end + (head.overrides.keys - base.overrides.keys).select { |id| longer_exception?({}, head.overrides[id]) }.map { |id| Change.new(id, "gap", exception(head.overrides[id])) }
   end
+
+  # Whether an override may be without effect that had to work, for longer or for
+  # another reason than before.
+  def self.longer_exception?(old, now)
+    before, after = [ old, now ].map { |entry| entry["not_in_effect"] }
+    return false if after.nil?
+
+    before.nil? || after["expires"].to_s > before["expires"].to_s || after["reason"] != before["reason"]
+  end
+
+  def self.exception(override) = "may be without effect until #{override.dig('not_in_effect', 'expires')}"
 
   def self.area_changes(base, head)
     base.areas.filter_map do |name, old|
@@ -214,7 +249,8 @@ class FeatureRegistry
     (override["tests"] || {}).flat_map { |file, names| Array(names).map { |name| [ file, name ] } }
   end
 
-  private_class_method :scenario_changes, :case_changes, :suite_changes, :override_changes, :area_changes, :explanation_changes
+  private_class_method :scenario_changes, :case_changes, :suite_changes, :override_changes, :area_changes, :explanation_changes,
+                       :gaps_of_new_scenarios, :new_gaps, :gap_list, :longer_exception?, :exception
 
   def list(entry, key)
     value = entry[key]
@@ -332,6 +368,13 @@ class FeatureRegistry
       entries.flat_map do |name, entry|
         (Array(entry["scenarios"]) - scenarios.keys).map { |id| "#{path}: #{name}: unknown scenario #{id}" }
       end
+    end
+  end
+
+  def exception_problems
+    overrides.filter_map do |name, entry|
+      known = entry["not_in_effect"] or next
+      "#{OVERRIDES}: #{name}: not_in_effect needs a reason and a date in expires" if blank?(known["reason"]) || !known["expires"].is_a?(Date)
     end
   end
 

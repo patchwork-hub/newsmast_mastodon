@@ -31,6 +31,9 @@ RSpec.describe "Who can read local-only posts", type: :request do
   def post_by(account, text, **) = PostStatusService.new.call(account, text: text, **)
   def ids = response.parsed_body.map { |status| status["id"].to_i }
 
+  # RSpec leaves out its own message when it is given one.
+  def listed(path) = "#{path} lists #{ids}. Local only: #{local_only.id}, federated: #{federated.id}"
+
   describe "the post itself" do
     it "is not found by visitors and other servers, on any of its addresses" do
       addresses = [ "/@alice/ID", "/api/v1/statuses/ID", "/api/v1/statuses/ID/context", "/api/web/embeds/ID" ] +
@@ -139,7 +142,7 @@ RSpec.describe "Who can read local-only posts", type: :request do
       paths.each do |path|
         get path
         expect(response).to have_http_status(:ok), path
-        expect(ids).to contain_exactly(federated.id), path
+        expect(ids).to contain_exactly(federated.id), listed(path)
       end
     end
 
@@ -147,7 +150,7 @@ RSpec.describe "Who can read local-only posts", type: :request do
       paths.each do |path|
         get path, headers: signed_in
         expect(response).to have_http_status(:ok), path
-        expect(ids).to contain_exactly(local_only.id, federated.id), path
+        expect(ids).to contain_exactly(local_only.id, federated.id), listed(path)
       end
     end
   end

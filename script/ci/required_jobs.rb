@@ -21,6 +21,7 @@ module RequiredJobs
     "verification-scope" => [],
     "upgrade-verification" => [],
     "staging-smoke" => [],
+    "feature-coverage" => [],
     "frontend-reuse" => %w[push]
   }.freeze
 
@@ -29,12 +30,13 @@ module RequiredJobs
   SCOPED = {
     "upgrade-verification" => %w[verification-scope applies],
     "staging-smoke" => %w[verification-scope applies],
+    "feature-coverage" => %w[verification-scope applies],
     "frontend-reuse" => %w[verification-scope frontend_reuse]
   }.freeze
 
   # The long jobs => the job that checks a pull request before they start. When
   # it fails they are skipped, and its failure is the one to report.
-  GATED = %w[host-integration upgrade-verification staging-smoke frontend-reuse].to_h { |job| [ job, "verification-scope" ] }.freeze
+  GATED = %w[host-integration upgrade-verification staging-smoke feature-coverage frontend-reuse].to_h { |job| [ job, "verification-scope" ] }.freeze
 
   Result = Struct.new(:errors, :notices) do
     def ok? = errors.empty?

@@ -124,15 +124,18 @@ module FeatureCoverage
 
       names = entries.map { |entry| entry["name"] }.uniq
       summary = { "total" => names.size, "unclassified" => (names - covered(registry, kind)).sort, "unknown" => (registry.covered(kind).keys - names).sort }
-      summary["not_applied"] = not_applied(registry, found["declared"]) if kind == "overrides" && found["declared"]
+      summary["not_applied"] = found["declared"] && not_applied(registry, found["declared"]) if kind == "overrides"
       [ kind, summary ]
     end
   end
 
-  # An override with `applies_when` in config/override_tests.yml depends on a
-  # setting that the tested Mastodon doesn't have.
+  # The changed classes that the tested Mastodon doesn't have, or has without the
+  # change. One with `applies_when` in config/override_tests.yml depends on
+  # something that this Mastodon doesn't have.
   def not_applied(registry, declared)
-    declared.select { |entry| entry["state"] == "not_applied" && !registry.overrides.dig(entry["name"], "applies_when") }.map { |entry| entry["name"] }
+    applied = declared.select { |entry| entry["state"] == "applied" }.map { |entry| entry["name"] }
+    classes = registry.overrides.keys.select { |name| name.include?(" < ") }
+    (classes | declared.map { |entry| entry["name"] }).reject { |name| applied.include?(name) || registry.overrides.dig(name, "applies_when") }.sort
   end
 
   # An override belongs to the scenarios it names in config/override_tests.yml.
@@ -147,8 +150,47 @@ module FeatureCoverage
     end
   end
 
-  # What a required check would reject. changes: the unexplained ones.
-  def findings(registry, evidence, results:, overrides:, inventory:, changes:, today: Date.today)
+  # The examples that a suite skipped and no other one passed: [[file, name]].
+  # excused: those with a reviewed exception, in the same form. Nothing is said
+  # about reports with problems, which are findings of their own.
+  def skipped_everywhere(registry, evidence, excused = [])
+    reports = evidence.select { |(suite, _), _| registry.suites.dig(suite, "format") == "rspec" }.values
+    return [] if reports.any? { |report| report.observations.nil? || report.problems.any? }
+
+    skipped, passed = reports.map do |report|
+      groups = %w[skipped passed].map { |status| report.observations.select { |seen| seen.status == status }.map { |seen| [ seen.file, seen.name ] } }
+      [ groups[0], groups[1] - groups[0] ]
+    end.transpose.map { |lists| lists.flatten(1).uniq }
+    Array(skipped) - Array(passed) - excused
+  end
+
+  # The changes that aren't in effect, and whose own entry in
+  # config/override_tests.yml accepts that for now.
+  def tracked(registry, inventory, today: Date.today)
+    ((inventory["overrides"] || {})["not_applied"] || []).select do |name|
+      expires = registry.overrides.dig(name, "not_in_effect", "expires")
+      expires.is_a?(Date) && expires >= today
+    end
+  end
+
+  SOON = 30
+
+  # What to look at before it blocks.
+  def notices(registry, inventory, today: Date.today)
+    known = tracked(registry, inventory, today: today).map { |name| "#{not_in_effect(name)}. That is accepted until #{registry.overrides.dig(name, 'not_in_effect', 'expires')}" }
+    absent = (inventory["overrides"] || {})["not_applied"]
+    fixed = absent ? registry.overrides.select { |_, entry| entry["not_in_effect"] }.keys - absent : []
+    soon = registry.gaps(today: today).reject { |gap| gap["expired"] }.select { |gap| gap["expires"] <= (today + SOON).iso8601 }
+    known + fixed.map { |name| "#{name} is in effect now: take out its not_in_effect" } +
+      soon.map { |gap| "#{gap['scenario']}: the gap of #{gap['suite']} expires on #{gap['expires']}, and blocks from the next day" }
+  end
+
+  def not_in_effect(name) = "#{name} is declared, but not in effect in the tested Mastodon"
+
+  # What the required check rejects. changes: the unexplained ones. skipped: from
+  # .skipped_everywhere.
+  def findings(registry, evidence, results:, overrides:, inventory:, changes:, skipped: [], today: Date.today)
+    known = tracked(registry, inventory, today: today)
     environments = evidence.values.flat_map(&:problems).uniq
     cases = results.reject { |row| EXPLAINED.include?(row["status"]) }
                    .map { |row| "#{row['case']} (#{row['suite']}, #{row['environment']}) #{MEANING.fetch(row['status'], "is #{row['status']}")}: #{[ row['file'], row['name'] ].compact.join(': ')}" }
@@ -160,9 +202,18 @@ module FeatureCoverage
 
       [ ("#{kind}: no feature covers #{found['unclassified'].join(', ')}" if found["unclassified"].any?),
         ("#{kind}: a feature covers #{found['unknown'].join(', ')}, which doesn't exist" if found["unknown"].any?),
-        *found["not_applied"]&.map { |name| "#{name} is declared, but not in effect in the tested Mastodon" } ].compact
+        ("The inventory of the tested Mastodon doesn't say which changes are in effect" if found.key?("not_applied") && found["not_applied"].nil?),
+        *found["not_applied"]&.-(known)&.map { |name| not_in_effect(name) } ].compact
     end
     expired = registry.gaps(today: today).select { |gap| gap["expired"] }.map { |gap| "#{gap['scenario']}: the gap of #{gap['suite']} expired on #{gap['expires']}" }
-    environments + cases + tests + kinds + expired + changes.map { |change| "#{change.id}: #{change.change} changed without an explanation in #{FeatureRegistry::CHANGES}: #{change.detail}" }
+    environments + cases + tests + skipped.map { |file, name| "#{file}: #{name} is skipped in every suite that has it" } + kinds + expired + changes.map { |change| weaker(change) }
+  end
+
+  def weaker(change)
+    case change.change
+    when "exemption" then "#{change.id}: a critical scenario can't get a gap (#{change.detail}). It needs a test"
+    when "explanation" then "#{change.id}: #{change.detail} from #{FeatureRegistry::CHANGES}, which keeps old entries"
+    else "#{change.id}: #{change.change} changed without an explanation in #{FeatureRegistry::CHANGES}: #{change.detail}"
+    end
   end
 end

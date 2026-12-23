@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "date"
 require "yaml"
 require_relative "../../script/upgrade/method_drift"
 
@@ -8,7 +9,7 @@ require_relative "../../script/upgrade/method_drift"
 # change stopped working. config/override_tests.yml says which.
 RSpec.describe "Tests of the overrides" do
   root = File.expand_path("../..", __dir__)
-  list = YAML.safe_load_file(File.join(root, "config/override_tests.yml"))
+  list = YAML.safe_load_file(File.join(root, "config/override_tests.yml"), permitted_classes: [ Date ])
   files = list["files"].transform_values { |tests| tests.except("scenarios") }
   named = list["classes"].to_h { |entry| [ entry.values_at("class", "module"), entry["tests"] ] }.merge(files)
 

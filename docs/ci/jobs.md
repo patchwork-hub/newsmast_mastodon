@@ -21,7 +21,7 @@ This repository uses multiple CI jobs for quality, compatibility, and security.
 | `CI` | `upgrade-verification / host-core` | Merges the results of the four parts, and is blocked when a part or a process is missing. | As above; no services. |
 | `CI` | `staging-smoke / rehearse` | Runs the staging smoke checks against a production-mode Mastodon with the gem installed. | As above; Node.js and OpenSearch. |
 | `CI` | `frontend-reuse / check` | Builds the tests' frontend in one clean Mastodon, reuses it in a second one, and checks that both are the same. | Only for pull requests that change what the reuse depends on, see below. Postgres + Redis services; Node.js. |
-| `CI` | `feature-report` | Reports which features the other jobs have shown to work, see [features.md](features.md). It only reports, and `ci-ok` doesn't wait for it. | Skipped when the upgrade verification is; reads the other jobs' artifacts. |
+| `CI` | `feature-coverage` | Checks that the other jobs have shown every registered feature to work, and reports it, see [features.md](features.md). | Skipped when the upgrade verification is; reads the other jobs' artifacts. |
 | `CI` | `ci-ok` | Aggregates required CI jobs into one stable merge gate. | Runs after required CI jobs complete. |
 | `Security` | `dependency-review` | Detects risky dependency changes. | Pull requests, and pushes to main (compares the commit before the push with the pushed commit). |
 | `Security` | `bundler-audit` | Scans resolved gem dependencies against RubySec advisories. | PR, push to main, and weekly schedule. |
@@ -64,6 +64,13 @@ A push skips it, because the pull request already ran it.
 
 Run the `Upgrade verification` workflow manually to rehearse an upgrade from
 another release tag. A manual run never counts for a release.
+
+## Feature coverage
+
+`feature-coverage` runs after the jobs above, also when one of them failed, and
+under the same conditions. It fails when a feature in `config/features` has no
+evidence from this run. [features.md](features.md) says what blocks and what to do
+about it.
 
 ## Host pin
 

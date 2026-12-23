@@ -12,8 +12,8 @@
 # from Git, so the pull request can't change what it is compared with.
 #
 # Writes feature-results.json and feature-report.md, and the page to the job's
-# summary. It only reports: a missing, skipped or failed test is a finding, not
-# a failure of this script.
+# summary. A missing, skipped or failed test is a finding, not a failure of this
+# script: script/ci/check_feature_coverage.rb decides about the findings.
 #
 # Exit status: 0 the report is written, 2 a wrong call or an unreadable registry.
 
@@ -21,11 +21,13 @@ require "fileutils"
 require "json"
 require "open3"
 require "optparse"
+require_relative "check_feature_coverage"
 require_relative "check_spec_results"
 require_relative "feature_coverage"
 require_relative "feature_inventory"
 
 module FeatureReport
+  POLICY = "config/upgrade_policy.yml"
   HOST_INVENTORY = "spec-evidence-host/inventory.json"
 
   module_function
@@ -77,14 +79,25 @@ module FeatureReport
     discovered = FeatureInventory.from_files(options[:root]).merge(host_inventory(options[:evidence]))
     inventory = FeatureCoverage.inventory(registry, discovered)
     baseline, changes = compare(registry, options)
+    skipped = FeatureCoverage.skipped_everywhere(registry, evidence, excused(options[:root]))
     findings = registry.problems(today: options[:today]) +
-               FeatureCoverage.findings(registry, evidence, results: results, overrides: overrides, inventory: inventory, changes: changes, today: options[:today])
+               FeatureCoverage.findings(registry, evidence, results: results, overrides: overrides, inventory: inventory, changes: changes, skipped: skipped, today: options[:today])
+    notices = FeatureCoverage.notices(registry, inventory, today: options[:today]) +
+              FeatureEvidence.retried(jobs).map { |entry| "#{entry['job']} didn't pass in attempt #{entry['failed'].join(', ')}, but did in attempt #{entry['passed']}. Find out why: #{entry['url']}" }
     findings << "The list of the run's jobs is missing, so an artifact of an earlier attempt would not be noticed" if options[:jobs] && jobs.empty?
     findings << "The registry of the base can't be read" if baseline&.fetch("note", nil) == UNREADABLE
 
-    { "schema_version" => 1, "run" => run, "findings" => findings, "scenarios" => FeatureCoverage.scenarios(registry, results, today: options[:today]),
+    { "schema_version" => 1, "run" => run, "findings" => findings, "notices" => notices, "scenarios" => FeatureCoverage.scenarios(registry, results, today: options[:today]),
       "results" => results, "gaps" => registry.gaps(today: options[:today]), "overrides" => overrides, "inventory" => inventory,
       "discovered" => discovered.slice("routes", "modules", "declared"), "baseline" => baseline }
+  end
+
+  # The skipped examples that the maintainers accepted. check_spec_results.rb
+  # rejects an exception that has expired.
+  def excused(root)
+    path = File.join(root, POLICY)
+    policy = File.file?(path) ? YAML.safe_load_file(path, permitted_classes: [ Date ]) : {}
+    Array(policy.dig("suites", "host", "pending_exceptions")).map { |entry| entry.values_at("file", "description") }
   end
 
   # Only what a running Mastodon knows. The rest is read from this repository.
@@ -115,12 +128,12 @@ module FeatureReport
     commit = options[:base] or return [ nil, [] ]
     files = base_files(options[:root], commit)
     return [ { "commit" => commit, "changes" => nil, "note" => UNREADABLE }, [] ] if files.nil?
-    return [ { "commit" => commit, "changes" => nil, "note" => "the base has no registry" }, [] ] if files.keys.none? { |path| path.start_with?(FeatureRegistry::FEATURES) }
+    return [ { "commit" => commit, "changes" => nil, "note" => CheckFeatureCoverage::NO_REGISTRY }, [] ] if files.keys.none? { |path| path.start_with?(FeatureRegistry::FEATURES) }
 
     base = FeatureRegistry.new(files)
     unexplained = FeatureRegistry.unexplained(base, registry)
     changes = FeatureRegistry.changes(base, registry).map { |change| change.to_h.merge("explained" => !unexplained.include?(change)) }
-    [ { "commit" => commit, "changes" => changes }, unexplained ]
+    [ { "commit" => commit, "changes" => changes, "scenarios" => FeatureRegistry.difference(base, registry) }, unexplained ]
   rescue FeatureRegistry::Error
     [ { "commit" => commit, "changes" => nil, "note" => UNREADABLE }, [] ]
   end
@@ -143,7 +156,7 @@ module FeatureReport
   end
 
   def markdown(report)
-    [ "## Features", "", headline(report), "", *findings_section(report), *features_section(report), *scenarios_section(report), *results_section(report),
+    [ "## Features", "", headline(report), "", *findings_section(report), *notices_section(report), *difference_section(report), *features_section(report), *scenarios_section(report), *results_section(report),
       *gaps_section(report), *overrides_section(report), *inventory_section(report), *baseline_section(report) ].join("\n") << "\n"
   end
 
@@ -151,6 +164,18 @@ module FeatureReport
     return [] if report["findings"].empty?
 
     [ "### Findings", "", *report["findings"].map { |finding| "- #{text(finding)}" }, "" ]
+  end
+
+  def notices_section(report)
+    report["notices"].empty? ? [] : [ "### To look at, without blocking", "", *report["notices"].map { |notice| "- #{text(notice)}" }, "" ]
+  end
+
+  # What this pull request adds, changes and removes.
+  def difference_section(report)
+    found = report.dig("baseline", "scenarios") || {}
+    known = report["scenarios"].to_h { |entry| [ entry["scenario"], entry ] }
+    rows = found.flat_map { |kind, ids| ids.map { |id| [ id, kind, known.dig(id, "expected"), known.dig(id, "status") ] } }
+    rows.empty? ? [] : [ "### Scenarios of this pull request", "", *table([ "Scenario", "Change", "Expected", "Status" ], rows) ]
   end
 
   def features_section(report)

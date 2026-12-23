@@ -67,6 +67,16 @@ RSpec.describe RequiredJobs do
     expect(described_class.check(needs: needs("staging-smoke": "failure").merge(out_of_scope), event_name: "pull_request")).not_to be_ok
   end
 
+  it "needs the feature coverage, except where the suites it checks don't run" do
+    skipped = needs("upgrade-verification": "skipped", "staging-smoke": "skipped", "feature-coverage": "skipped")
+    documentation = { "verification-scope" => { "result" => "success", "outputs" => { "applies" => "false" } } }
+    expect(described_class.check(needs: skipped.merge(documentation), event_name: "pull_request")).to be_ok
+    %w[pull_request push workflow_dispatch].each do |event|
+      expect(described_class.check(needs: needs("feature-coverage": "skipped"), event_name: event).errors).to eq([ "`feature-coverage` was skipped, but it must run on #{event} events." ])
+      expect(described_class.check(needs: needs("feature-coverage": "failure"), event_name: event)).not_to be_ok
+    end
+  end
+
   it "reads the answer about the reused frontend build from its own output" do
     skipped = needs("frontend-reuse": "skipped")
     scope = ->(outputs) { skipped.merge("verification-scope" => { "result" => "success", "outputs" => outputs }) }
@@ -83,11 +93,11 @@ RSpec.describe RequiredJobs do
   end
 
   it "names the failed preflight, not the long jobs that it kept from starting" do
-    blocked = { "host-integration": "skipped", "upgrade-verification": "skipped", "staging-smoke": "skipped", "frontend-reuse": "skipped" }
+    blocked = { "host-integration": "skipped", "upgrade-verification": "skipped", "staging-smoke": "skipped", "frontend-reuse": "skipped", "feature-coverage": "skipped" }
     %w[failure cancelled].each do |scope|
       result = described_class.check(needs: needs("changelog-policy": "failure", "verification-scope": scope, **blocked), event_name: "pull_request")
       expect(result.errors).to contain_exactly("`changelog-policy` finished with \"failure\".", "`verification-scope` finished with #{scope.inspect}.")
-      expect(result.notices.size).to eq(4)
+      expect(result.notices.size).to eq(5)
       expect(result.notices).to all(match(/didn't start, because `verification-scope` finished with/))
     end
   end
