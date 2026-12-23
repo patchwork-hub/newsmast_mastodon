@@ -540,6 +540,11 @@ methods:
   upstream: true
   upstream_file: app/services/post_status_service.rb
   baseline_sha256: 489f353e9ae2205532cabca05924465c79efabe569e8b5d644f170e2d9bf868b
+- key: PostStatusService#replacing_draft
+  gem_module: NewsmastMastodon::Concerns::DraftStatusService
+  upstream: false
+  upstream_file:
+  baseline_sha256:
 - key: PostStatusService#status_attributes
   gem_module: NewsmastMastodon::Overrides::PostStatusServiceExtension
   upstream: true
@@ -691,6 +696,16 @@ methods:
   upstream_file:
   baseline_sha256:
 - key: Status#mentioned_account?
+  gem_module: NewsmastMastodon::Concerns::StatusConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Status#replaced_draft
+  gem_module: NewsmastMastodon::Concerns::StatusConcern
+  upstream: false
+  upstream_file:
+  baseline_sha256:
+- key: Status#replaced_draft=
   gem_module: NewsmastMastodon::Concerns::StatusConcern
   upstream: false
   upstream_file:

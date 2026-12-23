@@ -53,11 +53,11 @@ module NewsmastMastodon::Api::V1::Timelines
     end
 
     def next_path
-      custom_feeds_url next_path_params
+      api_v1_timelines_custom_feed_url params[:username], next_path_params
     end
 
     def prev_path
-      custom_feeds_url prev_path_params
+      api_v1_timelines_custom_feed_url params[:username], prev_path_params
     end
   end
 end
