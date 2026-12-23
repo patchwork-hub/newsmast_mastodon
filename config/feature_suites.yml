@@ -125,3 +125,16 @@ suites:
         identity: "**/revisions.json"
         job: staging-smoke / rehearse
         services: [ postgresql, redis, opensearch ]
+
+  # Every check needs public posts that arrive before and after it, so a broken
+  # connection fails all of them.
+  federation:
+    title: What one Mastodon sends to another, with two servers in production mode
+    format: smoke
+    environments:
+      - name: rehearsal
+        artifact: staging-smoke-rehearsal
+        report: "**/federation.json"
+        identity: "**/revisions.json"
+        job: staging-smoke / rehearse
+        services: [ postgresql, redis, nginx ]

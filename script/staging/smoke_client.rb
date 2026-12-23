@@ -40,7 +40,7 @@ module StagingSmoke
       request("GET", path, token: token)
     end
 
-    def post(path, token: nil, json: nil, form: nil, headers: {}) = request("POST", path, token: token, json: json, form: form, headers: headers)
+    def post(path, token: nil, json: nil, form: nil, body: nil, headers: {}) = request("POST", path, token: token, json: json, form: form, body: body, headers: headers)
     def put(path, token: nil, json: nil) = request("PUT", path, token: token, json: json)
     def patch(path, token: nil, json: nil) = request("PATCH", path, token: token, json: json)
     def delete(path, token: nil, json: nil) = request("DELETE", path, token: token, json: json)
@@ -61,12 +61,11 @@ module StagingSmoke
 
     private
 
-    def request(verb, path, token: nil, json: nil, form: nil, headers: {})
+    def request(verb, path, token: nil, json: nil, form: nil, body: nil, headers: {})
       headers = { "User-Agent" => "newsmast-smoke-checks", "Accept" => path.start_with?("/api/", "/oauth/") ? "application/json" : "text/html" }.merge(headers)
       headers["Authorization"] = "Bearer #{token}" if token
       headers["X-Forwarded-Proto"] = "https" if @proxied
       headers["Cookie"] = @cookies.map { |name, value| "#{name}=#{value}" }.join("; ") if token.nil? && @cookies.any?
-      body = nil
       if json
         headers["Content-Type"] = "application/json"
         body = JSON.generate(json)

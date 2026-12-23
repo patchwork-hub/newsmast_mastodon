@@ -117,3 +117,20 @@ scenarios:
         suite: host_spec
         file: spec/services/newsmast_mastodon/cross_instance_push_client_spec.rb
         name: "NewsmastMastodon::CrossInstancePushClient does nothing when target URL or secret is missing"
+
+  - id: FED-006
+    expected: Followers on another server get public posts with their pictures, replies, edits and deletions, and their server can fetch posts it wasn't sent.
+    required_suites: [ federation ]
+    cases:
+      - id: FED-006.1
+        suite: federation
+        name: fed-public
+      - id: FED-006.2
+        suite: federation
+        name: fed-edit
+      - id: FED-006.3
+        suite: federation
+        name: fed-delete
+      - id: FED-006.4
+        suite: federation
+        name: fed-fetch
