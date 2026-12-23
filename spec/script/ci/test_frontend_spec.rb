@@ -110,6 +110,52 @@ RSpec.describe "The cached frontend build for the tests" do
     expect(steps.index(save)).to eq(steps.index { |step| step["run"] == "bin/rails assets:precompile" } + 1)
   end
 
+  describe "when the build is reused" do
+    # Like Mastodon's: the environment task loads the app, and precompiling
+    # makes Rails' own assets before it runs Vite's build command.
+    before do
+      write("Rakefile", <<~RUBY)
+        require "pathname"
+        Rails = Struct.new(:root).new(Pathname.new(__dir__))
+        task(:environment) do
+          config = Struct.new(:manifest_path, :manifest_assets_path, :build_command)
+          Vite = Struct.new(:config).new(config.new("public/packs/.vite/manifest.json", "public/packs/.vite/manifest-assets.json", "touch vite-ran"))
+        end
+        namespace(:assets) { task(precompile: :environment) { touch "rails-assets"; sh Vite.config.build_command } }
+      RUBY
+    end
+
+    def reuse
+      step = steps.find { |entry| entry["run"].to_s.include?("reuse_build") }
+      Open3.capture2e({ "GITHUB_ACTION_PATH" => action_folder }, "bash", "-ec", step["run"].sub("bin/rake", "rake"), chdir: host)
+    end
+
+    define_method(:steps) { steps }
+    define_method(:action_folder) { folder }
+
+    it "makes Rails' own assets without running Vite" do
+      %w[manifest manifest-assets].each { |name| write("public/packs/.vite/#{name}.json", "{}") }
+      output, status = reuse
+
+      expect(status).to be_success, output
+      expect([ "rails-assets", "vite-ran" ].map { |name| File.exist?(File.join(host, name)) }).to eq([ true, false ])
+    end
+
+    it "fails when the build is incomplete, before Mastodon would quietly make its own" do
+      write("public/packs/.vite/manifest.json", "{}")
+      output, status = reuse
+
+      expect(status).not_to be_success
+      expect(output).to include("::error::The reused frontend build has no public/packs/.vite/manifest-assets.json")
+    end
+
+    # With CI set, `bin/rails runner` loads all of the app, and the jobs have no
+    # database yet when they get here.
+    it "doesn't need a database" do
+      expect(steps.filter_map { |entry| entry["run"] }).not_to include(a_string_matching(/rails runner/))
+    end
+  end
+
   it "is not used by the jobs that check the production frontend" do
     jobs = %w[upgrade-verification staging-smoke].to_h { |name| [ name, YAML.safe_load_file(File.join(root, ".github/workflows/#{name}.yml"), aliases: true)["jobs"] ] }
     users = jobs.values.flat_map(&:to_a).select { |_name, job| job["steps"].any? { |step| step["uses"].to_s.end_with?("/test-frontend") } }
