@@ -179,7 +179,7 @@ RSpec.describe StartingPoints do
   # This suite runs for every pull request, without the tags. Whether the tag has
   # that commit is checked by the upgrade verification.
   it "accepts every entry of this repository's list, apart from what only its tags can show" do
-    entries = described_class.deployments(File.expand_path("../../..", __dir__))
+    entries = described_class.deployments(File.read(File.expand_path("../../../#{described_class::DEPLOYMENTS}", __dir__)))
     claimed = entries.grep(Hash).filter_map do |entry|
       version = entry["gem_tag"].to_s[PreviousRelease::TAG, 1]
       { "tag" => entry["gem_tag"], "commit" => entry["gem_commit"], "mastodon_version" => version } if version

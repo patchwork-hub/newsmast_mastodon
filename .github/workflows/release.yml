@@ -111,9 +111,9 @@ jobs:
         run: bundle exec rake build
 
   # The tag's commit must already have passed CI on its release branch: the
-  # newest push run of ci.yml for exactly that commit, every required job
-  # green, and valid spec evidence for this version. Runs in parallel with
-  # `verify` and waits up to 90 minutes if that CI run hasn't finished.
+  # newest push runs of ci.yml and security.yml for exactly that commit, every
+  # planned job green, and valid evidence of each for this version. Runs in
+  # parallel with `verify` and waits up to 90 minutes if they haven't finished.
   ci-evidence:
     runs-on: ubuntu-latest
     timeout-minutes: 95
@@ -124,8 +124,8 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
+          fetch-depth: 0 # the plan of the expected jobs needs every release tag
           persist-credentials: false
-          sparse-checkout: script
 
       - name: Require a passing CI run for the tagged commit
         env:

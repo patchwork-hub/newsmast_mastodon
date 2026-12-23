@@ -262,6 +262,12 @@ jobs:
             --to-mastodon "$TO_MASTODON" --to-gem "$TO_GEM" --to-commit "$TO_COMMIT" --roles "$ROLES" \
             --evidence-dir "$RUNNER_TEMP/checked"
 
+      - name: Record where this evidence comes from
+        if: ${{ !cancelled() }}
+        env:
+          ARTIFACT: verification-database-upgrade-${{ matrix.from.tag }}
+        run: ruby gem/script/ci/evidence_provenance.rb --dir "$RUNNER_TEMP/checked" --artifact "$ARTIFACT" --gem gem --host candidate
+
       - name: Upload database evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -414,6 +420,12 @@ jobs:
           ruby gem/script/ci/check_verification.rb frontend --dir "$EVIDENCE" --host host \
             --evidence-dir "$RUNNER_TEMP/checked"
 
+      - name: Record where this evidence comes from
+        if: ${{ !cancelled() }}
+        env:
+          ARTIFACT: verification-frontend
+        run: ruby gem/script/ci/evidence_provenance.rb --dir "$RUNNER_TEMP/checked" --artifact "$ARTIFACT" --gem gem --host host
+
       - name: Upload frontend evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -544,6 +556,12 @@ jobs:
           ruby gem/script/ci/revisions.rb gem host > "$EVIDENCE/revisions.json"
           ruby gem/script/ci/check_verification.rb search --dir "$EVIDENCE" \
             --evidence-dir "$RUNNER_TEMP/checked"
+
+      - name: Record where this evidence comes from
+        if: ${{ !cancelled() }}
+        env:
+          ARTIFACT: verification-search-${{ matrix.search.name }}
+        run: ruby gem/script/ci/evidence_provenance.rb --dir "$RUNNER_TEMP/checked" --artifact "$ARTIFACT" --gem gem --host host
 
       - name: Upload search evidence
         if: ${{ !cancelled() }}
@@ -714,6 +732,12 @@ jobs:
           ruby gem/script/ci/check_coverage.rb regressions --dir "$EVIDENCE" --upstream candidate \
             --from "$FROM_MASTODON" --to "$TO_MASTODON" --gem-version "$GEM_VERSION" \
             --evidence-dir "$RUNNER_TEMP/checked"
+
+      - name: Record where this evidence comes from
+        if: ${{ !cancelled() }}
+        env:
+          ARTIFACT: verification-regressions
+        run: ruby gem/script/ci/evidence_provenance.rb --dir "$RUNNER_TEMP/checked" --artifact "$ARTIFACT" --gem gem --host candidate
 
       - name: Upload regression evidence
         if: ${{ !cancelled() }}
@@ -934,6 +958,12 @@ jobs:
             cp -R host/tmp/capybara "$RUNNER_TEMP/checked/screenshots"
           fi
 
+      - name: Record where this evidence comes from
+        if: ${{ !cancelled() }}
+        env:
+          ARTIFACT: verification-host-core-part-${{ matrix.part }}
+        run: ruby gem/script/ci/evidence_provenance.rb --dir "$RUNNER_TEMP/checked" --artifact "$ARTIFACT" --gem gem --host host
+
       - name: Upload the evidence of this part
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -974,6 +1004,12 @@ jobs:
         run: |
           ruby script/ci/check_coverage.rb host-core --dir "$RUNNER_TEMP/parts" \
             --to "$TO_MASTODON" --gem-version "$GEM_VERSION" --evidence-dir "$RUNNER_TEMP/checked"
+
+      - name: Record where this evidence comes from
+        if: ${{ !cancelled() }}
+        env:
+          ARTIFACT: verification-host-core
+        run: ruby script/ci/evidence_provenance.rb --dir "$RUNNER_TEMP/checked" --artifact "$ARTIFACT" --gem .
 
       - name: Upload host core evidence
         if: ${{ !cancelled() }}

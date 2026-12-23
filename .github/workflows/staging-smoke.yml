@@ -249,6 +249,12 @@ jobs:
             echo "::error title=$(basename "$log")::${text//$'\n'/%0A}"
           done
 
+      - name: Record where this evidence comes from
+        if: ${{ !cancelled() }}
+        env:
+          ARTIFACT: staging-smoke-rehearsal
+        run: ruby gem/script/ci/evidence_provenance.rb --dir "$RUNNER_TEMP/smoke" --artifact "$ARTIFACT" --gem gem --host host
+
       - name: Upload the report and the logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

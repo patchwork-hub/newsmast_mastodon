@@ -132,7 +132,7 @@ patch releases while hosts still run that Mastodon version.
 | No `mastodon-*.*.*.*` or `mastodon-v*` branches | Ruleset `Release branches: no patch-level or v-prefixed branches` | GitHub refuses to create the branch |
 | Release tags can't be moved or deleted (repository admins can, for a same-day mistake before anyone pins it) | Ruleset `Release tags: immutable` | GitHub refuses the push |
 | The tag matches `VERSION`, is on `mastodon-X.Y.Z`, is annotated and signed with a key GitHub verifies, follows the previous patch level, and the specs, RuboCop and gem build pass | `Verify release tag` workflow | No GitHub Release is created; the run fails |
-| The tag's commit passed CI on `mastodon-X.Y.Z`: the newest push run of `ci.yml` for that exact commit, every required job, each upgrade verification job, the staging rehearsal, valid evidence for the version | `Verify release tag` workflow, `ci-evidence` job (`script/release/check_ci_evidence.rb`) | No GitHub Release is created; the run fails. It waits up to 90 minutes for CI still running |
+| The tag's commit passed CI and the Security workflow on `mastodon-X.Y.Z`: the newest push run of each for that exact commit, every job planned by `config/release_matrix.yml` and the release tags, and valid evidence of each from that run | `Verify release tag` workflow, `ci-evidence` job (`script/release/check_ci_evidence.rb`) | No GitHub Release is created; the run fails. It waits up to 90 minutes for runs still in progress |
 
 After a maintainer adds or removes a label, re-run the `release-flow` or
 `changelog-policy` job on the pull request: labels don't start a new CI run.

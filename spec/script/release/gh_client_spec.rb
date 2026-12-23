@@ -22,14 +22,16 @@ RSpec.describe CheckCiEvidence::GhClient do
       dir = ENV.fetch("FAKE_GH_DIR")
       File.open(File.join(dir, "calls"), "a") { |f| f.puts(ARGV.join(" ")) }
       if ARGV[0] == "api"
-        path = ARGV.last.sub(%r{\\Arepos/[^/]+/[^/]+/}, "").sub(/\\?.*/, "")
-        file = File.join(dir, "api", path.tr("/", "_") + ".json")
+        path, query = ARGV.last.sub(%r{\\Arepos/[^/]+/[^/]+/}, "").split("?")
+        if path.end_with?("/zip")
+          $stdout.binmode
+          print File.binread(File.join(dir, "zips", path.split("/")[-2] + ".zip"))
+          exit
+        end
+        page = query.to_s[/\\bpage=(\\d+)/, 1].to_i
+        file = File.join(dir, "api", path.tr("/", "_") + (page > 1 ? "-" + page.to_s : "") + ".json")
         abort("gh: Not Found (HTTP 404)") unless File.file?(file)
         print File.read(File.join(file))
-      elsif ARGV[0..1] == %w[run download]
-        abort("no valid artifacts found to download") unless Dir.exist?(File.join(dir, "artifacts"))
-        target = ARGV[ARGV.index("--dir") + 1]
-        Dir.children(File.join(dir, "artifacts")).each { |name| FileUtils.cp_r(File.join(dir, "artifacts", name), target) }
       else
         abort("unexpected gh call: \#{ARGV.join(' ')}")
       end
@@ -41,9 +43,15 @@ RSpec.describe CheckCiEvidence::GhClient do
     File.write(File.join(@dir, "api", "#{path.tr('/', '_')}.json"), JSON.generate(body))
   end
 
-  def artifact(name, summary)
-    FileUtils.mkdir_p(File.join(@dir, "artifacts", name))
-    File.write(File.join(@dir, "artifacts", name, "summary.json"), summary.is_a?(String) ? summary : JSON.generate(summary))
+  # files: { path in the archive => content }.
+  def archive(id, files)
+    source = File.join(@dir, "source-#{id}")
+    files.each do |path, content|
+      FileUtils.mkdir_p(File.dirname(File.join(source, path)))
+      File.write(File.join(source, path), content.is_a?(String) ? content : JSON.generate(content))
+    end
+    FileUtils.mkdir_p(File.join(@dir, "zips"))
+    system("zip", "-qr", File.join(@dir, "zips", "#{id}.zip"), ".", chdir: source, exception: true)
   end
 
   def calls = File.readlines(File.join(@dir, "calls"), chomp: true)
@@ -76,39 +84,30 @@ RSpec.describe CheckCiEvidence::GhClient do
       .to raise_error(CheckCiEvidence::ApiError, %r{gh api repos/#{repo}/git/ref/tags/v9.9.9.9 failed: gh: Not Found \(HTTP 404\)})
   end
 
-  it "downloads only evidence artifacts and reads each summary, tolerating a broken one" do
-    artifact("spec-evidence-host", { "suite" => "host", "verdict" => "passed" })
-    artifact("spec-evidence-standalone-ruby-3.4", "{not json")
-    expect(client.evidence_summaries(42)).to eq("spec-evidence-host" => { "suite" => "host", "verdict" => "passed" },
-                                                "spec-evidence-standalone-ruby-3.4" => nil)
-    expect(calls.first).to match(%r{\Arun download 42 --repo #{repo} --pattern spec-evidence-\* --pattern verification-\* --dir \S+\z})
+  it "reads a list page by page" do
+    api("actions/runs/1/jobs", { "total_count" => 3, "jobs" => [ 1, 2 ] })
+    api("actions/runs/1/jobs-2", { "total_count" => 3, "jobs" => [ 3 ] })
+    expect(client.list("actions/runs/1/jobs?filter=all", "jobs")).to eq([ 1, 2, 3 ])
+    expect(calls.map { |call| call.split("jobs?").last }).to eq(%w[filter=all&per_page=100&page=1 filter=all&per_page=100&page=2])
   end
 
-  it "returns no summaries when the run has no evidence artifacts" do
-    expect(client.evidence_summaries(42)).to eq({})
+  it "downloads an artifact by its ID and reads the results nearest to the top" do
+    archive(7, "summary.json" => { "verdict" => "passed" }, "provenance.json" => { "run_id" => 1 }, "part/summary.json" => { "verdict" => "failed" }, "part/provenance.json" => {})
+    expect(client.evidence("id" => 7, "name" => "x")).to eq("summary" => { "verdict" => "passed" }, "provenance" => { "run_id" => 1 })
+    expect(calls).to eq([ "api repos/#{repo}/actions/artifacts/7/zip" ])
   end
 
-  it "passes a release end to end through gh" do
-    api("git/ref/tags/v4.7.7.1", { "object" => { "type" => "commit", "sha" => sha } })
-    run = { "id" => 10, "name" => "CI", "path" => ".github/workflows/ci.yml", "event" => "push", "head_branch" => "mastodon-4.7.7",
-            "head_sha" => sha, "run_number" => 5, "run_attempt" => 1, "status" => "completed", "conclusion" => "success",
-            "html_url" => "https://github.com/#{repo}/actions/runs/10", "repository" => { "full_name" => repo },
-            "head_repository" => { "full_name" => repo } }
-    api("actions/runs", { "workflow_runs" => [ run ] })
-    names = CiEvidence::REQUIRED_JOBS.flat_map { |job| job == "test" ? [ "test (3.4)" ] : [ job ] }
-    api("actions/runs/10/jobs", { "jobs" => names.map { |name| { "name" => name, "conclusion" => "success" } } })
-    identity = ->(mode) { { "mode" => mode, "gem_version" => "4.7.7.1", "mastodon_version" => mode == "host" ? "4.7.7" : nil } }
-    artifact("spec-evidence-host", { "suite" => "host", "verdict" => "passed", "errors" => [], "identity" => identity.call("host") })
-    artifact("spec-evidence-standalone-ruby-3.4",
-             { "suite" => "standalone", "verdict" => "passed", "errors" => [], "identity" => identity.call("standalone") })
+  it "has nothing for a file that is missing, broken or there twice" do
+    archive(8, "summary.json" => "{not json", "a/provenance.json" => {}, "b/provenance.json" => {})
+    expect(client.evidence("id" => 8, "name" => "x")).to eq("summary" => nil, "provenance" => nil)
+    archive(9, "other.json" => {})
+    expect(client.evidence("id" => 9, "name" => "x")).to eq("summary" => nil, "provenance" => nil)
+  end
 
-    %w[database-upgrade frontend search regressions host-core-part host-core].each { |job| artifact("verification-#{job}", { "verdict" => "passed" }) }
-
-    out = StringIO.new
-    status = CheckCiEvidence.run([ "--repo", repo, "--tag", "v4.7.7.1" ], env: {}, out: out)
-    expect(status).to eq(0), out.string
-    expect(calls.map { |c| c.split.values_at(0, 1).join(" ") }).to eq([ "api -H", "api -H", "api -H", "run download" ])
-    expect(calls[1]).to end_with("repos/#{repo}/actions/runs?head_sha=#{sha}&per_page=100")
-    expect(calls[2]).to end_with("repos/#{repo}/actions/runs/10/jobs?filter=latest&per_page=100")
+  it "fails when an artifact can't be downloaded or isn't an archive" do
+    expect { client.evidence("id" => 1, "name" => "x") }.to raise_error(CheckCiEvidence::ApiError)
+    FileUtils.mkdir_p(File.join(@dir, "zips"))
+    File.write(File.join(@dir, "zips", "2.zip"), "<html>")
+    expect { client.evidence("id" => 2, "name" => "x") }.to raise_error(CheckCiEvidence::ApiError, /x is not a readable archive/)
   end
 end
