@@ -10,6 +10,7 @@
 # SKIP_POST_DEPLOYMENT_MIGRATIONS here: it would hide migrations still to run.
 
 require "json"
+require_relative "../ci/revisions"
 
 output = ARGV.fetch(0) { abort "Usage: bin/rails runner database_snapshot.rb OUTPUT.json [SEED.json]" }
 abort "Unset SKIP_POST_DEPLOYMENT_MIGRATIONS to take a snapshot" if ENV["SKIP_POST_DEPLOYMENT_MIGRATIONS"]
@@ -98,6 +99,8 @@ snapshot = {
   # What Bundler resolved a Git pin to (a tag object for a release tag); nil
   # for a local path.
   "gem_revision" => (spec.source.revision if spec.source.is_a?(Bundler::Source::Git)),
+  # The commit of the installed code, which also a local checkout has.
+  "gem_commit" => Revisions.commit(gem_root),
   "postgres_version" => db.select_value("SHOW server_version"),
   "database" => db.select_value("SELECT current_database()"),
   "role" => db.select_value("SELECT current_user"),

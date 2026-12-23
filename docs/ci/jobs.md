@@ -13,7 +13,7 @@ This repository uses multiple CI jobs for quality, compatibility, and security.
 | `CI` | `override-drift` | Compares the upstream files the gem overrides with upstream Mastodon at the gem's target version (`config/override_baselines.yml`). | Runs on every PR and push; no services. |
 | `CI` | `host-integration` | Installs this checkout into upstream Mastodon at the target version, runs `newsmast_mastodon:install` and the gem's migrations, re-runs them with `newsmast_mastodon:repair_migrations` to check they can run twice, then runs the full spec suite in host mode. | Postgres + Redis services; host's Ruby version. Runs on every PR and push. |
 | `CI` | `verification-scope` | Decides whether the upgrade verification and the staging rehearsal apply (`script/ci/verification_scope.rb`). On a pull request it also runs the quick checks that the long jobs wait for, see below. | No services. |
-| `CI` | `upgrade-verification / database-upgrade` | Upgrades a database with data in it from released versions. | Skipped when out of scope, see below. Postgres + Redis services. |
+| `CI` | `upgrade-verification / database-upgrade` | Upgrades a database with data in it from released versions: one job per release that `script/upgrade/starting_points.rb` picks, see below. | Skipped when out of scope, see below. Postgres + Redis services. |
 | `CI` | `upgrade-verification / frontend` | Builds the production frontend with the gem installed and checks translations, types and JavaScript tests. | As above; Node.js. |
 | `CI` | `upgrade-verification / search` | Deploys the search indexes and checks what each search returns. | As above; Elasticsearch and OpenSearch. |
 | `CI` | `upgrade-verification / regressions` | Runs the tests that cover this Mastodon release's changes on the previous and the target version, and resolves the impact matrix from the results. | As above. |
@@ -62,8 +62,21 @@ runs for pull requests that change the action, its key, the installer or the
 workflows (`FRONTEND_REUSE` in `script/ci/verification_scope.rb`), and every week.
 A push skips it, because the pull request already ran it.
 
+`database-upgrade` starts from the release for the previous Mastodon, the newest
+one of a maintenance line, the newest one for the same Mastodon (an update of only
+the gem), and every release in `config/deployed_releases.yml`. A release that is
+several of these runs once. Each job checks the commits it started from and ended
+at, because a branch keeps the last release's version, and then uses the upgraded
+data: it shows old accounts and registers new ones, with and without an owner. Its
+`summary.json` names both commits and, under `deployments`, the deployments it
+speaks for. That list is empty while no operator has confirmed what is deployed, see
+section 7 of the [release runbook](../internal/mastodon-upgrade/release.md). It
+speaks for the deployment's gem and Mastodon version on an unmodified Mastodon: a
+change that only the real host has isn't rehearsed.
+
 Run the `Upgrade verification` workflow manually to rehearse an upgrade from
-another release tag. A manual run never counts for a release.
+another release tag, also one for the same Mastodon. A manual run never counts for
+a release.
 
 ## Feature coverage
 

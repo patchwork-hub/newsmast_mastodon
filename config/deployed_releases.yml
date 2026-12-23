@@ -1,0 +1,18 @@
+# Which release of this gem each real deployment runs. The database upgrade
+# (.github/workflows/upgrade-verification.yml) is rehearsed from each of them, on
+# the Mastodon version it has now.
+#
+# Only an operator who looked at the deployment may add or change an entry: the
+# newest release isn't necessarily the one that is deployed. While a deployment
+# isn't listed, no result says anything about upgrading it. This repository is
+# public, so leave out addresses and names of servers.
+#
+#   - name: production
+#     gem_tag: v4.7.7.0
+#     gem_commit: <full commit ID: git rev-parse "v4.7.7.0^{commit}">
+#     mastodon_version: 4.7.7
+#     confirmed_by: "@github-login"
+#     confirmed_on: 2026-12-23
+#
+# Section 7 of docs/internal/mastodon-upgrade/release.md says how to look it up.
+deployments: []

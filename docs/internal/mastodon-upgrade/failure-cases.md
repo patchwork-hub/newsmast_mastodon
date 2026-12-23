@@ -26,6 +26,8 @@ Paths are under `spec/script/`. **New** marks a test this review added.
 | C2 | A renamed method, changed arguments under `super`, an indirect import, an unmapped advisory | `upgrade/impact_matrix_spec.rb` |
 | C3 | An edited local report, or a local run, that counts as evidence | **New** in `upgrade/cli_spec.rb` and `ci/repository_rules_spec.rb` |
 | D1 | Lost rows, a wrong owner, a pending migration, each on its own | `upgrade/database_upgrade_spec.rb` |
+| D1 | An upgrade that started from or ended at another commit, or upgraded data that the app can't use | `upgrade/database_upgrade_spec.rb` |
+| D1 | A deployed release that nobody confirmed, or whose commit isn't the tag's | `upgrade/starting_points_spec.rb` |
 | D2 | A broken import, translation drift, a failed index deployment, a wrong search result | `upgrade/verification_spec.rb` |
 | D3 | A required example that didn't run, whatever else passed | `upgrade/coverage_spec.rb` |
 | E1 | A failed release, a moved tag, an unexpected file, a local gem | `release/host_pin_spec.rb` |
