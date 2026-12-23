@@ -113,17 +113,15 @@ git add lib/newsmast_mastodon/version.rb CHANGELOG.md
 git commit -S -m "chore(release): vX.Y.Z.N"
 ```
 
-5. Before signing, check that CI passed on the exact commit you will tag. The
-   merge's push to `mastodon-X.Y.Z` runs CI; this needs its newest run for that
-   commit to have passed every required job with valid spec evidence,
-   including each job of the upgrade verification and its `verification-*`
-   evidence. A green
+5. Before signing, check that CI and the Security workflow passed on the exact
+   commit you will tag. The merge's push to `mastodon-X.Y.Z` runs both. A green
    run on an earlier commit, the pull request run or a manual run doesn't
-   count. Add `--wait 5400` to wait for a run in progress.
+   count. Add `--wait 5400` to wait for runs in progress. The next section says
+   what the check needs.
 
 ```bash
 git checkout mastodon-X.Y.Z
-git pull --ff-only origin mastodon-X.Y.Z
+git pull --ff-only --tags origin mastodon-X.Y.Z
 ruby script/release/check_ci_evidence.rb --repo patchwork-hub/newsmast_mastodon \
   --sha "$(git rev-parse HEAD)" --version X.Y.Z.N
 ```
@@ -152,6 +150,36 @@ tagged commit isn't on `mastodon-X.Y.Z`, `CHANGELOG.md` has no dated
 CI run that hasn't finished, then fails with the command to re-run it:
 `gh run rerun <run id> --failed`. No GitHub Release is created for a tag that
 fails.
+
+**What the check needs.** The jobs of a run can't show that one is missing, so
+the check first works out the plan from the released commit:
+
+- `config/release_matrix.yml` lists the Ruby versions, search engines, host parts
+  and browser jobs, and the jobs of the Security workflow. A spec fails when a
+  workflow has another matrix, so testing less takes a reviewed change of both.
+- `script/upgrade/starting_points.rb` picks the databases, from the release tags
+  there were when CI started. That is why the check needs all tags.
+
+Every planned job must have succeeded for that commit. Every job that uploads
+evidence must have left one artifact with its results and a `provenance.json`
+(`script/ci/evidence_provenance.rb`): repository, workflow, event, branch, commit,
+run, attempt, job, Ruby version, and the tested gem and Mastodon commits. A missing field, or
+one that doesn't match, blocks the release.
+
+| It says | Do this |
+| --- | --- |
+| A job is not in the run | Find out why it didn't run. Don't remove it from the plan to release |
+| An artifact is missing or expired | Re-run all jobs of the run. GitHub allows that for 30 days and keeps artifacts for 90. After that, the commit needs a new push to the branch, and an existing tag a new patch release |
+| A database job is not in the run or not in the plan | The release tags changed around the time CI started, or your local tags are out of date. Compare them with `git ls-remote --tags origin`, delete local tags that GitHub doesn't have, and check again. If it still fails, re-run all jobs |
+| `config/release_matrix.yml` is not in the commit | The commit is older than this check. On this line, release a newer one. An older line first needs the check, its policy and the workflows ported to it |
+| Security job `dependency-review` was skipped | The commit came with the push that created the branch. It needs another push, such as the merge of the release pull request |
+| The commit is not in this checkout | `git fetch --tags origin` |
+
+After **Re-run failed jobs**, the jobs that had passed still count: the check finds
+the attempt that ran each one, accepts only that attempt's evidence, and says how
+many it kept.
+
+The check doesn't publish or sign anything. That stays with the maintainer.
 
 When it passes, its `github-release` job creates the GitHub Release `vX.Y.Z.N`.
 The notes are the Gemfile pin for the tag followed by the version's CHANGELOG
@@ -267,8 +295,13 @@ State of `patchwork-mastodon` on 2026-12-15:
 
 ### A) Verification failed
 
-1. Inspect the workflow logs and fix the root cause on `mastodon-X.Y.Z`.
-2. If no host has pinned the tag yet, delete it and tag the fixed commit.
+1. Inspect the workflow logs.
+2. If no host has pinned the tag yet, a repository admin deletes it, before the
+   fix is merged. Otherwise CI for the fix rehearses the upgrade from the failed
+   tag, and the release check then misses the one from the last good release. If
+   the fix was merged first, re-run all jobs of its CI run after the deletion.
+3. Fix the root cause on `mastodon-X.Y.Z` by pull request, then repeat section 5
+   from step 5, the check before signing.
 
 ```bash
 git tag -d vX.Y.Z.N

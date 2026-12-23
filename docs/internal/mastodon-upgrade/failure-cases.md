@@ -13,6 +13,7 @@ Paths are under `spec/script/`. **New** marks a test this review added.
 | A1 | A report cut off while RSpec wrote it | **New** in `ci/spec_results_spec.rb` |
 | A1 | A removed or skipped case, a missing browser or search report, results of another commit, a new feature flag without a feature, a weaker requirement without a reason | `ci/check_feature_coverage_spec.rb` |
 | A2 | A green older commit, a cancelled rerun, another workflow, a moved tag | `release/ci_evidence_spec.rb` |
+| A2 | A planned job that never ran, such as OpenSearch, a host part or a database; evidence without a field of its origin, or of another run, attempt or pull request; a missing or failed Security run | `release/ci_evidence_spec.rb`, `release/release_matrix_spec.rb` |
 | A2 | A GitHub Release that doesn't wait for that evidence | **New** `ci/repository_rules_spec.rb` |
 | A3 | An extra file, hand edit, stale override, changed model or wrong lockfile revision | `upgrade/host_diff_spec.rb` |
 | B1 | Invalid versions, interrupted writes, a second command at once, changed inputs, a dirty tree | `upgrade/cli_spec.rb` |

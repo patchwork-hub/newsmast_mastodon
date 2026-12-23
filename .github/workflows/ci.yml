@@ -202,6 +202,12 @@ jobs:
             --log tmp/spec-evidence/console.log \
             --evidence-dir tmp/spec-evidence/checked
 
+      - name: Record where this evidence comes from
+        if: ${{ !cancelled() }}
+        env:
+          ARTIFACT: spec-evidence-standalone-ruby-${{ matrix.ruby }}
+        run: ruby script/ci/evidence_provenance.rb --dir tmp/spec-evidence/checked --artifact "$ARTIFACT" --gem .
+
       - name: Upload spec evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ !cancelled() }}
@@ -296,6 +302,12 @@ jobs:
           mkdir -p tmp/spec-evidence
           ruby script/ci/revisions.rb . > tmp/spec-evidence/revisions.json
 
+      - name: Record where this evidence comes from
+        if: ${{ !cancelled() }}
+        env:
+          ARTIFACT: spec-evidence-postgres-subset
+        run: ruby script/ci/evidence_provenance.rb --dir tmp/spec-evidence --artifact "$ARTIFACT" --gem .
+
       - name: Upload spec evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ !cancelled() }}
@@ -304,6 +316,7 @@ jobs:
           path: |
             tmp/spec-evidence/results.json
             tmp/spec-evidence/revisions.json
+            tmp/spec-evidence/provenance.json
           if-no-files-found: warn
 
   # Upgrade-safety gates. These are static checks (no DB/services needed) that
@@ -529,6 +542,12 @@ jobs:
             --inventory tmp/spec-evidence/inventory.json \
             --evidence-dir tmp/spec-evidence/checked \
             ${EXPECT_MASTODON_VERSION:+--expect-mastodon-version "$EXPECT_MASTODON_VERSION"}
+
+      - name: Record where this evidence comes from
+        if: ${{ !cancelled() }}
+        env:
+          ARTIFACT: spec-evidence-host
+        run: ruby gem/script/ci/evidence_provenance.rb --dir gem/tmp/spec-evidence/checked --artifact "$ARTIFACT" --gem gem --host host
 
       - name: Upload host spec evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

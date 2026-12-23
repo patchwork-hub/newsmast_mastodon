@@ -113,10 +113,7 @@ module StartingPoints
     end.parse!(argv)
     %i[target candidate].each { |name| raise OptionParser::MissingArgument, "--#{name}" unless options[name] }
 
-    releases = releases(root, options[:candidate])
-    lines = Array(YAML.safe_load_file(File.join(root, "config/upstream_releases.yml"))["maintenance_lines"])
-    upstream = PreviousRelease.select(tags: releases.map { |release| release["tag"] }, target: options[:target], maintenance_lines: lines).map { |release| release["tag"] }
-    found = select(releases: releases, upstream: upstream, deployments: deployments(root), **options)
+    found = resolve(root, **options)
     found.notices.each { |notice| err.puts "::notice::#{notice}" }
     out.puts JSON.generate(found.points)
     0
@@ -125,19 +122,30 @@ module StartingPoints
     2
   end
 
+  # read: returns a file of the repository. before: ignores later tags.
+  def resolve(root, target:, candidate:, only: nil, before: nil, read: ->(path) { File.read(File.join(root, path)) })
+    releases = releases(root, candidate, before)
+    lines = Array(YAML.safe_load(read.call("config/upstream_releases.yml"))["maintenance_lines"])
+    upstream = PreviousRelease.select(tags: releases.map { |release| release["tag"] }, target: target, maintenance_lines: lines).map { |release| release["tag"] }
+    select(releases: releases, upstream: upstream, deployments: deployments(read.call(DEPLOYMENTS)), target: target, candidate: candidate, only: only)
+  end
+
   # The revision is what Bundler locks for `tag:`: for an annotated tag, which
   # every release is, the tag object. The commit is what it points to.
-  def releases(root, candidate)
+  def releases(root, candidate, before = nil)
     contained = PreviousRelease.git(root, "tag", "--list", "v*", "--merged", candidate).split
-    PreviousRelease.git(root, "tag", "--list", "v*").split.filter_map do |tag|
+    PreviousRelease.git(root, "tag", "--list", "v*", "--format=%(refname:strip=2) %(creatordate:unix)").lines.filter_map do |line|
+      tag, created = line.split
       match = PreviousRelease::TAG.match(tag) or next
+      next if before && created.to_i > before.to_i
+
       revision, commit = [ "", "^{commit}" ].map { |suffix| PreviousRelease.git(root, "rev-parse", "--verify", "refs/tags/#{tag}#{suffix}").strip }
       { "tag" => tag, "gem_version" => tag.delete_prefix("v"), "mastodon_version" => match[1], "revision" => revision, "commit" => commit, "ancestor" => contained.include?(tag) }
     end
   end
 
-  def deployments(root)
-    data = YAML.safe_load_file(File.join(root, DEPLOYMENTS), permitted_classes: [ Date ])
+  def deployments(text)
+    data = YAML.safe_load(text, permitted_classes: [ Date ])
     entries = data["deployments"] if data.is_a?(Hash)
     raise Error, "#{DEPLOYMENTS} has no list of deployments" unless entries.is_a?(Array)
 

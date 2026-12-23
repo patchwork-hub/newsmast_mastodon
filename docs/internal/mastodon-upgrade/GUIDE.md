@@ -161,11 +161,11 @@ bin/upgrade report --to 4.7.10 --run <run-id>
 
 ### 6. Check before the release (maintainer)
 
-CI runs again on the merged commit. The release needs that run, not the pull
-request's:
+CI and the Security workflow run again on the merged commit. The release needs
+those runs, not the pull request's:
 
 ```bash
-git switch mastodon-4.7.10 && git pull --ff-only
+git switch mastodon-4.7.10 && git pull --ff-only --tags
 ```
 
 ```bash
