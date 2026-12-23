@@ -24,8 +24,21 @@ Rails.application.config.to_prepare do
   User.prepend(NewsmastMastodon::Concerns::OverridePrepareNewUser)
   User::HasSettings.prepend(NewsmastMastodon::Concerns::UserSettingExtend)
 
+  if NewsmastMastodon::Camfed::Config.issuer.present?
+    User.singleton_class.prepend(NewsmastMastodon::Camfed::OmniauthableExtension)
+  end
+
+  if defined?(Auth::OmniauthCallbacksController) && NewsmastMastodon::Camfed::Config.issuer.present?
+    Auth::OmniauthCallbacksController.prepend(NewsmastMastodon::Concerns::CamfedOmniauthCallbacksExtension)
+  end
+
+  if defined?(Auth::SessionsController) && NewsmastMastodon::Camfed::Config.web_logout_enabled?
+    Auth::SessionsController.prepend(NewsmastMastodon::Concerns::CamfedCognitoLogout)
+  end
+
   # --- Status / Feed / Notification / MediaAttachment / Tag ---
   Status.include(NewsmastMastodon::Concerns::StatusConcern)
+  PreviewCardsStatus.include(NewsmastMastodon::Concerns::PreviewCardsStatusConcern)
   Feed.prepend(NewsmastMastodon::Concerns::FeedConcern)
   PublicFeed.prepend(NewsmastMastodon::Concerns::PublicFeedConcern)
   FeedManager.include(NewsmastMastodon::Concerns::FeedManagerConcern)
@@ -34,12 +47,26 @@ Rails.application.config.to_prepare do
   Notification.prepend(NewsmastMastodon::Concerns::NotificationConcern)
   MediaAttachment.include(NewsmastMastodon::Concerns::MediaAttachmentConcern)
 
+  # --- Local-only posts stay on this server ---
+  StatusPolicy.prepend(NewsmastMastodon::Overrides::LocalOnly::StatusPolicyExtension)
+  AccountsController.prepend(NewsmastMastodon::Overrides::LocalOnly::AccountsControllerExtension)
+  Api::OEmbedController.prepend(NewsmastMastodon::Overrides::LocalOnly::OEmbedControllerExtension)
+  ActivityPub::RepliesController.prepend(NewsmastMastodon::Overrides::LocalOnly::RepliesControllerExtension)
+  ActivityPub::CollectionsController.prepend(NewsmastMastodon::Overrides::LocalOnly::CollectionsControllerExtension)
+  ActivityPub::DistributionWorker.prepend(NewsmastMastodon::Overrides::LocalOnly::DistributionWorkerExtension)
+  ActivityPub::StatusUpdateDistributionWorker.prepend(NewsmastMastodon::Overrides::LocalOnly::DistributionWorkerExtension)
+  ActivityPub::DistributePollUpdateWorker.prepend(NewsmastMastodon::Overrides::LocalOnly::DistributionWorkerExtension)
+  ActivityPub::QuoteRequestWorker.prepend(NewsmastMastodon::Overrides::LocalOnly::QuoteRequestWorkerExtension)
+  AnnualReport::TopStatuses.prepend(NewsmastMastodon::Overrides::LocalOnly::TopStatusesExtension)
+  AnnualReportsPresenter.prepend(NewsmastMastodon::Overrides::LocalOnly::AnnualReportsPresenterExtension)
+
   # --- ActivityPub relay interception ---
   ActivityPub::Activity::Create.prepend(NewsmastMastodon::Overrides::ActivityCreateRelayExtension)
 
   # --- Service overrides ---
   SearchService.prepend(NewsmastMastodon::Overrides::SearchServiceExtension)
   AccountSearchService.prepend(NewsmastMastodon::Overrides::AccountSearchServiceExtension)
+  Importer::AccountsIndexImporter.prepend(NewsmastMastodon::Overrides::AccountsIndexImporterExtension)
   NotifyService.prepend(NewsmastMastodon::Overrides::NotifyServiceExtension)
   AppSignUpService.prepend(NewsmastMastodon::Overrides::AppSignUpServiceExtension)
   RemoveStatusService.prepend(NewsmastMastodon::Overrides::RemoveStatusServiceExtension)
@@ -48,15 +75,23 @@ Rails.application.config.to_prepare do
   PostStatusService.prepend(NewsmastMastodon::Concerns::DraftStatusService)
   ReblogService.prepend(NewsmastMastodon::Overrides::ReblogServiceExtension)
   UpdateStatusService.prepend(NewsmastMastodon::Overrides::UpdateStatusServiceExtension)
+  ActivityPub::ProcessStatusUpdateService.prepend(NewsmastMastodon::Overrides::ProcessStatusUpdateServiceExtension)
   ProcessHashtagsService.prepend(NewsmastMastodon::Concerns::ProcessHashtagsServiceExtension)
-  TagSearchService.prepend(NewsmastMastodon::Concerns::TagSearchService)
 
   # --- Serializer / Validator overrides ---
   REST::CredentialAccountSerializer.prepend(Overrides::CredentialAccountSerializer)
+  # AMS copies attributes into subclasses when they are defined, so add the
+  # owner attribute to each one, subclasses first: once the parent includes the
+  # concern, ActiveSupport::Concern skips its `included` block for subclasses.
+  # PartialAccountSerializer is intentionally trimmed.
+  [ REST::CredentialAccountSerializer, REST::MutedAccountSerializer, REST::AccountSerializer ].each do |serializer|
+    serializer.include(Overrides::AccountOwnerSerializerExtension)
+  end
   REST::StatusSerializer.include(LocalOnlyPosts::StatusSerializerExtension)
   REST::V1::InstanceSerializer.prepend(LongPost::InstanceSerializerExtension)
   REST::InstanceSerializer.prepend(LongPost::InstanceSerializerExtension)
   StatusLengthValidator.prepend(LongPost::StatusLengthValidatorPatch)
+  DisallowedHashtagsValidator.prepend(NewsmastMastodon::Overrides::DisallowedHashtagsValidatorExtension)
 
   # --- Filter / Controller overrides ---
   AccountStatusesFilter.prepend(NewsmastMastodon::Overrides::ExtendedAccountStatusesFilter)
@@ -64,6 +99,7 @@ Rails.application.config.to_prepare do
   Api::V1::AccountsController.prepend(NewsmastMastodon::Concerns::AccountsCreation)
   Api::V1::Accounts::CredentialsController.prepend(NewsmastMastodon::Concerns::AccountsUpdate)
   Api::V1::StatusesController.prepend(NewsmastMastodon::Api::V1::StatusesControllerExtension)
+  Api::V1::Statuses::ContextsController.prepend(NewsmastMastodon::Overrides::ContextsControllerExtension)
   Api::V1::Accounts::StatusesController.prepend(NewsmastMastodon::Overrides::AccountStatusesControllerExtension)
   Api::V1::ScheduledStatusesController.prepend(NewsmastMastodon::Overrides::ScheduledStatusesController)
   Api::V1::NotificationsController.prepend(NewsmastMastodon::Overrides::NotificationV1ExtendedController)

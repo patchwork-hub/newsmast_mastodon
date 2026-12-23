@@ -1,0 +1,67 @@
+name: CI performance
+
+# Measures CI from the runs that GitHub keeps and writes the report to the job
+# summary and an artifact. Read-only. See docs/ci/performance.md.
+#
+# Fails when a run couldn't be read, because the numbers are then incomplete.
+# GitHub runs the schedule on the default branch only, but the report covers the
+# runs of every branch.
+
+on:
+  workflow_dispatch:
+    inputs:
+      since:
+        description: "Only runs created since this date (YYYY-MM-DD), such as the day of a change to CI. Empty reads the newest runs."
+        required: false
+        type: string
+        default: ""
+  schedule:
+    - cron: "43 13 * * 1"
+
+permissions:
+  contents: read
+  actions: read
+  checks: read
+
+defaults:
+  run:
+    # With pipefail, so `command | tee log` fails when the command does.
+    shell: bash
+
+concurrency:
+  group: ci-performance
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+        with:
+          ruby-version: "3.4"
+
+      - name: Measure CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SINCE: ${{ inputs.since }}
+        run: |
+          mkdir -p tmp/ci-performance
+          ruby script/ci/performance_report.rb --json tmp/ci-performance/report.json ${SINCE:+--since "$SINCE"} \
+            | tee tmp/ci-performance/report.md "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ci-performance
+          path: tmp/ci-performance
+          if-no-files-found: warn
+          retention-days: 90

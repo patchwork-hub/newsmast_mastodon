@@ -1,0 +1,171 @@
+id: local-only-posts
+title: Local-only posts
+owner: "@TheNewsmastFoundation/newsmast"
+criticality: critical
+covers:
+  routes:
+    local_only_posts: [ getLocalOnlySetting ]
+scenarios:
+  - id: LOCAL-001
+    expected: Only people signed in on this server can read a local-only post. Visitors, other servers and remote accounts can't, on any of its addresses.
+    required_suites: [ host_request ]
+    cases:
+      - id: LOCAL-001.1
+        suite: host_request
+        file: spec/requests/local_only_visibility_spec.rb
+        name: Who can read local-only posts the post itself is not found by visitors and other servers, on any of its addresses
+      - id: LOCAL-001.2
+        suite: host_request
+        file: spec/requests/local_only_visibility_spec.rb
+        name: Who can read local-only posts the post itself is shown to people signed in on this server
+      - id: LOCAL-001.3
+        suite: host_request
+        file: spec/requests/local_only_visibility_spec.rb
+        name: Who can read local-only posts the post itself is allowed for local accounts only, even when a remote account follows or is mentioned
+      - id: LOCAL-001.4
+        suite: host_request
+        file: spec/requests/local_only_visibility_spec.rb
+        name: Who can read local-only posts the post itself keeps the visibility rules of local-only posts between local accounts
+      - id: LOCAL-001.5
+        suite: host_request
+        file: spec/requests/local_only_visibility_spec.rb
+        name: Who can read local-only posts the post itself leaves other posts readable by everyone
+      - id: LOCAL-001.6
+        suite: host_request
+        file: spec/requests/local_only_visibility_spec.rb
+        name: Who can read local-only posts the post itself is not embeddable
+
+  - id: LOCAL-002
+    expected: Lists, feeds and collections that visitors or other servers can read leave local-only posts out.
+    required_suites: [ host_request ]
+    cases:
+      - id: LOCAL-002.1
+        suite: host_request
+        file: spec/requests/local_only_visibility_spec.rb
+        name: Who can read local-only posts API lists leave it out for visitors
+      - id: LOCAL-002.2
+        suite: host_request
+        file: spec/requests/local_only_visibility_spec.rb
+        name: Who can read local-only posts API lists include it for people signed in on this server
+      - id: LOCAL-002.3
+        suite: host_request
+        file: spec/requests/local_only_visibility_spec.rb
+        name: Who can read local-only posts ActivityPub collections leave it out of the outbox
+      - id: LOCAL-002.4
+        suite: host_request
+        file: spec/requests/local_only_visibility_spec.rb
+        name: Who can read local-only posts ActivityPub collections leave it out of the pinned posts
+      - id: LOCAL-002.5
+        suite: host_request
+        file: spec/requests/local_only_visibility_spec.rb
+        name: Who can read local-only posts ActivityPub collections leave it out of the replies to a federated post
+      - id: LOCAL-002.6
+        suite: host_request
+        file: spec/requests/local_only_visibility_spec.rb
+        name: Who can read local-only posts RSS leaves it out of the feeds of the account and the hashtag
+      - id: LOCAL-002.7
+        suite: host_request
+        file: spec/requests/local_only_visibility_spec.rb
+        name: Who can read local-only posts is not the top post of a shared annual report
+
+  - id: LOCAL-003
+    expected: A local-only post, its edits and its poll results are never sent to another server.
+    required_suites: [ host_request, host_spec, host_browser ]
+    cases:
+      - id: LOCAL-003.1
+        suite: host_request
+        file: spec/requests/local_only_visibility_spec.rb
+        name: Who can read local-only posts what this server sends out has no poll results, edits or posts of it
+      - id: LOCAL-003.2
+        suite: host_request
+        file: spec/requests/local_only_visibility_spec.rb
+        name: Who can read local-only posts what this server sends out has no request to quote a remote post in it, which would carry its text
+      - id: LOCAL-003.3
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/post_status_service_extension_spec.rb
+        name: "NewsmastMastodon::Overrides::PostStatusServiceExtension skips ActivityPub distribution when status is local_only"
+      - id: LOCAL-003.4
+        suite: host_browser
+        file: spec/browser/composer_spec.rb
+        name: The composer sends a post to other servers unless the author keeps it local
+
+  - id: LOCAL-004
+    expected: A post stays local-only when it is edited, redrafted, boosted or answered.
+    required_suites: [ host_browser, host_spec, staging_rehearsal ]
+    cases:
+      - id: LOCAL-004.1
+        suite: host_browser
+        file: spec/browser/composer_spec.rb
+        name: The composer marks a local only post on its page, and keeps it local after an edit
+      - id: LOCAL-004.2
+        suite: host_browser
+        file: spec/browser/composer_spec.rb
+        name: The composer keeps a local only post local when it is redrafted
+      - id: LOCAL-004.3
+        suite: host_browser
+        file: spec/browser/composer_spec.rb
+        name: The composer keeps a reply to a local only post local, and then goes back to the author's choice
+      - id: LOCAL-004.4
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/update_status_service_extension_spec.rb
+        name: "NewsmastMastodon::Overrides::UpdateStatusServiceExtension preserves :local_only on status updates"
+      - id: LOCAL-004.5
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/reblog_service_extension_spec.rb
+        name: "NewsmastMastodon::Overrides::ReblogServiceExtension respects :local_only when reblogging"
+      - id: LOCAL-004.6
+        suite: staging_rehearsal
+        name: local-only
+
+  - id: LOCAL-005
+    expected: The composer offers the choice only while the server allows local-only posts, and sends what the author chose.
+    required_suites: [ host_browser, host_request, web_component ]
+    cases:
+      - id: LOCAL-005.1
+        suite: host_browser
+        file: spec/browser/composer_spec.rb
+        name: The composer offers no choice when local only posts are off
+      - id: LOCAL-005.2
+        suite: host_request
+        file: spec/requests/local_only_posts_spec.rb
+        name: LocalOnlyPosts GET /api/v1/local_only_posts/getLocalOnlySetting returns server-level setting
+      - id: LOCAL-005.3
+        suite: web_component
+        file: spec/javascript/host/newsmast_local_only-test.jsx
+        name: "<FederatedDropdown /> gives each choice its own label and description from en.json"
+      - id: LOCAL-005.4
+        suite: web_component
+        file: spec/javascript/host/newsmast_local_only-test.jsx
+        name: "<FederatedDropdown /> reports the local-only choice"
+      - id: LOCAL-005.5
+        suite: web_component
+        file: spec/javascript/host/newsmast_local_only-test.jsx
+        name: posting sends local_only for a local-only post
+      - id: LOCAL-005.6
+        suite: web_component
+        file: spec/javascript/host/newsmast_local_only-test.jsx
+        name: posting sends a federated post without local_only
+
+  - id: LOCAL-006
+    expected: Apps and moderators can see whether a post, also a quoted one, is local-only.
+    required_suites: [ host_spec, host_browser, staging_rehearsal ]
+    cases:
+      - id: LOCAL-006.1
+        suite: host_spec
+        file: spec/serializers/status_serializer_extension_spec.rb
+        name: "LocalOnlyPosts::StatusSerializerExtension includes :local_only field in status JSON"
+      - id: LOCAL-006.2
+        suite: host_spec
+        file: spec/serializers/status_serializer_extension_spec.rb
+        name: "LocalOnlyPosts::StatusSerializerExtension includes :local_only for a quoted post too"
+      - id: LOCAL-006.3
+        suite: host_spec
+        file: spec/serializers/status_serializer_extension_spec.rb
+        name: "LocalOnlyPosts::StatusSerializerExtension leaves out a quoted local-only post for visitors who aren't signed in"
+      - id: LOCAL-006.4
+        suite: host_browser
+        file: spec/browser/admin_spec.rb
+        name: Administration marks local only posts for moderators
+      - id: LOCAL-006.5
+        suite: staging_rehearsal
+        name: fix-quote-local-only

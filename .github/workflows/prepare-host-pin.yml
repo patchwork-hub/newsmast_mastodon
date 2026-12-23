@@ -1,0 +1,270 @@
+name: Prepare host pin
+
+# Turns a released gem into one reviewable change for the Mastodon host
+# (docs/internal/mastodon-upgrade/release.md, "Hand the release to the host").
+# It verifies the release again, generates the host twice from the official
+# Mastodon tag, runs the gem's specs in it, and uploads a patch with a pull
+# request description. It only reads: a maintainer applies the patch, signs the
+# commit and opens the pull request. Nothing is merged or deployed.
+#
+# A pull request that changes this workflow rehearses it with the newest
+# release on its line: it generates and checks the host, and stops there.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Released gem tag (vX.Y.Z.N)"
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - .github/workflows/prepare-host-pin.yml
+      - script/release/generate_host.sh
+      - script/ci/use_local_gem_in_host.rb
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prepare-host-pin-${{ inputs.tag || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: valkey/valkey:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      HOST_REPO: patchwork-hub/patchwork-mastodon
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_USER: postgres
+      DB_PASS: postgres
+      REDIS_URL: redis://localhost:6379/0
+      BUNDLE_PATH: ${{ github.workspace }}/bundle
+      BUNDLE_FROZEN: "false"
+      BUNDLE_DEPLOYMENT: "false"
+      BUNDLE_WITHOUT: production
+      EVIDENCE: ${{ github.workspace }}/evidence
+
+    steps:
+      # With all tags: the host check reads the gem's files from the release tag.
+      - name: Checkout gem
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          path: gem
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Choose the release
+        id: target
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          tag="$INPUT_TAG"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            line="$(ruby -r ./gem/lib/newsmast_mastodon/version -e 'print NewsmastMastodon::VERSION[/\A\d+\.\d+\.\d+/]')"
+            tag="$(git -C gem tag --list "v${line}.*" --sort=-version:refname | sed -n 1p)"
+          fi
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'${tag}' is not a release tag (vX.Y.Z.N)."
+            exit 1
+          fi
+          version="${tag#v}"
+          { echo "tag=${tag}"; echo "version=${version%.*}"; } >> "$GITHUB_OUTPUT"
+
+      # With history, to check that the host's branch is based on this tag.
+      - name: Checkout the upstream Mastodon
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          repository: mastodon/mastodon
+          ref: refs/tags/v${{ steps.target.outputs.version }}
+          path: candidate
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Checkout the upstream Mastodon for the second generation
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          repository: mastodon/mastodon
+          ref: refs/tags/v${{ steps.target.outputs.version }}
+          path: reference
+          persist-credentials: false
+
+      - name: Setup runtime
+        uses: ./gem/.github/actions/setup
+        with:
+          ruby-version: .ruby-version
+          working-directory: candidate
+          bundler-cache: "false"
+          extra-packages: libicu-dev libpq-dev libvips42
+
+      # After the Ruby setup: the scripts need Ruby 3.3 or later for Prism.
+      - name: Verify the release
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.target.outputs.tag }}
+        run: ruby gem/script/release/prepare_host_pin.rb verify --tag "$TAG" --out "$EVIDENCE/release.json"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: candidate/.nvmrc
+          package-manager-cache: false
+
+      - name: Enable Yarn
+        run: |
+          command -v corepack || npm install --global corepack
+          corepack enable
+
+      - name: Generate the host
+        env:
+          DB_NAME: candidate
+          TAG: ${{ steps.target.outputs.tag }}
+        run: gem/script/release/generate_host.sh candidate "$TAG"
+
+      - name: Generate the host again
+        env:
+          DB_NAME: reference
+          TAG: ${{ steps.target.outputs.tag }}
+        run: gem/script/release/generate_host.sh reference "$TAG"
+
+      - name: Check the host modification policy
+        env:
+          TAG: ${{ steps.target.outputs.tag }}
+        run: |
+          code=0
+          result="$(ruby gem/bin/check-host-diff candidate --upstream "${TAG%.*}" --release "$TAG" --reference reference 2>&1)" || code=$?
+          echo "$result"
+          if [ "$code" != 0 ]; then echo "::error::${result//$'\n'/%0A}"; fi
+          exit "$code"
+
+      # In a copy, so that nothing the specs write reaches the patch. The specs
+      # come from the gem that Bundler installed for the pin, not a checkout.
+      - name: Run the gem's specs in the generated host
+        env:
+          RAILS_ENV: test
+          DB_NAME: tested
+          BUNDLE_GEMFILE: ${{ github.workspace }}/tested/Gemfile
+          MASTODON_ROOT: ${{ github.workspace }}/tested
+          NEWSMAST_STRICT_HOST_BOOT: "1"
+          NEWSMAST_SPEC_IDENTITY_PATH: ${{ github.workspace }}/evidence/specs/identity.json
+        run: |
+          mkdir -p "$EVIDENCE/specs"
+          rsync -a --exclude .git --exclude node_modules reference/ tested/
+          (cd tested && bin/rails db:prepare)
+          installed="$(cd tested && bundle show newsmast_mastodon)"
+          cd "$installed"
+          # Bundler rewrites the gemspec of a Git gem when it installs it, and
+          # the specs read it as released.
+          git checkout --quiet HEAD -- newsmast_mastodon.gemspec
+          code=0
+          bundle exec rspec --format progress --format json --out "$EVIDENCE/specs/results.json" 2>&1 \
+            | tee "$EVIDENCE/specs/console.log" || code=${PIPESTATUS[0]}
+          echo "$code" > "$EVIDENCE/specs/exit-code"
+
+      - name: Check the spec results
+        env:
+          MASTODON_VERSION: ${{ steps.target.outputs.version }}
+          TAG: ${{ steps.target.outputs.tag }}
+        run: |
+          # v4.7.7.0 can't record which environment ran its specs. A rehearsal
+          # accepts that when the specs pass; a handoff never does.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$(cat "$EVIDENCE/specs/exit-code")" = 0 ] &&
+            ! git -C gem grep --quiet NEWSMAST_SPEC_IDENTITY_PATH "$TAG" -- spec/rails_helper.rb; then
+            echo "::warning::The specs of ${TAG} passed, but it predates the suite identity, so this is no evidence for a handoff."
+            exit 0
+          fi
+          ruby gem/script/ci/check_spec_results.rb --suite host \
+            --results "$EVIDENCE/specs/results.json" \
+            --identity "$EVIDENCE/specs/identity.json" \
+            --exit-code "$(cat "$EVIDENCE/specs/exit-code")" \
+            --log "$EVIDENCE/specs/console.log" \
+            --evidence-dir "$EVIDENCE/checked" \
+            --expect-mastodon-version "$MASTODON_VERSION"
+
+      # A public repository, so this needs no token. ls-remote exits with 2
+      # only when the branch doesn't exist; then the patch is against the tag.
+      - name: Fetch the host's snapshot branch
+        id: base
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          BRANCH: patchwork-mastodon-${{ steps.target.outputs.version }}
+        run: |
+          code=0
+          git ls-remote --exit-code --heads "https://github.com/${HOST_REPO}.git" "refs/heads/${BRANCH}" || code=$?
+          if [ "$code" = 0 ]; then
+            git -C candidate fetch --no-tags "https://github.com/${HOST_REPO}.git" "refs/heads/${BRANCH}:refs/host/base"
+            echo "ref=refs/host/base" >> "$GITHUB_OUTPUT"
+          elif [ "$code" = 2 ]; then
+            echo "::notice::${HOST_REPO} has no ${BRANCH} yet; the patch is against the upstream tag."
+          else
+            exit "$code"
+          fi
+
+      - name: Write the handoff
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          TAG: ${{ steps.target.outputs.tag }}
+          BASE: ${{ steps.base.outputs.ref }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ruby gem/script/release/prepare_host_pin.rb handoff --tag "$TAG" \
+            --release "$EVIDENCE/release.json" --host candidate --reference reference \
+            --specs "$EVIDENCE/checked/summary.json" --gem-root gem --out "$EVIDENCE/handoff" \
+            ${BASE:+--base "$BASE"}
+          if [ -f "$EVIDENCE/handoff/APPLY.md" ]; then
+            cat "$EVIDENCE/handoff/APPLY.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the handoff
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: host-pin-${{ steps.target.outputs.tag }}
+          path: ${{ env.EVIDENCE }}/handoff
+          if-no-files-found: warn
+
+      - name: Upload the spec evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: host-pin-specs-${{ steps.target.outputs.tag }}
+          path: ${{ env.EVIDENCE }}/checked
+          if-no-files-found: ignore

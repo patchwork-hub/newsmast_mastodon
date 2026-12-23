@@ -55,41 +55,15 @@ jobs:
           set -euo pipefail
 
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            BASE_SHA="$PR_BASE_SHA"
-            LABELS="$PR_LABELS"
+            export BASE_SHA="$PR_BASE_SHA" LABELS="$PR_LABELS"
           else
-            BASE_SHA="$PUSH_BEFORE_SHA"
+            export BASE_SHA="$PUSH_BEFORE_SHA"
             # Labels of the pull request(s) the pushed commit came from.
             LABELS=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/pulls" --jq '[.[].labels[].name]')
+            export LABELS
           fi
 
-          if echo "$LABELS" | grep -q '"no-changelog"'; then
-            echo "✅ Skipped: pull request is labelled no-changelog"
-            exit 0
-          fi
-
-          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
-            echo "✅ No previous commit to compare against"
-            exit 0
-          fi
-
-          CHANGED_FILES=$(git diff --name-only "$BASE_SHA"...HEAD)
-          echo "Changed files:"
-          echo "$CHANGED_FILES"
-
-          # Check if any code or behavior files changed
-          CODE_CHANGES=$(echo "$CHANGED_FILES" | grep -E '^(app/|lib/|bin/|db/|spec/|Gemfile|newsmast_mastodon\.gemspec|Rakefile|\.github/workflows)' || true)
-
-          # Check if CHANGELOG.md was updated
-          CHANGELOG_CHANGED=$(echo "$CHANGED_FILES" | grep -E '^CHANGELOG\.md$' || true)
-
-          if [ -n "$CODE_CHANGES" ] && [ -z "$CHANGELOG_CHANGED" ]; then
-            echo "❌ CHANGELOG.md must be updated when code or behavior changes."
-            echo "Changed code files:"
-            echo "$CODE_CHANGES"
-            exit 1
-          fi
-          echo "✅ Changelog policy passed"
+          ruby script/ci/changelog_policy.rb
 
   release-flow:
     runs-on: ubuntu-latest
@@ -201,13 +175,46 @@ jobs:
         with:
           ruby-version: ${{ matrix.ruby }}
 
+      # Keeps the console output and an RSpec JSON report, and records RSpec's
+      # own exit code (the step still fails with it).
       - name: Run specs
+        env:
+          NEWSMAST_SPEC_IDENTITY_PATH: tmp/spec-evidence/identity.json
+          COVERAGE_MINIMUM: ${{ matrix.ruby == '4.0' && '1' || '0' }}
         run: |
-          if [ "${{ matrix.ruby }}" = "4.0" ]; then
-            COVERAGE_MINIMUM=1 bundle exec rspec --format documentation
-          else
-            bundle exec rspec --format documentation
-          fi
+          mkdir -p tmp/spec-evidence
+          set +e
+          bundle exec rspec --format documentation --format json --out tmp/spec-evidence/results.json 2>&1 \
+            | tee tmp/spec-evidence/console.log
+          code=${PIPESTATUS[0]}
+          echo "$code" > tmp/spec-evidence/exit-code
+          exit "$code"
+
+      # Fails on an empty or all-pending suite, a pending example that
+      # config/upgrade_policy.yml doesn't allow, or a report that doesn't add up.
+      - name: Check spec results
+        if: ${{ !cancelled() }}
+        run: |
+          ruby script/ci/check_spec_results.rb --suite standalone \
+            --results tmp/spec-evidence/results.json \
+            --identity tmp/spec-evidence/identity.json \
+            --exit-code "$(cat tmp/spec-evidence/exit-code 2>/dev/null)" \
+            --log tmp/spec-evidence/console.log \
+            --evidence-dir tmp/spec-evidence/checked
+
+      - name: Record where this evidence comes from
+        if: ${{ !cancelled() }}
+        env:
+          ARTIFACT: spec-evidence-standalone-ruby-${{ matrix.ruby }}
+        run: ruby script/ci/evidence_provenance.rb --dir tmp/spec-evidence/checked --artifact "$ARTIFACT" --gem .
+
+      - name: Upload spec evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: spec-evidence-standalone-ruby-${{ matrix.ruby }}
+          path: tmp/spec-evidence/checked
+          if-no-files-found: warn
 
       - name: Upload coverage report
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -285,7 +292,32 @@ jobs:
             spec/models/newsmast_mastodon/notification_token_spec.rb \
             spec/models/newsmast_mastodon/community_spec.rb \
             spec/lib/newsmast_mastodon/schema_load_migrations_spec.rb \
-            --format documentation
+            --format documentation \
+            --format json --out tmp/spec-evidence/results.json
+
+      # feature-coverage reads which examples were skipped here.
+      - name: Record the tested commit
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p tmp/spec-evidence
+          ruby script/ci/revisions.rb . > tmp/spec-evidence/revisions.json
+
+      - name: Record where this evidence comes from
+        if: ${{ !cancelled() }}
+        env:
+          ARTIFACT: spec-evidence-postgres-subset
+        run: ruby script/ci/evidence_provenance.rb --dir tmp/spec-evidence --artifact "$ARTIFACT" --gem .
+
+      - name: Upload spec evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: spec-evidence-postgres-subset
+          path: |
+            tmp/spec-evidence/results.json
+            tmp/spec-evidence/revisions.json
+            tmp/spec-evidence/provenance.json
+          if-no-files-found: warn
 
   # Upgrade-safety gates. These are static checks (no DB/services needed) that
   # protect every Mastodon upgrade cycle — see docs/internal/mastodon-upgrade/RUNBOOK.md.
@@ -357,6 +389,8 @@ jobs:
   # specs that need Mastodon models, Fabricators and routes run instead of
   # being skipped. A different host can be chosen with workflow_dispatch.
   host-integration:
+    # Starts only once the quick checks of a pull request have passed.
+    needs: verification-scope
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -426,7 +460,7 @@ jobs:
           ruby-version: .ruby-version
           working-directory: host
           bundler-cache: "false"
-          extra-packages: libicu-dev libpq-dev libvips-dev
+          extra-packages: libicu-dev libpq-dev libvips42
 
       - name: Cache host gems
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -468,12 +502,231 @@ jobs:
             exit 1
           fi
 
+      # The host may differ from the upstream checkout only by what installing
+      # the gem generates (docs/internal/mastodon-upgrade/RUNBOOK.md). Here
+      # the host pins this checkout by path, so this is development mode.
+      - name: Check the host differs from upstream only by generated files
+        run: ruby gem/bin/check-host-diff host --upstream HEAD
+
       - name: Run gem specs in host mode
         working-directory: gem
         env:
           MASTODON_ROOT: ${{ github.workspace }}/host
           NEWSMAST_STRICT_HOST_BOOT: "1"
-        run: bundle exec rspec --format progress
+          NEWSMAST_SPEC_IDENTITY_PATH: ${{ github.workspace }}/gem/tmp/spec-evidence/identity.json
+        run: |
+          mkdir -p tmp/spec-evidence
+          set +e
+          bundle exec rspec --format progress --format json --out tmp/spec-evidence/results.json 2>&1 \
+            | tee tmp/spec-evidence/console.log
+          code=${PIPESTATUS[0]}
+          echo "$code" > tmp/spec-evidence/exit-code
+          exit "$code"
+
+      # Fails unless the host really booted (strict mode, engine loaded, the
+      # expected Mastodon version), examples ran, and every pending example is
+      # an unexpired host exception in config/upgrade_policy.yml. Required
+      # regressions must pass. A manual run against another ref skips only the
+      # version comparison.
+      - name: Check host spec results
+        if: ${{ !cancelled() }}
+        working-directory: gem
+        env:
+          EXPECT_MASTODON_VERSION: ${{ !inputs.host_mastodon_ref && steps.target.outputs.version || '' }}
+        run: |
+          ruby script/ci/check_spec_results.rb --suite host \
+            --results tmp/spec-evidence/results.json \
+            --identity tmp/spec-evidence/identity.json \
+            --exit-code "$(cat tmp/spec-evidence/exit-code 2>/dev/null)" \
+            --log tmp/spec-evidence/console.log \
+            --inventory tmp/spec-evidence/inventory.json \
+            --evidence-dir tmp/spec-evidence/checked \
+            ${EXPECT_MASTODON_VERSION:+--expect-mastodon-version "$EXPECT_MASTODON_VERSION"}
+
+      - name: Record where this evidence comes from
+        if: ${{ !cancelled() }}
+        env:
+          ARTIFACT: spec-evidence-host
+        run: ruby gem/script/ci/evidence_provenance.rb --dir gem/tmp/spec-evidence/checked --artifact "$ARTIFACT" --gem gem --host host
+
+      - name: Upload host spec evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: spec-evidence-host
+          path: gem/tmp/spec-evidence/checked
+          if-no-files-found: warn
+
+  # Whether this change can affect an upgrade or a deployment. Pull requests
+  # that only touch documentation or repository settings skip the two jobs
+  # below, and so do pushes to main. The rules are in script/ci/verification_scope.rb.
+  #
+  # The long jobs wait for this one, so it also runs the quick checks of a pull
+  # request: an invalid one fails here and starts none of them. A push skips
+  # those checks, because a release branch is verified in any case. For the same
+  # reason this job has no `if:` or `needs:`: GitHub also skips the jobs that
+  # come after a skipped one.
+  verification-scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      applies: ${{ steps.scope.outputs.applies }}
+      frontend_reuse: ${{ steps.scope.outputs.frontend_reuse }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # --no-renames also lists the old path of a moved file.
+      - name: Decide whether the upgrade verification applies
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          CHANGED_FILES=""
+          if [ -n "$BASE_SHA" ]; then
+            CHANGED_FILES="$(git diff --name-only --no-renames "$BASE_SHA"...HEAD)"
+          fi
+          export CHANGED_FILES
+          ruby script/ci/verification_scope.rb
+
+      # changelog-policy and release-flow report the same problems under their
+      # own names. Every check runs, so one push can fix them all.
+      - name: Check the pull request before the long jobs start
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
+        run: |
+          git fetch --force --tags origin
+          failed=0
+          ruby script/ci/changelog_policy.rb || failed=1
+          PR_LABELS="$LABELS" ruby script/ci/check_release_flow.rb "$BASE_REF" "$HEAD_REF" "$BASE_SHA" "$HEAD_SHA" || failed=1
+          ruby script/ci/preflight.rb || failed=1
+          exit "$failed"
+
+  upgrade-verification:
+    needs: verification-scope
+    if: ${{ needs.verification-scope.outputs.applies == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/upgrade-verification.yml
+
+  staging-smoke:
+    needs: verification-scope
+    if: ${{ needs.verification-scope.outputs.applies == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/staging-smoke.yml
+
+  # Only for pull requests that change how the tests' frontend is built, saved
+  # or reused. The workflow also runs every week.
+  frontend-reuse:
+    needs: verification-scope
+    if: ${{ needs.verification-scope.outputs.frontend_reuse == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/frontend-reuse.yml
+
+  # Whether the jobs above have shown every feature in config/features to work
+  # (docs/ci/features.md). It runs even when one of them failed, because the
+  # report then says what that leaves open.
+  feature-coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs:
+      - test
+      - test-postgres-subset
+      - host-integration
+      - verification-scope
+      - upgrade-verification
+      - staging-smoke
+    if: ${{ !cancelled() && needs.verification-scope.result == 'success' && needs.verification-scope.outputs.applies == 'true' }}
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+        with:
+          ruby-version: "3.4"
+
+      # One directory for each artifact. A job that ended early has none, and
+      # its cases are then reported as not run.
+      - name: Download the specs' results
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: spec-evidence-*
+          path: ${{ runner.temp }}/evidence
+
+      - name: Download the upgrade verification's results
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: verification-*
+          path: ${{ runner.temp }}/evidence
+
+      - name: Download the staging rehearsal's results
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: staging-smoke-*
+          path: ${{ runner.temp }}/evidence
+
+      # The check below fails without either. The list has every attempt of each
+      # job, so that a failure before a pass stays visible. A job that has just
+      # ended can still be without its conclusion there, so ask again.
+      - name: Get the run's jobs and the base commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -o pipefail
+          needed=$(ruby -ryaml -rjson -e 'puts JSON.generate(YAML.safe_load_file("config/feature_suites.yml")["suites"].values.flat_map { |suite| suite["environments"].map { |entry| entry["job"] } })')
+          for try in 1 2 3 4; do
+            if gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100&filter=all" \
+              --jq '.jobs[] | {name, html_url, conclusion, run_attempt}' | jq -s . > "$RUNNER_TEMP/jobs.json"; then
+              if jq -e --argjson needed "$needed" 'all(.[] | select(.name | IN($needed[])); .conclusion != null)' "$RUNNER_TEMP/jobs.json" > /dev/null; then break; fi
+              echo "::warning::GitHub doesn't list the result of every job yet (try $try)."
+            else
+              rm -f "$RUNNER_TEMP/jobs.json"
+              echo "::warning::The list of jobs couldn't be read (try $try)."
+            fi
+            sleep 10
+          done
+          if [ -n "$BASE_SHA" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA" || echo "::warning::The base commit couldn't be fetched."
+          fi
+
+      - name: Write the feature report
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          ruby script/ci/feature_report.rb --evidence "$RUNNER_TEMP/evidence" --jobs "$RUNNER_TEMP/jobs.json" \
+            --output "$RUNNER_TEMP/features" ${BASE_SHA:+--base "$BASE_SHA"}
+
+      - name: Upload the feature report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: feature-report
+          path: ${{ runner.temp }}/features
+          if-no-files-found: warn
+
+      - name: Check that every feature has evidence
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: ruby script/ci/check_feature_coverage.rb "$RUNNER_TEMP/features/feature-results.json"
 
   ci-ok:
     runs-on: ubuntu-latest
@@ -488,17 +741,26 @@ jobs:
       - compatibility
       - override-drift
       - host-integration
+      - verification-scope
+      - upgrade-verification
+      - staging-smoke
+      - feature-coverage
+      - frontend-reuse
     if: always()
     steps:
+      - name: Checkout code
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: script/ci
+
+      # Every job must succeed. Only the skips listed in
+      # script/ci/required_jobs.rb are allowed (release-flow outside pull
+      # requests, changelog-policy on manual dispatch, upgrade-verification,
+      # staging-smoke, feature-coverage and frontend-reuse when verification-scope
+      # says they don't apply, and frontend-reuse on pushes).
       - name: Verify required CI jobs passed
         env:
           NEEDS_JSON: ${{ toJson(needs) }}
-        run: |
-          echo "$NEEDS_JSON" > needs.json
-          ruby -rjson -e '
-            results = JSON.parse(File.read("needs.json")).values.map { |v| v.fetch("result") }
-            blocked = results.any? { |r| r == "failure" || r == "cancelled" }
-            abort("One or more required CI jobs failed or were cancelled") if blocked
-            puts "All required CI jobs passed (or were skipped when not applicable)."
-          '
-
+          EVENT_NAME: ${{ github.event_name }}
+        run: ruby script/ci/check_required_jobs.rb

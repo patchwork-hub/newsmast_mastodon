@@ -1,0 +1,79 @@
+id: content-filters
+title: Content filters
+owner: "@TheNewsmastFoundation/newsmast"
+criticality: critical
+covers:
+  services:
+    - ban_status_service
+  workers:
+    - account_banned_worker
+    - ban_status_worker
+    - ban_tag_worker
+    - status_banned_worker
+scenarios:
+  - id: FILTER-001
+    expected: A post with a filtered word or hashtag isn't shown in the feeds.
+    required_suites: [ host_browser, host_spec ]
+    cases:
+      - id: FILTER-001.1
+        suite: host_browser
+        file: spec/browser/filters_and_search_spec.rb
+        name: Filters and search hides posts with a filtered keyword from the feeds
+      - id: FILTER-001.2
+        suite: host_browser
+        file: spec/browser/filters_and_search_spec.rb
+        name: Filters and search hides posts with a filtered hashtag, and no longer suggests the hashtag
+      - id: FILTER-001.3
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/ban_status_service_spec.rb
+        name: "NewsmastMastodon::BanStatusService checks status text against configured keyword filters"
+
+  - id: FILTER-002
+    expected: An edit that adds a filtered word or hashtag hides the post, also one from another server.
+    required_suites: [ host_spec ]
+    cases:
+      - id: FILTER-002.1
+        suite: host_spec
+        file: spec/integration/edited_posts_filter_spec.rb
+        name: Content filters on edited posts hides a post when an edit adds a filtered word
+      - id: FILTER-002.2
+        suite: host_spec
+        file: spec/integration/edited_posts_filter_spec.rb
+        name: Content filters on edited posts hides a post when an edit adds a filtered hashtag
+      - id: FILTER-002.3
+        suite: host_spec
+        file: spec/integration/edited_posts_filter_spec.rb
+        name: Content filters on edited posts hides a post from another server when its author adds a filtered word or hashtag
+      - id: FILTER-002.4
+        suite: host_spec
+        file: spec/integration/edited_posts_filter_spec.rb
+        name: Content filters on edited posts leaves other edits alone, and doesn't boost them to the channels again
+
+  - id: FILTER-003
+    expected: Filtered accounts and posts aren't found by a search.
+    required_suites: [ host_browser, host_spec, search_index ]
+    cases:
+      - id: FILTER-003.1
+        suite: host_browser
+        file: spec/browser/filters_and_search_spec.rb
+        name: Filters and search finds accounts, but not banned ones
+      - id: FILTER-003.2
+        suite: host_spec
+        file: spec/integration/search_spec.rb
+        name: "Account and hashtag search with local_only: false leaves out banned accounts and accounts that asked to be deleted"
+      - id: FILTER-003.3
+        suite: host_spec
+        file: spec/integration/search_spec.rb
+        name: "Account and hashtag search with local_only: true leaves out banned accounts and accounts that asked to be deleted"
+      - id: FILTER-003.4
+        suite: search_index
+        name: search
+
+  - id: FILTER-004
+    expected: A keyword matches as a word of its own.
+    required_suites: [ standalone_spec ]
+    cases:
+      - id: FILTER-004.1
+        suite: standalone_spec
+        file: spec/models/concerns/status_concern_spec.rb
+        name: "NewsmastMastodon::Concerns::StatusConcern #search_word_in_status finds the word next to punctuation, and only as a word of its own"

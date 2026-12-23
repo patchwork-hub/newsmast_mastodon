@@ -1,0 +1,187 @@
+id: registration
+title: Registration
+owner: "@TheNewsmastFoundation/newsmast"
+criticality: critical
+covers:
+  routes:
+    civicrm_role_assignments: [ create ]
+    accounts/badges: [ remove_badge ]
+  services:
+    - civicrm_membership_check_service
+    - civicrm_role_check_service
+    - auto_follow_default_accounts_service
+    - remove_pending_badge_service
+  workers:
+    - civicrm_role_assignment_worker
+  flags:
+    - ACCOUNT_SIGNUP_PENDING_STATUS_FIELD_ENABLED
+    - AUTO_FOLLOW_ENABLED
+    - CSID_MEMBERSHIP_CHECK_ENABLED
+    - CSID_ROLE_ASSIGNMENT_ENABLED
+    - WELCOME_EMAIL_DISABLED
+  modules:
+    - "Api::V1::AccountsController < MoMeHelper"
+    - "Api::V1::AccountsController < NonChannelHelper"
+    - "Api::V1::AccountsController < PatchworkHelper"
+scenarios:
+  - id: REG-001
+    expected: Someone can sign up, confirm the address and reach the home feed.
+    required_suites: [ host_browser, host_spec ]
+    cases:
+      - id: REG-001.1
+        suite: host_browser
+        file: spec/browser/accounts_spec.rb
+        name: Accounts signs up, confirms the address and reaches the home feed
+      - id: REG-001.2
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/overrides/app_sign_up_service_extension_spec.rb
+        name: "NewsmastMastodon::Overrides::AppSignUpServiceExtension#create_user! records the sign-in so the new user's home feed is populated"
+
+  - id: REG-002
+    expected: With ALLOWED_SIGNUP_EMAIL_DOMAIN, only addresses of these domains can sign up.
+    required_suites: [ host_spec ]
+    cases:
+      - id: REG-002.1
+        suite: host_spec
+        file: spec/models/concerns/user_concern_spec.rb
+        name: "NewsmastMastodon::Concerns::UserConcern accepts signup email when domain is allowed"
+      - id: REG-002.2
+        suite: host_spec
+        file: spec/models/concerns/user_concern_spec.rb
+        name: "NewsmastMastodon::Concerns::UserConcern rejects signup email when domain is not allowed"
+      - id: REG-002.3
+        suite: host_spec
+        file: spec/models/concerns/user_concern_spec.rb
+        name: "NewsmastMastodon::Concerns::UserConcern exempts only externally provisioned users belonging to the configured CAMA application"
+
+  - id: REG-003
+    expected: With CSID_MEMBERSHIP_CHECK_ENABLED, only members and allowed addresses can sign up.
+    required_suites: [ host_request, host_spec ]
+    cases:
+      - id: REG-003.1
+        suite: host_request
+        file: spec/requests/newsmast_mastodon/api/v1/accounts_registration_membership_spec.rb
+        name: NewsmastMastodon Api V1 Accounts Registration Membership POST /api/v1/accounts returns 422 when membership check fails
+      - id: REG-003.2
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/civicrm_membership_check_service_spec.rb
+        name: "NewsmastMastodon::CivicrmMembershipCheckService when membership check feature is enabled returns valid when CiviCRM finds at least one contact"
+      - id: REG-003.3
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/civicrm_membership_check_service_spec.rb
+        name: "NewsmastMastodon::CivicrmMembershipCheckService when membership check feature is enabled returns invalid when CiviCRM returns empty values"
+      - id: REG-003.4
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/civicrm_membership_check_service_spec.rb
+        name: "NewsmastMastodon::CivicrmMembershipCheckService when membership check feature is enabled returns invalid when API request fails"
+      - id: REG-003.5
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/civicrm_membership_check_service_spec.rb
+        name: "NewsmastMastodon::CivicrmMembershipCheckService when membership check feature is enabled returns valid without making API requests for allowlisted emails from env key"
+      - id: REG-003.6
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/civicrm_membership_check_service_spec.rb
+        name: "NewsmastMastodon::CivicrmMembershipCheckService when membership check feature is disabled returns valid without making an API request"
+
+  - id: REG-004
+    expected: With CSID_ROLE_ASSIGNMENT_ENABLED, a new member gets the role of the CiviCRM group, and keeps an existing role.
+    required_suites: [ host_spec, host_request ]
+    cases:
+      - id: REG-004.1
+        suite: host_spec
+        file: spec/workers/newsmast_mastodon/civicrm_role_assignment_worker_spec.rb
+        name: "NewsmastMastodon::CivicrmRoleAssignmentWorker assigns the highest-priority matching role"
+      - id: REG-004.2
+        suite: host_spec
+        file: spec/workers/newsmast_mastodon/civicrm_role_assignment_worker_spec.rb
+        name: "NewsmastMastodon::CivicrmRoleAssignmentWorker does not overwrite an existing role"
+      - id: REG-004.3
+        suite: host_spec
+        file: spec/workers/newsmast_mastodon/civicrm_role_assignment_worker_spec.rb
+        name: "NewsmastMastodon::CivicrmRoleAssignmentWorker does nothing when CiviCRM returns no matching group"
+      - id: REG-004.4
+        suite: host_spec
+        file: spec/workers/newsmast_mastodon/civicrm_role_assignment_worker_spec.rb
+        name: "NewsmastMastodon::CivicrmRoleAssignmentWorker raises for transient CiviCRM failures so Sidekiq can retry"
+      - id: REG-004.5
+        suite: host_spec
+        file: spec/controllers/newsmast_mastodon/concerns/accounts_creation_spec.rb
+        name: "NewsmastMastodon::Concerns::AccountsCreation enqueues role assignment for the newly created user"
+      - id: REG-004.6
+        suite: host_spec
+        file: spec/controllers/newsmast_mastodon/concerns/accounts_creation_spec.rb
+        name: "NewsmastMastodon::Concerns::AccountsCreation does not enqueue when role assignment is disabled"
+      - id: REG-004.7
+        suite: host_request
+        file: spec/requests/newsmast_mastodon/api/v1/civicrm_role_assignments_spec.rb
+        name: NewsmastMastodon Api V1 CivicrmRoleAssignments enqueues role assignment for the current user
+      - id: REG-004.8
+        suite: host_request
+        file: spec/requests/newsmast_mastodon/api/v1/civicrm_role_assignments_spec.rb
+        name: NewsmastMastodon Api V1 CivicrmRoleAssignments returns 401 without a token
+      - id: REG-004.9
+        suite: host_request
+        file: spec/requests/newsmast_mastodon/api/v1/civicrm_role_assignments_spec.rb
+        name: NewsmastMastodon Api V1 CivicrmRoleAssignments when CSID_ROLE_ASSIGNMENT_ENABLED is false returns 403 without enqueueing
+      - id: REG-004.10
+        suite: host_request
+        file: spec/requests/newsmast_mastodon/api/v1/civicrm_role_assignments_spec.rb
+        name: NewsmastMastodon Api V1 CivicrmRoleAssignments with a token lacking write scope returns 403
+
+  - id: REG-005
+    expected: With ACCOUNT_SIGNUP_PENDING_STATUS_FIELD_ENABLED, a new account shows that it is pending until the badge is removed.
+    required_suites: [ host_spec, host_request ]
+    cases:
+      - id: REG-005.1
+        suite: host_spec
+        file: spec/controllers/newsmast_mastodon/concerns/accounts_creation_spec.rb
+        name: "NewsmastMastodon::Concerns::AccountsCreation#add_pending_status_field adds the Pending status profile field when enabled"
+      - id: REG-005.2
+        suite: host_spec
+        file: spec/controllers/newsmast_mastodon/concerns/accounts_creation_spec.rb
+        name: "NewsmastMastodon::Concerns::AccountsCreation#add_pending_status_field leaves signup parameters unchanged when disabled"
+      - id: REG-005.3
+        suite: host_request
+        file: spec/requests/remove_badge_spec.rb
+        name: "Remove badge DELETE /api/v1/accounts/remove_badge removes only the Status: Pending field"
+      - id: REG-005.4
+        suite: host_request
+        file: spec/requests/remove_badge_spec.rb
+        name: Remove badge DELETE /api/v1/accounts/remove_badge reports when the badge is absent
+      - id: REG-005.5
+        suite: host_request
+        file: spec/requests/remove_badge_spec.rb
+        name: Remove badge DELETE /api/v1/accounts/remove_badge unauthenticated returns 401
+      - id: REG-005.6
+        suite: host_request
+        file: spec/requests/remove_badge_spec.rb
+        name: Remove badge with a read-only token DELETE /api/v1/accounts/remove_badge returns 403
+
+  - id: REG-006
+    expected: A new account follows the server's default accounts.
+    required_suites: [ host_spec ]
+    cases:
+      - id: REG-006.1
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/auto_follow_default_accounts_service_spec.rb
+        name: "NewsmastMastodon::AutoFollowDefaultAccountsService follows ordered database accounts when an enabled instance list exists"
+      - id: REG-006.2
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/auto_follow_default_accounts_service_spec.rb
+        name: "NewsmastMastodon::AutoFollowDefaultAccountsService selects only a list matching the current instance"
+      - id: REG-006.3
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/auto_follow_default_accounts_service_spec.rb
+        name: "NewsmastMastodon::AutoFollowDefaultAccountsService falls back to ENV when there is no matching instance list"
+      - id: REG-006.4
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/auto_follow_default_accounts_service_spec.rb
+        name: "NewsmastMastodon::AutoFollowDefaultAccountsService does not use ENV when the matching database list is disabled"
+
+  - id: REG-007
+    expected: With WELCOME_EMAIL_DISABLED, a new user gets no welcome mail.
+    required_suites: [ host_spec ]
+    gaps:
+      - suite: host_spec
+        reason: No test calls this yet.
+        expires: 2027-03-31

@@ -1,0 +1,72 @@
+# Reviewed input for bin/check-upgrade-impact. Copy it to
+# reports/impact-<TO_VERSION>.yml and review it in the upgrade pull request
+# like code. CI's `regressions` job needs that file: it runs every test named
+# in it and fails until each row of the matrix resolves to a test that passed.
+#
+# A test is a path to one of this gem's specs, or a mapping:
+#
+#   - suite: upstream        # one of Mastodon's own specs (default: engine)
+#     file: spec/policies/collection_policy_spec.rb
+#     description: CollectionPolicy show? denies access when owner is suspended
+#     previous:
+#       fails_with: not to grant
+#
+# Without a description, every example in the file must pass. With `previous`,
+# CI also runs that example on the previous Mastodon, where it must fail with
+# the given text in its failure message: that shows the test detects the
+# problem. Leave `previous` out when the test can't run there, and say why.
+
+# Every upstream security advisory fixed in the range. Each one gets a row,
+# whether or not an override matches it. A row is compatible only when the
+# mapped tests passed in the supplied host-suite evidence (--evidence), or a
+# reviewer decided it does not apply. Anything else blocks.
+advisories:
+  - id: GHSA-xxxx-xxxx-xxxx
+    summary: Signed ambiguous JSON-LD documents are accepted
+    url: https://github.com/mastodon/mastodon/security/advisories/GHSA-xxxx-xxxx-xxxx
+    fixed_in: [4.7.7, 4.6.13]
+    commits: [abc123def456]            # upstream commits of the fix (optional)
+    gem_refs: [spec/integration/upstream_security_spec.rb]
+    tests: [spec/integration/upstream_security_spec.rb]
+    owner: "@TheNewsmastFoundation/newsmast"
+  - id: GHSA-yyyy-yyyy-yyyy
+    summary: Admin-only issue in a feature the gem does not touch
+    fixed_in: [4.7.7]
+    decision:
+      verdict: not_applicable
+      by: "@reviewer"
+      reason: The gem neither overrides nor exposes the affected endpoint; upstream's fix ships as is.
+
+# Releases of the range whose notes you read and that fix no advisory. An upgrade
+# can skip releases (4.7.7 to 4.7.10), so each one must be listed here or be in
+# the fixed_in of an advisory above. A security fix without an advisory goes
+# under fixes.
+releases_without_advisories: [4.7.6]
+
+# The range's other fixes, from the "Fixed" section of the release notes.
+# Same rules as advisories.
+fixes:
+  - id: "41869"
+    summary: The REST API serves a suspended user's collections
+    url: https://github.com/mastodon/mastodon/pull/41869
+    tests:
+      - suite: upstream
+        file: spec/policies/collection_policy_spec.rb
+        description: CollectionPolicy show? denies access when owner is suspended
+        previous:
+          fails_with: not to grant
+
+# The other rows, by row ID (the first column of the matrix). Tests alone
+# resolve an `unknown` row. A `needs-fix` row also needs a verdict with who
+# decided and why, because passing tests don't show that a copy was re-based.
+# CI rejects a verdict without tests. Security, fix and area rows can't be
+# decided here; area rows use the tests in config/upgrade_coverage.yml.
+decisions:
+  - row: auth:app/policies/collection_policy.rb
+    tests:
+      - { suite: upstream, file: spec/policies/collection_policy_spec.rb }
+  - row: callback:Account
+    verdict: compatible
+    by: "@reviewer"
+    reason: The new after_commit only touches search indexing, which the gem leaves alone.
+    tests: [spec/models/concerns/account_concern_spec.rb]

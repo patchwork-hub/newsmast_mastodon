@@ -20,6 +20,12 @@ ROUTES = [
   [ "GET", "/api/v1/notification_tokens/get_mute_status", "notification_tokens", "get_mute_status" ],
   [ "DELETE", "/api/v1/notification_tokens/reset_device_tokens/:platform_type", "notification_tokens", "reset_device_tokens" ],
   [ "POST", "/api/v1/user_locales", "user_locales", "create" ],
+  [ "POST", "/api/v1/camfed/session", "camfed/sessions", "create" ],
+  [ "POST", "/api/v1/camfed/provision", "camfed/provisions", "create" ],
+  [ "GET", "/api/v1/camfed/usernames/:username/availability", "camfed/usernames", "availability" ],
+  [ "POST", "/api/v1/camfed/members/:sub/role", "camfed/members", "role" ],
+  [ "POST", "/api/v1/camfed/members/:sub/suspend", "camfed/members", "suspend" ],
+  [ "DELETE", "/api/v1/camfed/members/:sub", "camfed/members", "destroy" ],
   [ "GET", "/api/v1/channels/starter_packs_channels", "channels", "starter_packs_channels" ],
   [ "GET", "/api/v1/channels/:id/starter_packs_detail", "channels", "starter_packs_detail" ],
   [ "GET", "/api/v1/patchwork/alttext_settings", "patchwork/alttext_settings", "index" ],
@@ -41,6 +47,7 @@ ROUTES = [
   [ "GET", "/api/v1/timelines/@:username/feed", "timelines/feeds", "show" ],
   [ "GET", "/api/v1/timelines/for_you_custom_timeline", "timelines/for_you_custom_timeline", "show" ],
   [ "GET", "/api/v1/timelines/instances_timeline", "timelines/instances_timeline", "show" ],
+  [ "GET", "/api/v1/timelines/video_local_timeline", "timelines/video_local_timeline", "show" ],
   [ "POST", "/api/v1/custom_statuses/add_custom_boost_bot_status", "custom_statuses/custom_boost_bot_status", "add_custom_boost_bot_status" ],
   [ "POST", "/api/v1/custom_statuses/remove_custom_boost_bot_status", "custom_statuses/custom_boost_bot_status", "remove_custom_boost_bot_status" ],
   [ "GET", "/api/v1/local_only_posts/getLocalOnlySetting", "local_only_posts", "getLocalOnlySetting" ],
@@ -108,6 +115,7 @@ end
 
 def normalize_var(var_name, original)
   return ":username" if var_name == "username"
+  return ":sub" if var_name == "sub"
   return ":platform_type" if var_name == "platform_type"
   return ":status_id" if var_name == "status_id"
   return ":id" if var_name == "id"

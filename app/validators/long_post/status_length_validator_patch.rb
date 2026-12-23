@@ -23,30 +23,35 @@ module LongPost
         end
 
         def get_max_chars
-          return DEFAULT_MAX_CHARS unless patchwork_server_settings_exist?
+          return default_max_chars unless patchwork_server_settings_exist?
 
           begin
             long_post = NewsmastMastodon::ServerSetting.get_long_post("Long posts")
 
-            return DEFAULT_MAX_CHARS if long_post.nil?
-            return DEFAULT_MAX_CHARS unless long_post.value
+            return default_max_chars if long_post.nil?
+            return default_max_chars unless long_post.value
 
             optional_value = long_post.optional_value
-            return DEFAULT_MAX_CHARS if optional_value.nil? || optional_value.to_s.strip.empty?
+            return default_max_chars if optional_value.nil? || optional_value.to_s.strip.empty?
 
             max_chars = optional_value.to_i
-            return DEFAULT_MAX_CHARS if max_chars <= 0
+            return default_max_chars if max_chars <= 0
 
             max_chars
           rescue ActiveRecord::RecordNotFound
-            DEFAULT_MAX_CHARS
+            default_max_chars
           rescue ActiveRecord::StatementInvalid
-            DEFAULT_MAX_CHARS
+            default_max_chars
           rescue NoMethodError
-            DEFAULT_MAX_CHARS
+            default_max_chars
           rescue StandardError
-            DEFAULT_MAX_CHARS
+            default_max_chars
           end
+        end
+
+        # Mastodon's own limit, unless the server setting raises it.
+        def default_max_chars
+          self.class.const_defined?(:MAX_CHARS) ? self.class::MAX_CHARS : DEFAULT_MAX_CHARS
         end
       end
     end

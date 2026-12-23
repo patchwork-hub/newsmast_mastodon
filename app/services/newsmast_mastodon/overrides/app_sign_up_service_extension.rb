@@ -47,6 +47,15 @@ module NewsmastMastodon
           )
         )
         @user.skip_confirmation!
+        create_account_owner!
+      end
+
+      # Runs inside the signup transaction, so an invalid owner rolls the user back.
+      def create_account_owner!
+        owner_params = NewsmastMastodon::AccountOwnershipService.owner_params(@params)
+        return if owner_params.empty?
+
+        NewsmastMastodon::AccountOwnershipService.new.call(@user.account, owner_params)
       end
 
       def determine_user_role(waitlist_entry)
@@ -94,7 +103,10 @@ module NewsmastMastodon
       end
 
       def account_params
-        super.merge(@params.slice(:fields_attributes))
+        attributes = super.merge(@params.slice(:fields_attributes))
+        owner_params = NewsmastMastodon::AccountOwnershipService.owner_params(@params)
+        attributes[:display_name] = @params[:brand_name] if owner_params[:authenticated_owner] == true && !@params[:brand_name].nil?
+        attributes
       end
     end
   end

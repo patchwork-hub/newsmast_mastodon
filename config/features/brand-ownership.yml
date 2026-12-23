@@ -1,0 +1,103 @@
+id: brand-ownership
+title: Owners of brand accounts
+owner: "@TheNewsmastFoundation/newsmast"
+criticality: critical
+covers:
+  services:
+    - account_ownership_service
+  flags:
+    - BRAND_ACCOUNT_OWNERSHIP_ENABLED
+  modules:
+    - "REST::AccountSerializer < Overrides::AccountOwnerSerializerExtension"
+scenarios:
+  - id: BRAND-001
+    expected: Someone can sign up a brand account with its authenticated owner. An incomplete owner creates nothing.
+    required_suites: [ host_request ]
+    cases:
+      - id: BRAND-001.1
+        suite: host_request
+        file: spec/requests/brand_account_ownership_spec.rb
+        name: Brand account ownership POST /api/v1/accounts creates the brand account with its authenticated owner
+      - id: BRAND-001.2
+        suite: host_request
+        file: spec/requests/brand_account_ownership_spec.rb
+        name: Brand account ownership POST /api/v1/accounts rejects an authenticated owner without names and creates nothing
+      - id: BRAND-001.3
+        suite: host_request
+        file: spec/requests/brand_account_ownership_spec.rb
+        name: Brand account ownership POST /api/v1/accounts rejects an invalid brand name without creating the account
+      - id: BRAND-001.4
+        suite: host_request
+        file: spec/requests/brand_account_ownership_spec.rb
+        name: Brand account ownership POST /api/v1/accounts ignores the brand name when the owner is not authenticated
+      - id: BRAND-001.5
+        suite: host_request
+        file: spec/requests/brand_account_ownership_spec.rb
+        name: Brand account ownership POST /api/v1/accounts preserves the default display name when no brand name is provided
+
+  - id: BRAND-002
+    expected: The owner can be changed with the profile. An invalid owner changes neither.
+    required_suites: [ host_request ]
+    cases:
+      - id: BRAND-002.1
+        suite: host_request
+        file: spec/requests/brand_account_ownership_spec.rb
+        name: Brand account ownership PATCH /api/v1/accounts/update_credentials sets the owner and returns it with the account
+      - id: BRAND-002.2
+        suite: host_request
+        file: spec/requests/brand_account_ownership_spec.rb
+        name: Brand account ownership PATCH /api/v1/accounts/update_credentials rolls back the profile change when the owner is invalid
+      - id: BRAND-002.3
+        suite: host_request
+        file: spec/requests/brand_account_ownership_spec.rb
+        name: Brand account ownership PATCH /api/v1/accounts/update_credentials leaves the owner untouched when owner params are not sent
+
+  - id: BRAND-003
+    expected: Apps get the owner with every local account that has one, and never for a remote or suspended account.
+    required_suites: [ host_request ]
+    cases:
+      - id: BRAND-003.1
+        suite: host_request
+        file: spec/requests/brand_account_ownership_spec.rb
+        name: Brand account ownership account JSON includes the owner in GET /api/v1/accounts/verify_credentials
+      - id: BRAND-003.2
+        suite: host_request
+        file: spec/requests/brand_account_ownership_spec.rb
+        name: "Brand account ownership account JSON includes the owner in GET /api/v1/accounts/:id"
+      - id: BRAND-003.3
+        suite: host_request
+        file: spec/requests/brand_account_ownership_spec.rb
+        name: Brand account ownership account JSON includes the owner in accounts embedded in statuses
+      - id: BRAND-003.4
+        suite: host_request
+        file: spec/requests/brand_account_ownership_spec.rb
+        name: Brand account ownership account JSON includes the owner in muted accounts
+      - id: BRAND-003.5
+        suite: host_request
+        file: spec/requests/brand_account_ownership_spec.rb
+        name: Brand account ownership account JSON omits the owner for remote accounts
+      - id: BRAND-003.6
+        suite: host_request
+        file: spec/requests/brand_account_ownership_spec.rb
+        name: Brand account ownership account JSON omits the owner for suspended accounts
+      - id: BRAND-003.7
+        suite: host_request
+        file: spec/requests/brand_account_ownership_spec.rb
+        name: Brand account ownership account JSON omits the owner for accounts without one
+
+  - id: BRAND-004
+    expected: Without BRAND_ACCOUNT_OWNERSHIP_ENABLED, no owner is recorded or shown.
+    required_suites: [ host_request, host_spec ]
+    cases:
+      - id: BRAND-004.1
+        suite: host_request
+        file: spec/requests/brand_account_ownership_spec.rb
+        name: Brand account ownership POST /api/v1/accounts when the feature is disabled signs up without recording an owner
+      - id: BRAND-004.2
+        suite: host_request
+        file: spec/requests/brand_account_ownership_spec.rb
+        name: Brand account ownership account JSON when the feature is disabled omits the owner
+      - id: BRAND-004.3
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/account_ownership_service_spec.rb
+        name: "NewsmastMastodon::AccountOwnershipService#call when the feature is disabled leaves the account unchanged"

@@ -1,0 +1,197 @@
+name: Frontend reuse
+
+# Tests .github/actions/test-frontend, which the jobs of the upgrade
+# verification use, on both of its paths: the action builds the frontend in one
+# clean Mastodon, then reuses the saved build in a second one. Nobody has to
+# re-run a pull request to see the second path.
+#
+# ci.yml calls this workflow for the pull requests that change what the reuse
+# depends on (FRONTEND_REUSE in script/ci/verification_scope.rb), and ci-ok
+# requires it there. GitHub runs the schedule on the default branch only.
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: "26 13 * * 2"
+
+permissions:
+  contents: read
+
+concurrency:
+  # github.workflow is the caller's name, so a manual run doesn't cancel CI's.
+  group: frontend-reuse-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    # With pipefail, so `command | tee log` fails when the command does.
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: valkey/valkey:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    # As in the jobs that use the action.
+    env:
+      RAILS_ENV: test
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_USER: postgres
+      DB_PASS: postgres
+      REDIS_URL: redis://localhost:6379/0
+      BUNDLE_PATH: ${{ github.workspace }}/bundle
+      BUNDLE_FROZEN: "false"
+      BUNDLE_DEPLOYMENT: "false"
+      BUNDLE_WITHOUT: development:production
+
+    steps:
+      - name: Checkout gem
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          path: gem
+          persist-credentials: false
+
+      - name: Read the target version
+        id: target
+        working-directory: gem
+        run: |
+          version=$(ruby -e 'print Gem::Specification.load("newsmast_mastodon.gemspec").metadata.fetch("mastodon_version_requirement")')
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      # --- The first host: build ---
+
+      - name: Checkout Mastodon for the build
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          repository: mastodon/mastodon
+          ref: v${{ steps.target.outputs.version }}
+          path: host
+          persist-credentials: false
+
+      - name: Cache host gems
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: bundle
+          key: frontend-reuse-gems-${{ runner.os }}-${{ hashFiles('host/.ruby-version', 'host/Gemfile.lock', 'gem/newsmast_mastodon.gemspec') }}
+          restore-keys: |
+            frontend-reuse-gems-${{ runner.os }}-
+
+      - name: Setup runtime
+        uses: ./gem/.github/actions/setup
+        with:
+          ruby-version: .ruby-version
+          working-directory: host
+          bundler-cache: "false"
+          extra-packages: libicu-dev libpq-dev libvips42
+
+      # The extra file is new in every attempt and part of the key, so the first
+      # host never finds a build, and the second finds only the first one's.
+      - name: Install the gem into the first host
+        working-directory: host
+        run: |
+          ruby ../gem/script/ci/use_local_gem_in_host.rb . ../gem
+          bundle install --jobs 4
+          bin/rails newsmast_mastodon:install
+          echo "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" > frontend-reuse-check
+
+      - name: Build the frontend
+        id: built
+        uses: ./gem/.github/actions/test-frontend
+        with:
+          working-directory: host
+
+      # --- The second host: reuse ---
+
+      # A saved build belongs to its path, so the second host takes the first
+      # one's place.
+      - name: Put the first host aside
+        run: mv host built
+
+      - name: Checkout Mastodon for the reuse
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          repository: mastodon/mastodon
+          ref: v${{ steps.target.outputs.version }}
+          path: host
+          persist-credentials: false
+
+      - name: Install the gem into the second host
+        working-directory: host
+        run: |
+          ruby ../gem/script/ci/use_local_gem_in_host.rb . ../gem
+          bundle install --jobs 4
+          bin/rails newsmast_mastodon:install
+          echo "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" > frontend-reuse-check
+
+      # The jobs that use the action have no database yet at that point.
+      - name: Check that there is no database
+        env:
+          PGPASSWORD: ${{ env.DB_PASS }}
+        run: |
+          databases="$(psql --host "$DB_HOST" --port "$DB_PORT" --username "$DB_USER" --tuples-only --no-align --command 'SELECT datname FROM pg_database')"
+          if grep -i mastodon <<< "$databases"; then
+            echo "::error::The database exists already, so this can't show that the reuse works without one"
+            exit 1
+          fi
+
+      - name: Reuse the frontend
+        id: reused
+        uses: ./gem/.github/actions/test-frontend
+        with:
+          working-directory: host
+
+      # --- The checks ---
+
+      - name: Check that the first host built and the second reused
+        env:
+          BUILT: ${{ steps.built.outputs.reused }}
+          REUSED: ${{ steps.reused.outputs.reused }}
+        run: |
+          echo "Reused in the first host: ${BUILT}, in the second: ${REUSED}"
+          if [ "$BUILT" != false ] || [ "$REUSED" != true ]; then
+            echo "::error::The first host must build the frontend and the second must reuse it"
+            exit 1
+          fi
+
+      - name: Compare the two hosts
+        run: ruby gem/script/ci/frontend_reuse.rb compare built host
+
+      - name: Check that an incomplete build is refused
+        run: ruby gem/script/ci/frontend_reuse.rb incomplete host
+
+      - name: Check that a changed input gives another key
+        run: ruby gem/script/ci/frontend_reuse.rb inputs host
+
+      - name: Open pages in both hosts
+        run: |
+          (cd host && bin/rails db:prepare)
+          for host in built host; do
+            (cd "$host" && bin/rails runner ../gem/script/ci/frontend_page.rb "$RUNNER_TEMP/$host.txt")
+          done
+          diff "$RUNNER_TEMP/built.txt" "$RUNNER_TEMP/host.txt"

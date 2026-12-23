@@ -52,6 +52,16 @@ RSpec.describe NewsmastMastodon::Concerns::AccountsCreation do
     end
   end
 
+  describe "#account_params" do
+    it "permits the brand account owner fields" do
+      params = ActionController::Parameters.new(username: "adidas", first_name: "Jane", last_name: "Doe", authenticated_owner: "1", brand_name: "Adidas", admin: true)
+      controller.define_singleton_method(:params) { params }
+
+      expect(controller.send(:account_params).to_h).to include("first_name" => "Jane", "last_name" => "Doe", "authenticated_owner" => "1", "brand_name" => "Adidas")
+      expect(controller.send(:account_params).to_h).not_to have_key("admin")
+    end
+  end
+
   describe "#create" do
     it "passes the Pending status field to account signup when enabled" do
       membership_check = double(call: double(valid?: true))

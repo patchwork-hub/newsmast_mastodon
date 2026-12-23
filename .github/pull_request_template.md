@@ -27,6 +27,8 @@ This repository enforces squash-only merges and required status checks.
 - [ ] `bundle exec rubocop` passes locally.
 - [ ] `bundle exec rake api:verify` passes locally (routes/controllers/Postman sync).
 - [ ] I have added or updated tests for my changes.
+- [ ] New or changed behavior has a scenario in `config/features`, with its
+      failure and permission cases (see [`docs/ci/features.md`](../docs/ci/features.md)).
 - [ ] I have updated `CHANGELOG.md` under the `Unreleased` section.
 - [ ] I have updated documentation (`README.md`, inline YARD, etc.) where
       relevant.

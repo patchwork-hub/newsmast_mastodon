@@ -4,8 +4,13 @@ module LocalOnlyPosts::StatusSerializerExtension
   extend ActiveSupport::Concern
 
   included do
-    attributes :local_only
-    attribute :patchwork_post_reactions, if: :include_patchwork_post_reactions?
+    # Subclasses copy the attributes when they are created. The one for quoted
+    # posts (REST::ShallowStatusSerializer) exists before this runs, because
+    # StatusSerializer refers to it, so add them there too.
+    [ self, *descendants ].each do |serializer|
+      serializer.attributes :local_only
+      serializer.attribute :patchwork_post_reactions, if: :include_patchwork_post_reactions?
+    end
   end
 
   def include_patchwork_post_reactions?

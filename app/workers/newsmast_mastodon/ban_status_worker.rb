@@ -7,7 +7,9 @@ module NewsmastMastodon
 
     sidekiq_options queue: "default", retry: 0
 
-    def perform(status_id)
+    # With "update" for an edited post, which was already offered to the channels
+    # when it was new.
+    def perform(status_id, options = {})
       status = Status.includes(:account, :tags).find_by(id: status_id)
       return unless status
 
@@ -22,7 +24,7 @@ module NewsmastMastodon
           attrs.merge!(sensitive: true, spoiler_text: "Sensitive content!!!")
         end
         status.update!(attrs)
-      else
+      elsif !options["update"]
         NewsmastMastodon::ReblogChannelsService.new.call(status) if reblog_enabled?(is_status_banned)
       end
     end

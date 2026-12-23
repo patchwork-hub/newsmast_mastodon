@@ -8,7 +8,7 @@ require "rails_helper"
 RSpec.describe "CustomBoostBot statuses", type: :request do
   let(:oauth_app) { Fabricate(:application) }
 
-  it "POST /api/v1/custom_statuses/add_custom_boost_bot_status adds status by URL" do
+  it "POST /api/v1/custom_statuses/add_custom_boost_bot_status returns 404 when the URL has no status" do
     require_host!
     stub_request(:get, "https://mastodon.social/@test/123").to_return(status: 404, body: "", headers: {})
 
@@ -19,8 +19,7 @@ RSpec.describe "CustomBoostBot statuses", type: :request do
         status_url:    "https://mastodon.social/@test/123"
       }
 
-    # 404 (no status found at that URL) or 200 if search returns data
-    expect(response.status).to be_between(200, 404)
+    expect(response).to have_http_status(:not_found)
   end
 
   it "POST /api/v1/custom_statuses/remove_custom_boost_bot_status removes status by id" do

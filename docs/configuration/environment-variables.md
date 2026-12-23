@@ -28,6 +28,29 @@ This page lists runtime environment variables supported by newsmast_mastodon.
 | --- | --- | --- |
 | ACCOUNT_SIGNUP_PENDING_STATUS_FIELD_ENABLED | No | Add the account profile metadata field `Status: Pending` for newly created accounts (`true`/`false`; default: false). |
 
+## CAMA Cognito SSO and token exchange
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| COGNITO_REGION | Yes (if CAMA SSO enabled) | AWS region for the Cognito User Pool. |
+| COGNITO_USER_POOL_ID | Yes (if CAMA SSO enabled) | User Pool ID; used to derive the issuer and JWKS URL. |
+| COGNITO_APP_CLIENT_IDS | Yes (if CAMA SSO enabled) | Comma-separated production/mobile app client IDs accepted in Cognito ID-token `aud`. Configure only CAMFED's production pool/client IDs on production. |
+| COGNITO_APP_CLIENT_IDS_TESTING | No; staging only | Additional comma-separated client IDs accepted for backend CLI testing. Do not configure this on production. A warning is logged when present. |
+| COGNITO_IDENTITY_PROVIDER | No | Mastodon Identity provider key shared by web OIDC and mobile token exchange (default: `openid_connect`). |
+| CAMFED_OAUTH_APP_ID | Yes (if CAMA SSO enabled) | Doorkeeper application ID created by `rake newsmast_mastodon:camfed:setup`. |
+| CAMFED_PLACEHOLDER_EMAIL_DOMAIN | Yes (if CAMA SSO enabled) | CAMFED-controlled domain used for members without a verified Cognito email. Mail to this domain is suppressed. |
+| CAMFED_PENDING_ROLE | No | Name of the Mastodon role assigned to new CAMA accounts and removed by `POST /api/v1/camfed/members/:sub/role` (default: `Pending`). Created by `rake newsmast_mastodon:camfed:setup`. |
+| COMMUNITY_HMAC_SECRET | Yes (for Lambda endpoints) | Shared HMAC secret. Never commit or log it; use a different secret per environment. |
+| COGNITO_DOMAIN | Yes (for Cognito web logout) | Cognito Hosted UI domain (for example `https://example.auth.us-east-1.amazoncognito.com`). |
+| COGNITO_LOGOUT_URI | Yes (for Cognito web logout) | Registered HTTPS sign-out redirect URI. |
+| OIDC_CLIENT_ID | Yes (for Cognito web logout) | Cognito web OIDC app client ID used in the Hosted UI logout request. Use a separate confidential client from the mobile app. |
+
+## Brand account ownership
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| BRAND_ACCOUNT_OWNERSHIP_ENABLED | No | Record the human owner of brand/organization accounts (`true`/`false`; default: false). When enabled, `POST /api/v1/accounts` and `PATCH /api/v1/accounts/update_credentials` accept `first_name`, `last_name` and `authenticated_owner`, and account JSON for local accounts with an owner includes `"owner": {"first_name", "last_name", "authenticated"}`. `authenticated_owner: true` requires both names. On signup, `brand_name` sets the account's display name only when `authenticated_owner` is true. When disabled, the params are ignored and the `owner` key is omitted; stored owners are kept. |
+
 ## Firebase notifications
 
 | Variable | Required | Description |
@@ -167,6 +190,34 @@ RedisConnection.with do |redis|
   puts redis.zcard(key)
   puts redis.zrevrange(key, 0, 10)
 end
+```
+
+## Video local timeline
+
+`GET /api/v1/timelines/video_local_timeline` returns local, public, non-boost statuses whose text
+contains, or whose link preview URL starts with, one of the configured video URL prefixes
+(for example a PeerTube instance). Statuses are kept in the Redis sorted set
+`feed:video_local_timeline`, updated when statuses are created, edited or deleted and when a link
+preview is attached. Pages are selected newest-first (`max_id`, `since_id`, `min_id`, `limit`,
+`exclude_replies`) and each page is returned in a random order on every request. The endpoint
+requires a signed-in user and returns 404 while the feature is disabled.
+
+```bash
+VIDEO_LOCAL_TIMELINE_ENABLED=true
+VIDEO_LOCAL_TIMELINE_URL_PREFIXES=https://buehne-ptube.channel.org
+```
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| VIDEO_LOCAL_TIMELINE_ENABLED | No | Enables the endpoint and Redis feed updates when `true`. Default `false`. Also requires at least one URL prefix. |
+| VIDEO_LOCAL_TIMELINE_URL_PREFIXES | No | Comma-separated video URL prefixes. A bare host gets `https://`; trailing `/` is ignored. Example: https://buehne-ptube.channel.org. |
+| VIDEO_LOCAL_TIMELINE_MAX_ITEMS | No | Maximum statuses kept in the Redis feed. Default `400`. |
+
+After enabling the feature, or after changing the prefixes, rebuild the feed from existing statuses:
+
+```bash
+DRY_RUN=true  bundle exec rake newsmast_mastodon:video_local_timeline:backfill
+DRY_RUN=false bundle exec rake newsmast_mastodon:video_local_timeline:backfill
 ```
 
 ## WordPress integration

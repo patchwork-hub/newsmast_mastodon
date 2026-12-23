@@ -66,6 +66,43 @@ abort("The Rails environment is running in production mode!") if Rails.env.produ
 NEWSMAST_GEM_ROOT = File.expand_path("..", __dir__) unless defined?(NEWSMAST_GEM_ROOT)
 HOST_ENVIRONMENT_LOADED = host_environment_loaded unless defined?(HOST_ENVIRONMENT_LOADED)
 
+# Records which environment actually booted, so script/ci/check_spec_results.rb
+# can tell a host run from one that fell back to the dummy app. Written before
+# the standalone stubs below define Mastodon constants.
+if (spec_identity_path = ENV["NEWSMAST_SPEC_IDENTITY_PATH"].to_s) != "" && !defined?(NEWSMAST_SPEC_IDENTITY_WRITTEN)
+  require "fileutils"
+  require "json"
+  require_relative "../script/ci/revisions"
+  FileUtils.mkdir_p(File.dirname(spec_identity_path))
+  File.write(spec_identity_path, JSON.pretty_generate(
+    "schema_version" => 1,
+    "mode" => HOST_ENVIRONMENT_LOADED ? "host" : "standalone",
+    "host_environment_loaded" => HOST_ENVIRONMENT_LOADED,
+    "strict_host_boot" => strict_host_boot,
+    "engine_loaded" => defined?(NewsmastMastodon::Engine) ? true : false,
+    "gem_version" => (NewsmastMastodon::VERSION if defined?(NewsmastMastodon::VERSION)),
+    "mastodon_version" => (Mastodon::Version.to_s if HOST_ENVIRONMENT_LOADED && defined?(Mastodon::Version)),
+    "rails_version" => Rails.version,
+    "ruby_version" => RUBY_VERSION,
+    **Revisions.commits(gem: NEWSMAST_GEM_ROOT, host: (Rails.root if HOST_ENVIRONMENT_LOADED))
+  ))
+  NEWSMAST_SPEC_IDENTITY_WRITTEN = true
+
+  # What this gem adds to the booted Mastodon, for script/ci/feature_report.rb,
+  # which reports a missing inventory. Before the first example, because specs
+  # add modules to classes of their own.
+  if HOST_ENVIRONMENT_LOADED
+    require_relative "../script/ci/feature_inventory"
+    RSpec.configure do |config|
+      config.before(:suite) do
+        File.write(File.join(File.dirname(spec_identity_path), "inventory.json"), JSON.pretty_generate(FeatureInventory.from_host))
+      rescue StandardError => e
+        warn "[newsmast_mastodon/spec] No inventory of the host: #{e.class}: #{e.message}"
+      end
+    end
+  end
+end
+
 def standalone_sqlite_test_mode?
   !HOST_ENVIRONMENT_LOADED && ENV["DATABASE_URL"].blank? && ENV["DATABASE_HOST"].blank? && ENV["DATABASE_ADAPTER"].blank?
 end
@@ -182,6 +219,15 @@ RSpec.configure do |config|
   config.include FactoryBot::Syntax::Methods if defined?(FactoryBot)
 
   config.before(:suite) do
+    # Like Mastodon's own suite: these specs use the database search, whether or
+    # not the host was started with a search server (bin/upgrade does that).
+    # Models that were loaded with search on keep their index callbacks, which
+    # raise outside a request unless a strategy says what to do.
+    if HOST_ENVIRONMENT_LOADED
+      Chewy.settings[:enabled] = false
+      Chewy.strategy(:bypass)
+    end
+
     DatabaseCleaner.strategy = standalone_sqlite_test_mode? ? :truncation : :transaction
     if ActiveRecord::Base.connected?
       DatabaseCleaner.clean_with(:truncation)

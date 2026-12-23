@@ -75,16 +75,15 @@ RSpec.describe "WordPressWebhooks", type: :request do
     expect(response).to have_http_status(:unauthorized)
   end
 
-  it "POST /wordpress_webhooks with missing payload returns 422" do
+  it "POST /wordpress_webhooks passes the article to the notification worker" do
     require_host!
     stub_const("ENV", ENV.to_hash.merge("WP_WEBHOOK_TOKEN" => "wp_secret"))
     allow(NewsmastMastodon::ArticleNotificationWorker).to receive(:perform_async)
 
-    # params.to_unsafe_h is always present; accessing [:post][:post_title] may raise
-    # We test that the route is reachable and returns a non-4xx auth error
     post "/api/v1/wordpress_webhooks",
       params: { auth_token: "wp_secret", post_id: "1", post: { post_title: "Title" } }
 
-    expect(response.status).to be_between(200, 422)
+    expect(response).to have_http_status(:ok)
+    expect(NewsmastMastodon::ArticleNotificationWorker).to have_received(:perform_async).with({ "title" => "Title", "article_id" => "1" })
   end
 end

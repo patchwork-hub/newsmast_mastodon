@@ -1,0 +1,181 @@
+id: login
+title: Sign-in and passwords
+owner: "@TheNewsmastFoundation/newsmast"
+criticality: critical
+covers:
+  routes:
+    custom_passwords: [ create, update, verify_otp, request_otp, change_password, change_email, bristol_cable_sign_in ]
+  services:
+    - login_service
+    - bristolcable_login_service
+    - authenticate_user_service
+    - fetch_admin_access_token_service
+  modules:
+    - "Auth::SessionsController < NonChannelHelper"
+    - "OAuth::TokensController < NonChannelHelper"
+scenarios:
+  - id: LOGIN-001
+    expected: The right password signs in on the web and in the apps, and a wrong one doesn't.
+    required_suites: [ host_browser, staging_rehearsal ]
+    cases:
+      - id: LOGIN-001.1
+        suite: host_browser
+        file: spec/browser/accounts_spec.rb
+        name: Accounts signs in with the right password only
+      - id: LOGIN-001.2
+        suite: staging_rehearsal
+        name: web-login
+      - id: LOGIN-001.3
+        suite: staging_rehearsal
+        name: app-login
+
+  - id: LOGIN-002
+    expected: An app can't sign in with a password alone when the user has two-factor authentication.
+    required_suites: [ host_request ]
+    cases:
+      - id: LOGIN-002.1
+        suite: host_request
+        file: spec/requests/overridden_api_spec.rb
+        name: Mastodon's API with this gem's changes app sign-in refuses a password alone when the user has two-factor authentication
+
+  - id: LOGIN-003
+    expected: An app gets a token for a user's authorization code, and one of its own.
+    required_suites: [ host_request ]
+    cases:
+      - id: LOGIN-003.1
+        suite: host_request
+        file: spec/requests/overridden_api_spec.rb
+        name: Mastodon's API with this gem's changes app sign-in exchanges an authorization code for a token of the user
+      - id: LOGIN-003.2
+        suite: host_request
+        file: spec/requests/overridden_api_spec.rb
+        name: Mastodon's API with this gem's changes app sign-in gives the app its own token
+
+  - id: LOGIN-004
+    expected: A forgotten password can be changed only after the code from the mail was accepted.
+    required_suites: [ host_request ]
+    cases:
+      - id: LOGIN-004.1
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: CustomPasswords POST /api/v1/custom_passwords initiates a password reset and returns success
+      - id: LOGIN-004.2
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: CustomPasswords POST /api/v1/custom_passwords/verify_otp returns success for a valid OTP
+      - id: LOGIN-004.3
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords PATCH /api/v1/custom_passwords/:id updates the password with a valid OTP"
+      - id: LOGIN-004.4
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords PATCH /api/v1/custom_passwords/:id keeps the password until the OTP is verified"
+      - id: LOGIN-004.5
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: CustomPasswords POST /api/v1/custom_passwords/verify_otp returns an error for an invalid OTP
+      - id: LOGIN-004.6
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: CustomPasswords POST /api/v1/custom_passwords/verify_otp returns an error for an expired OTP
+      - id: LOGIN-004.7
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: CustomPasswords POST /api/v1/custom_passwords/verify_otp returns an error for an unknown token
+      - id: LOGIN-004.8
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords PATCH /api/v1/custom_passwords/:id rejects an unknown token"
+      - id: LOGIN-004.9
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords PATCH /api/v1/custom_passwords/:id keeps the password when the confirmation differs"
+      - id: LOGIN-004.10
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: CustomPasswords GET /api/v1/custom_passwords/request_otp sends an OTP email
+
+  - id: LOGIN-005
+    expected: Asking for a code doesn't mail anyone for an unknown address or token.
+    required_suites: [ host_request ]
+    cases:
+      - id: LOGIN-005.1
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: CustomPasswords POST /api/v1/custom_passwords sends nothing for an unknown address
+      - id: LOGIN-005.2
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: CustomPasswords GET /api/v1/custom_passwords/request_otp sends nothing for an unknown token
+
+  - id: LOGIN-006
+    expected: A signed-in user can change the password and the email address, with the current password.
+    required_suites: [ host_request, host_browser ]
+    cases:
+      - id: LOGIN-006.1
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: CustomPasswords POST /api/v1/custom_passwords/change_password allows an authenticated user to change their password
+      - id: LOGIN-006.2
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: CustomPasswords POST /api/v1/custom_passwords/change_password keeps the password when the current one is wrong or a field is missing
+      - id: LOGIN-006.3
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: CustomPasswords POST /api/v1/custom_passwords/change_password rejects a request without a token
+      - id: LOGIN-006.4
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: CustomPasswords POST /api/v1/custom_passwords/change_email allows an authenticated user to change their email
+      - id: LOGIN-006.5
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: CustomPasswords POST /api/v1/custom_passwords/change_email keeps the email when the request is invalid
+      - id: LOGIN-006.6
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: CustomPasswords POST /api/v1/custom_passwords/change_email rejects a request without a token
+      - id: LOGIN-006.7
+        suite: host_browser
+        file: spec/browser/accounts_spec.rb
+        name: Accounts changes the password, and mails a notice
+
+  - id: LOGIN-007
+    expected: Members of the Bristol Cable can sign in through its API.
+    required_suites: [ host_request, host_spec ]
+    cases:
+      - id: LOGIN-007.1
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: CustomPasswords POST /api/v1/custom_passwords/bristol_cable_sign_in creates the account and returns its token
+      - id: LOGIN-007.2
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: CustomPasswords POST /api/v1/custom_passwords/bristol_cable_sign_in rejects a username or email that is taken
+      - id: LOGIN-007.3
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/bristolcable_login_service_spec.rb
+        name: "NewsmastMastodon::BristolcableLoginService POSTs to the Bristol Cable API (HTTParty stub, success path)"
+      - id: LOGIN-007.4
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/bristolcable_login_service_spec.rb
+        name: "NewsmastMastodon::BristolcableLoginService returns an error on failure (HTTParty stub, failure path)"
+
+  - id: LOGIN-008
+    expected: "A sign-in uses the rules of the server: a channel server, another one, or the Bristol Cable."
+    required_suites: [ host_spec, host_request ]
+    cases:
+      - id: LOGIN-008.1
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/login_service_spec.rb
+        name: "NewsmastMastodon::LoginService routes channel login vs non-channel login vs Bristol Cable login"
+      - id: LOGIN-008.2
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/login_service_spec.rb
+        name: "NewsmastMastodon::LoginService checks admin role on login"
+    gaps:
+      - suite: host_request
+        reason: The tests use stubs. None signs in on a channel server and on another one.
+        expires: 2027-03-31

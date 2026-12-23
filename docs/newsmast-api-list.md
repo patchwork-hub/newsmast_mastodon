@@ -4,6 +4,12 @@ Generated from route definitions in script/api/verify_routes_and_docs.rb.
 
 | Method | Path | Controller#Action |
 |---|---|---|
+| POST | /api/v1/camfed/session | camfed/sessions#create |
+| POST | /api/v1/camfed/provision | camfed/provisions#create |
+| GET | /api/v1/camfed/usernames/:username/availability | camfed/usernames#availability |
+| POST | /api/v1/camfed/members/:sub/role | camfed/members#role |
+| POST | /api/v1/camfed/members/:sub/suspend | camfed/members#suspend |
+| DELETE | /api/v1/camfed/members/:sub | camfed/members#destroy |
 | POST | /api/v1/custom_passwords | custom_passwords#create |
 | PATCH | /api/v1/custom_passwords/:id | custom_passwords#update |
 | PUT | /api/v1/custom_passwords/:id | custom_passwords#update |
@@ -39,6 +45,7 @@ Generated from route definitions in script/api/verify_routes_and_docs.rb.
 | GET | /api/v1/timelines/@:username/feed | timelines/feeds#show |
 | GET | /api/v1/timelines/for_you_custom_timeline | timelines/for_you_custom_timeline#show |
 | GET | /api/v1/timelines/instances_timeline | timelines/instances_timeline#show |
+| GET | /api/v1/timelines/video_local_timeline | timelines/video_local_timeline#show |
 | POST | /api/v1/custom_statuses/add_custom_boost_bot_status | custom_statuses/custom_boost_bot_status#add_custom_boost_bot_status |
 | POST | /api/v1/custom_statuses/remove_custom_boost_bot_status | custom_statuses/custom_boost_bot_status#remove_custom_boost_bot_status |
 | GET | /api/v1/local_only_posts/getLocalOnlySetting | local_only_posts#getLocalOnlySetting |

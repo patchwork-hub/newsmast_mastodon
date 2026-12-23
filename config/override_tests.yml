@@ -1,0 +1,543 @@
+# Which test covers each thing that this gem changes in Mastodon.
+# spec/compatibility/override_tests_spec.rb fails when a module of
+# config/initializers/prepend_concerns.rb, or a file of
+# config/override_baselines.yml, is missing here, or when a test here is gone.
+#
+# A test is the description of one example, under its file. `all` is the whole
+# file. Files of the web app and views need a test in spec/browser.
+#
+# `scenarios` are the scenarios in config/features that need the change.
+# `applies_when` names the setting that a change depends on: without it, the
+# `feature-coverage` job fails when a change isn't in effect. `not_in_effect`
+# accepts that until a date. docs/ci/features.md has more.
+classes:
+  - class: Account
+    module: NewsmastMastodon::Concerns::AccountConcern
+    scenarios: [ FILTER-001, SEARCH-004 ]
+    tests:
+      spec/browser/filters_and_search_spec.rb:
+        - "hides posts with a filtered keyword from the feeds"
+      spec/integration/search_spec.rb:
+        - "does not import banned accounts when the search indexes are deployed"
+  - class: Account
+    module: NewsmastMastodon::Concerns::AccountSearchConcern
+    scenarios: [ FILTER-003, SEARCH-002 ]
+    tests:
+      spec/browser/filters_and_search_spec.rb:
+        - "finds accounts, but not banned ones"
+  - class: User
+    module: NewsmastMastodon::Concerns::OverrideChangedPassword
+    scenarios: [ LOGIN-006 ]
+    tests:
+      spec/browser/accounts_spec.rb:
+        - "changes the password, and mails a notice"
+  - class: User
+    module: NewsmastMastodon::Concerns::UserConcern
+    scenarios: [ REG-001, REG-002 ]
+    tests:
+      spec/browser/accounts_spec.rb:
+        - "signs up, confirms the address and reaches the home feed"
+      spec/models/concerns/user_concern_spec.rb:
+        - "rejects signup email when domain is not allowed"
+  - class: User
+    module: NewsmastMastodon::Concerns::OverridePrepareNewUser
+    scenarios: [ REG-001 ]
+    tests:
+      spec/browser/accounts_spec.rb:
+        - "signs up, confirms the address and reaches the home feed"
+  - class: User::HasSettings
+    module: NewsmastMastodon::Concerns::UserSettingExtend
+    not_in_effect:
+      reason: It is added to User::HasSettings after User has included that (CHAN-006).
+      expires: 2027-03-31
+    scenarios: [ CHAN-006 ]
+    tests:
+      spec/browser/composer_spec.rb:
+        - "posts, edits and deletes"
+      spec/requests/overridden_api_spec.rb:
+        - "changes, and reports the settings of its owner"
+  - class: Status
+    module: NewsmastMastodon::Concerns::StatusConcern
+    scenarios: [ LOCAL-004, FILTER-001 ]
+    tests:
+      spec/browser/composer_spec.rb:
+        - "marks a local only post on its page, and keeps it local after an edit"
+      spec/browser/filters_and_search_spec.rb:
+        - "hides posts with a filtered keyword from the feeds"
+  - class: Feed
+    module: NewsmastMastodon::Concerns::FeedConcern
+    scenarios: [ FEED-001, FEED-003, FILTER-001 ]
+    tests:
+      spec/browser/feeds_spec.rb:
+        - "shows new posts of followed accounts at home"
+        - "shows the posts of a list"
+      spec/browser/filters_and_search_spec.rb:
+        - "hides posts with a filtered keyword from the feeds"
+      spec/requests/overridden_api_spec.rb:
+        - "leaves out private mentions, answers and followed hashtags when asked"
+  - class: PublicFeed
+    module: NewsmastMastodon::Concerns::PublicFeedConcern
+    scenarios: [ FEED-002, FILTER-001 ]
+    tests:
+      spec/browser/feeds_spec.rb:
+        - "shows public posts, without replies and unlisted ones"
+      spec/browser/filters_and_search_spec.rb:
+        - "hides posts with a filtered keyword from the feeds"
+      spec/requests/overridden_api_spec.rb:
+        - "includes answers and boosts when asked"
+  - class: FeedManager
+    module: NewsmastMastodon::Concerns::FeedManagerConcern
+    scenarios: [ FEED-001, FEED-005 ]
+    tests:
+      spec/browser/feeds_spec.rb:
+        - "shows new posts of followed accounts at home"
+      spec/requests/overridden_api_spec.rb:
+        - "takes them out of the custom feeds of followers, one by one or together"
+  - class: FanOutOnWriteService
+    module: NewsmastMastodon::Concerns::FanOutOnWriteConcern
+    scenarios: [ FEED-001 ]
+    tests:
+      spec/browser/feeds_spec.rb:
+        - "shows new posts of followed accounts at home"
+      spec/models/concerns/fan_out_on_write_concern_spec.rb:
+        - "fans out status writes to custom feeds via FeedManager extension"
+  - class: Tag
+    module: NewsmastMastodon::Concerns::TagConcern
+    scenarios: [ FEED-003, FILTER-001 ]
+    tests:
+      spec/browser/feeds_spec.rb:
+        - "shows the posts with a hashtag"
+      spec/browser/filters_and_search_spec.rb:
+        - "hides posts with a filtered hashtag, and no longer suggests the hashtag"
+      spec/models/concerns/tag_concern_spec.rb:
+        - "raises on a name that is not a hashtag instead of returning an unsaved tag"
+  - class: PreviewCardsStatus
+    module: NewsmastMastodon::Concerns::PreviewCardsStatusConcern
+    scenarios: [ FEED-007 ]
+    tests:
+      spec/models/concerns/preview_cards_status_concern_spec.rb: all
+  - class: Auth::SessionsController
+    module: NewsmastMastodon::Concerns::CamfedCognitoLogout
+    scenarios: [ COG-007 ]
+    applies_when: a Cognito issuer is configured
+    tests:
+      spec/controllers/concerns/camfed_sign_in_spec.rb:
+        - "signs out of Cognito too, only when that is turned on"
+  - class: Auth::OmniauthCallbacksController
+    module: NewsmastMastodon::Concerns::CamfedOmniauthCallbacksExtension
+    scenarios: [ COG-006 ]
+    applies_when: a Cognito issuer is configured
+    tests:
+      spec/controllers/concerns/camfed_sign_in_spec.rb: all
+  - class: Notification
+    module: NewsmastMastodon::Concerns::NotificationConcern
+    scenarios: [ NOTE-001 ]
+    tests:
+      spec/browser/feeds_spec.rb:
+        - "shows mentions, follows and favourites in the notifications"
+      spec/requests/overridden_api_spec.rb:
+        - "can be only private mentions"
+  - class: MediaAttachment
+    module: NewsmastMastodon::Concerns::MediaAttachmentConcern
+    scenarios: [ POST-003 ]
+    tests:
+      spec/browser/composer_spec.rb:
+        - "posts a picture"
+      spec/models/concerns/media_attachment_concern_spec.rb:
+        - "returns true for locally uploaded media"
+  - class: ActivityPub::Activity::Create
+    module: NewsmastMastodon::Overrides::ActivityCreateRelayExtension
+    scenarios: [ FED-002 ]
+    tests:
+      spec/services/newsmast_mastodon/overrides/activity_create_relay_extension_spec.rb:
+        - "adds status to feed if relay_status? is true"
+  - class: SearchService
+    module: NewsmastMastodon::Overrides::SearchServiceExtension
+    scenarios: [ FILTER-003, SEARCH-002, SEARCH-003 ]
+    tests:
+      spec/browser/filters_and_search_spec.rb:
+        - "finds accounts, but not banned ones"
+      spec/requests/overridden_api_spec.rb:
+        - "can be limited to the accounts of this server"
+  - class: AccountSearchService
+    module: NewsmastMastodon::Overrides::AccountSearchServiceExtension
+    scenarios: [ FILTER-003, SEARCH-002, SEARCH-003 ]
+    tests:
+      spec/browser/filters_and_search_spec.rb:
+        - "finds accounts, but not banned ones"
+      spec/requests/overridden_api_spec.rb:
+        - "can be limited to the accounts of this server"
+  - class: Importer::AccountsIndexImporter
+    module: NewsmastMastodon::Overrides::AccountsIndexImporterExtension
+    scenarios: [ SEARCH-004 ]
+    tests:
+      spec/integration/search_spec.rb:
+        - "does not import banned accounts when the search indexes are deployed"
+  - class: NotifyService
+    module: NewsmastMastodon::Overrides::NotifyServiceExtension
+    scenarios: [ NOTE-001 ]
+    tests:
+      spec/browser/feeds_spec.rb:
+        - "shows mentions, follows and favourites in the notifications"
+      spec/services/newsmast_mastodon/notify_service_extension_spec.rb:
+        - "forwards keyword options to the host notification conditions"
+  - class: AppSignUpService
+    module: NewsmastMastodon::Overrides::AppSignUpServiceExtension
+    scenarios: [ REG-001 ]
+    tests:
+      spec/services/newsmast_mastodon/overrides/app_sign_up_service_extension_spec.rb:
+        - "records the sign-in so the new user's home feed is populated"
+  - class: RemoveStatusService
+    module: NewsmastMastodon::Overrides::RemoveStatusServiceExtension
+    scenarios: [ POST-001, FEED-005 ]
+    tests:
+      spec/browser/composer_spec.rb:
+        - "posts, edits and deletes"
+      spec/requests/overridden_api_spec.rb:
+        - "takes them out of the custom feeds of followers, one by one or together"
+  - class: BatchedRemoveStatusService
+    module: NewsmastMastodon::Overrides::BatchedRemoveStatusServiceExtension
+    scenarios: [ FEED-005 ]
+    tests:
+      spec/requests/overridden_api_spec.rb:
+        - "takes them out of the custom feeds of followers, one by one or together"
+  - class: PostStatusService
+    module: NewsmastMastodon::Overrides::PostStatusServiceExtension
+    scenarios: [ LOCAL-003, POST-003 ]
+    tests:
+      spec/browser/composer_spec.rb:
+        - "sends a post to other servers unless the author keeps it local"
+        - "posts a picture"
+  - class: PostStatusService
+    module: NewsmastMastodon::Concerns::DraftStatusService
+    scenarios: [ POST-001, DRAFT-001 ]
+    tests:
+      spec/browser/composer_spec.rb:
+        - "posts, edits and deletes"
+      spec/requests/drafted_statuses_spec.rb:
+        - "POST /api/v1/drafted_statuses/:id/publish publishes the draft to a status"
+  - class: ReblogService
+    module: NewsmastMastodon::Overrides::ReblogServiceExtension
+    scenarios: [ FEED-001, LOCAL-004 ]
+    tests:
+      spec/browser/feeds_spec.rb:
+        - "shows a boost at home"
+      spec/services/newsmast_mastodon/reblog_service_extension_spec.rb:
+        - "respects :local_only when reblogging"
+  - class: UpdateStatusService
+    module: NewsmastMastodon::Overrides::UpdateStatusServiceExtension
+    scenarios: [ LOCAL-004, POST-001, FILTER-002 ]
+    tests:
+      spec/browser/composer_spec.rb:
+        - "posts, edits and deletes"
+        - "marks a local only post on its page, and keeps it local after an edit"
+      spec/integration/edited_posts_filter_spec.rb:
+        - "hides a post when an edit adds a filtered word"
+        - "hides a post when an edit adds a filtered hashtag"
+  - class: ActivityPub::ProcessStatusUpdateService
+    module: NewsmastMastodon::Overrides::ProcessStatusUpdateServiceExtension
+    scenarios: [ FILTER-002 ]
+    tests:
+      spec/integration/edited_posts_filter_spec.rb:
+        - "hides a post from another server when its author adds a filtered word or hashtag"
+  - class: ProcessHashtagsService
+    module: NewsmastMastodon::Concerns::ProcessHashtagsServiceExtension
+    scenarios: [ FEED-003 ]
+    tests:
+      spec/browser/feeds_spec.rb:
+        - "shows the posts with a hashtag"
+  - class: REST::CredentialAccountSerializer
+    module: Overrides::CredentialAccountSerializer
+    scenarios: [ ACCT-001 ]
+    tests:
+      spec/requests/overridden_api_spec.rb:
+        - "changes, and reports the settings of its owner"
+  - class: REST::StatusSerializer
+    module: LocalOnlyPosts::StatusSerializerExtension
+    scenarios: [ LOCAL-004, LOCAL-006, POST-006 ]
+    tests:
+      spec/browser/composer_spec.rb:
+        - "marks a local only post on its page, and keeps it local after an edit"
+      spec/requests/overridden_api_spec.rb:
+        - "come with every list of posts"
+  - class: REST::V1::InstanceSerializer
+    module: LongPost::InstanceSerializerExtension
+    scenarios: [ POST-002 ]
+    tests:
+      spec/serializers/instance_serializer_extension_spec.rb: all
+  - class: REST::InstanceSerializer
+    module: LongPost::InstanceSerializerExtension
+    scenarios: [ LOCAL-005, POST-002 ]
+    tests:
+      spec/browser/composer_spec.rb:
+        - "accepts posts up to the length that the server allows"
+        - "offers no choice when local only posts are off"
+  - class: StatusLengthValidator
+    module: LongPost::StatusLengthValidatorPatch
+    scenarios: [ POST-002 ]
+    tests:
+      spec/browser/composer_spec.rb:
+        - "accepts posts up to the length that the server allows"
+  - class: DisallowedHashtagsValidator
+    module: NewsmastMastodon::Overrides::DisallowedHashtagsValidatorExtension
+    scenarios: [ POST-004 ]
+    tests:
+      spec/browser/composer_spec.rb:
+        - "refuses a post with a hashtag that the moderators turned off"
+  - class: AccountStatusesFilter
+    module: NewsmastMastodon::Overrides::ExtendedAccountStatusesFilter
+    scenarios: [ FEED-003, LOCAL-002 ]
+    tests:
+      spec/browser/feeds_spec.rb:
+        - "shows the posts of a profile"
+      spec/requests/overridden_api_spec.rb:
+        - "can be only boosts, or without original or private posts"
+      spec/requests/local_only_visibility_spec.rb:
+        - "leave it out for visitors"
+        - "leave it out of the outbox"
+  - class: Api::V1::AccountsController
+    module: NewsmastMastodon::Concerns::AccountsCreation
+    scenarios: [ REG-004 ]
+    tests:
+      spec/controllers/newsmast_mastodon/concerns/accounts_creation_spec.rb:
+        - "enqueues role assignment for the newly created user"
+  - class: Api::V1::Accounts::CredentialsController
+    module: NewsmastMastodon::Concerns::AccountsUpdate
+    scenarios: [ ACCT-001 ]
+    tests:
+      spec/requests/overridden_api_spec.rb:
+        - "changes, and reports the settings of its owner"
+  - class: Api::V1::StatusesController
+    module: NewsmastMastodon::Api::V1::StatusesControllerExtension
+    scenarios: [ LOCAL-003, POST-001, POST-006 ]
+    tests:
+      spec/browser/composer_spec.rb:
+        - "posts, edits and deletes"
+        - "sends a post to other servers unless the author keeps it local"
+      spec/requests/overridden_api_spec.rb:
+        - "come with a single post and its thread"
+  - class: Api::V1::Statuses::ContextsController
+    module: NewsmastMastodon::Overrides::ContextsControllerExtension
+    scenarios: [ POST-006 ]
+    tests:
+      spec/requests/overridden_api_spec.rb:
+        - "come with a single post and its thread"
+  - class: Api::V1::Accounts::StatusesController
+    module: NewsmastMastodon::Overrides::AccountStatusesControllerExtension
+    scenarios: [ FEED-003, POST-006 ]
+    tests:
+      spec/browser/feeds_spec.rb:
+        - "shows the posts of a profile"
+      spec/requests/overridden_api_spec.rb:
+        - "come with every list of posts"
+  - class: Api::V1::ScheduledStatusesController
+    module: NewsmastMastodon::Overrides::ScheduledStatusesController
+    scenarios: [ POST-005 ]
+    tests:
+      spec/requests/overridden_api_spec.rb:
+        - "take a new text as well as a new time"
+  - class: Api::V1::NotificationsController
+    module: NewsmastMastodon::Overrides::NotificationV1ExtendedController
+    scenarios: [ NOTE-001 ]
+    tests:
+      spec/requests/overridden_api_spec.rb:
+        - "can be without private mentions"
+  - class: Api::V2::NotificationsController
+    module: NewsmastMastodon::Overrides::NotificationExtendedController
+    scenarios: [ NOTE-001 ]
+    tests:
+      spec/browser/feeds_spec.rb:
+        - "shows mentions, follows and favourites in the notifications"
+      spec/requests/overridden_api_spec.rb:
+        - "can be only private mentions"
+  - class: Api::V1::Timelines::HomeController
+    module: NewsmastMastodon::Overrides::HomeExtendedTimeline
+    scenarios: [ FEED-001 ]
+    tests:
+      spec/browser/feeds_spec.rb:
+        - "shows new posts of followed accounts at home"
+      spec/requests/overridden_api_spec.rb:
+        - "leaves out private mentions, answers and followed hashtags when asked"
+  - class: Api::V1::Timelines::PublicController
+    module: NewsmastMastodon::Overrides::PublicExtendedTimeline
+    scenarios: [ FEED-002, POST-006 ]
+    tests:
+      spec/browser/feeds_spec.rb:
+        - "shows public posts, without replies and unlisted ones"
+      spec/requests/overridden_api_spec.rb:
+        - "come with every list of posts"
+  - class: Api::V1::Timelines::ListController
+    module: NewsmastMastodon::Overrides::ListTimelineControllerExtension
+    scenarios: [ FEED-003, POST-006 ]
+    tests:
+      spec/browser/feeds_spec.rb:
+        - "shows the posts of a list"
+      spec/requests/overridden_api_spec.rb:
+        - "come with every list of posts"
+  - class: Api::V1::Timelines::TagController
+    module: NewsmastMastodon::Overrides::TagTimelineControllerExtension
+    scenarios: [ FEED-003, POST-006 ]
+    tests:
+      spec/browser/feeds_spec.rb:
+        - "shows the posts with a hashtag"
+      spec/requests/overridden_api_spec.rb:
+        - "come with every list of posts"
+  - class: Api::V1::BookmarksController
+    module: NewsmastMastodon::Overrides::BookmarksControllerExtension
+    scenarios: [ FEED-003, POST-006 ]
+    tests:
+      spec/browser/feeds_spec.rb:
+        - "keeps bookmarks"
+      spec/requests/overridden_api_spec.rb:
+        - "come with every list of posts"
+  - class: Api::V1::Trends::StatusesController
+    module: NewsmastMastodon::Overrides::TrendsStatusesControllerExtension
+    scenarios: [ FEED-003, POST-006, LOCAL-002 ]
+    tests:
+      spec/browser/feeds_spec.rb:
+        - "shows popular posts"
+      spec/requests/overridden_api_spec.rb:
+        - "come with every list of posts"
+      spec/requests/local_only_visibility_spec.rb:
+        - "leave it out for visitors"
+  - class: Api::V2::SearchController
+    module: NewsmastMastodon::Concerns::SearchControllerExtension
+    scenarios: [ FILTER-003, SEARCH-002, POST-006 ]
+    tests:
+      spec/browser/filters_and_search_spec.rb:
+        - "finds accounts, but not banned ones"
+      spec/requests/overridden_api_spec.rb:
+        - "come with the posts that a search finds"
+  - class: Auth::TokensController
+    module: NewsmastMastodon::Concerns::CustomAuthenticationBehavior
+    scenarios: [ LOGIN-002 ]
+    applies_when: Mastodon has this class (4.7 has only OAuth::TokensController)
+    tests:
+      spec/requests/overridden_api_spec.rb:
+        - "refuses a password alone when the user has two-factor authentication"
+  - class: OAuth::TokensController
+    module: NewsmastMastodon::Concerns::CustomAuthenticationBehavior
+    scenarios: [ LOGIN-002, LOGIN-003 ]
+    tests:
+      spec/requests/overridden_api_spec.rb:
+        - "exchanges an authorization code for a token of the user"
+        - "refuses a password alone when the user has two-factor authentication"
+  - class: Auth::SessionsController
+    module: NewsmastMastodon::Concerns::CustomSessionBehavior
+    scenarios: [ LOGIN-001 ]
+    tests:
+      spec/browser/accounts_spec.rb:
+        - "signs in with the right password only"
+  - class: StatusPolicy
+    module: NewsmastMastodon::Overrides::LocalOnly::StatusPolicyExtension
+    scenarios: [ LOCAL-001 ]
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "is not found by visitors and other servers, on any of its addresses"
+  - class: AccountsController
+    module: NewsmastMastodon::Overrides::LocalOnly::AccountsControllerExtension
+    scenarios: [ LOCAL-002 ]
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "leaves it out of the feeds of the account and the hashtag"
+  - class: Api::OEmbedController
+    module: NewsmastMastodon::Overrides::LocalOnly::OEmbedControllerExtension
+    scenarios: [ LOCAL-001 ]
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "is not embeddable"
+  - class: ActivityPub::RepliesController
+    module: NewsmastMastodon::Overrides::LocalOnly::RepliesControllerExtension
+    scenarios: [ LOCAL-002 ]
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "leave it out of the replies to a federated post"
+  - class: ActivityPub::CollectionsController
+    module: NewsmastMastodon::Overrides::LocalOnly::CollectionsControllerExtension
+    scenarios: [ LOCAL-002 ]
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "leave it out of the pinned posts"
+  - class: ActivityPub::DistributionWorker
+    module: NewsmastMastodon::Overrides::LocalOnly::DistributionWorkerExtension
+    scenarios: [ LOCAL-003 ]
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "has no poll results, edits or posts of it"
+  - class: ActivityPub::StatusUpdateDistributionWorker
+    module: NewsmastMastodon::Overrides::LocalOnly::DistributionWorkerExtension
+    scenarios: [ LOCAL-003 ]
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "has no poll results, edits or posts of it"
+  - class: ActivityPub::DistributePollUpdateWorker
+    module: NewsmastMastodon::Overrides::LocalOnly::DistributionWorkerExtension
+    scenarios: [ LOCAL-003 ]
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "has no poll results, edits or posts of it"
+  - class: ActivityPub::QuoteRequestWorker
+    module: NewsmastMastodon::Overrides::LocalOnly::QuoteRequestWorkerExtension
+    scenarios: [ LOCAL-003 ]
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "has no request to quote a remote post in it, which would carry its text"
+  - class: AnnualReport::TopStatuses
+    module: NewsmastMastodon::Overrides::LocalOnly::TopStatusesExtension
+    scenarios: [ LOCAL-002 ]
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "is not the top post of a shared annual report"
+  - class: AnnualReportsPresenter
+    module: NewsmastMastodon::Overrides::LocalOnly::AnnualReportsPresenterExtension
+    scenarios: [ LOCAL-002 ]
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "is not the top post of a shared annual report"
+files:
+  app/javascript/mastodon/actions/compose.js:
+    scenarios: [ LOCAL-003, POST-001 ]
+    spec/browser/composer_spec.rb:
+      - "posts, edits and deletes"
+      - "sends a post to other servers unless the author keeps it local"
+  app/javascript/mastodon/reducers/compose.js:
+    scenarios: [ LOCAL-003 ]
+    spec/browser/composer_spec.rb:
+      - "sends a post to other servers unless the author keeps it local"
+  app/javascript/mastodon/features/compose/components/compose_form.jsx:
+    scenarios: [ LOCAL-005, POST-002 ]
+    spec/browser/composer_spec.rb:
+      - "offers no choice when local only posts are off"
+      - "accepts posts up to the length that the server allows"
+  app/javascript/mastodon/features/compose/containers/compose_form_container.js:
+    scenarios: [ POST-001, POST-002 ]
+    spec/browser/composer_spec.rb:
+      - "posts, edits and deletes"
+      - "accepts posts up to the length that the server allows"
+  app/javascript/mastodon/features/status/components/detailed_status.tsx:
+    scenarios: [ LOCAL-004 ]
+    spec/browser/composer_spec.rb:
+      - "marks a local only post on its page, and keeps it local after an edit"
+  app/javascript/mastodon/features/compose/components/federated_dropdown.jsx:
+    scenarios: [ LOCAL-003, LOCAL-004 ]
+    spec/browser/composer_spec.rb:
+      - "sends a post to other servers unless the author keeps it local"
+      - "marks a local only post on its page, and keeps it local after an edit"
+  app/javascript/mastodon/features/compose/containers/federated_dropdown_container.js:
+    scenarios: [ LOCAL-003 ]
+    spec/browser/composer_spec.rb:
+      - "sends a post to other servers unless the author keeps it local"
+  app/views/admin/shared/_status.html.haml:
+    scenarios: [ LOCAL-006 ]
+    spec/browser/admin_spec.rb:
+      - "marks local only posts for moderators"
+  app/chewy/accounts_index.rb:
+    scenarios: [ FILTER-003 ]
+    spec/integration/search_spec.rb:
+      - "leaves out banned accounts and accounts that asked to be deleted"
+  app/chewy/statuses_index.rb:
+    scenarios: [ SEARCH-004 ]
+    spec/integration/search_index_spec.rb: all
+  app/chewy/public_statuses_index.rb:
+    scenarios: [ SEARCH-004 ]
+    spec/integration/search_index_spec.rb: all

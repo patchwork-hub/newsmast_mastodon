@@ -10,6 +10,7 @@ RSpec.describe NewsmastMastodon::Concerns::AccountConcern, type: :model do
     klass = Class.new do
       class << self
         def has_many(*args, **kwargs, &block); end
+        def has_one(*args, **kwargs, &block); end
         def scope(*args, &block); end
         def included_modules; []; end
       end

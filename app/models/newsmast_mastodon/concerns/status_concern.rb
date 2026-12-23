@@ -29,13 +29,25 @@ module NewsmastMastodon
           where.not(id: Status.joins(:statuses_tags).where(statuses_tags: { tag_id: tag_ids }).select(:id))
         }
 
+        # The draft that this post is published from (DraftStatusService). It goes
+        # in the transaction that saves the post. `lock!` raises RecordNotFound
+        # when another request already published or edited it.
+        attr_accessor :replaced_draft
+
         # --- Callbacks ---
         before_create :set_locality
+        before_create -> { replaced_draft.lock!.destroy! }, if: :replaced_draft
 
         after_create_commit :filter_banned_keywords
 
         after_create :add_status_to_mix_channel_local_timeline, if: :for_you_timeline_enabled?
         after_destroy :remove_status_from_mix_channel_local_timeline, if: :for_you_timeline_enabled?
+
+        # Separate method names: Rails keeps only the last of after_create_commit /
+        # after_update_commit when both point at the same method.
+        after_create_commit  :add_status_to_video_local_timeline, if: :video_local_timeline_enabled?
+        after_update_commit  :resync_status_in_video_local_timeline, if: :video_local_timeline_update_relevant?
+        after_destroy_commit :remove_status_from_video_local_timeline, if: :video_local_timeline_enabled?
 
         after_create :boost_posts, if: :boost_posts_enabled?
 
@@ -52,7 +64,9 @@ module NewsmastMastodon
       def search_word_in_status(keyword)
         sanitized_text = text.gsub(/<br\s*\/?>/, " ").gsub(/<\/?p>/, " ")
         sanitized_text = ActionView::Base.full_sanitizer.sanitize(sanitized_text)
-        regex = /(?:^|\s)#{Regexp.escape(keyword)}(?:\s|[#,.]|(?=\z))/i
+        # As a word of its own, also next to punctuation ("casino!", "(casino)").
+        # Not in a hashtag, which has its own filter, nor in a mention or a link.
+        regex = /(?:^|[\s("'“‘«\[{¿¡])#{Regexp.escape(keyword)}(?:[\s#,.!?;:…)"'”’»\]}]|\z)/i
         !!(sanitized_text =~ regex)
       end
 
@@ -89,8 +103,37 @@ module NewsmastMastodon
         ENV["BOOST_POST_ENABLED"].present? && ENV["BOOST_POST_ENABLED"].to_s.downcase == "true"
       end
 
+      def video_local_timeline_enabled?
+        NewsmastMastodon::VideoTimelineConfig.enabled?
+      end
+
+      def video_local_timeline_update_relevant?
+        video_local_timeline_enabled? &&
+          (saved_change_to_text? || saved_change_to_visibility? || saved_change_to_deleted_at?)
+      end
+
+      def add_status_to_video_local_timeline
+        return unless local?
+
+        NewsmastMastodon::VideoLocalTimelineService.new.sync(self)
+      rescue Redis::BaseError => e
+        Rails.logger.warn("Video local timeline sync failed for status #{id}: #{e.class}")
+      end
+
+      def resync_status_in_video_local_timeline
+        add_status_to_video_local_timeline
+      end
+
+      def remove_status_from_video_local_timeline
+        return unless local?
+
+        NewsmastMastodon::VideoLocalTimelineService.new.remove_status(id)
+      rescue Redis::BaseError => e
+        Rails.logger.warn("Video local timeline removal failed for status #{id}: #{e.class}")
+      end
+
       def boost_posts
-        return unless local? && !reblog? && !reply?
+        return unless local? && !local_only? && !reblog? && !reply?
         return unless ENV.values_at("BOOST_POST_INSTANCE_URL", "BOOST_POST_USERNAME", "BOOST_POST_USER_DOMAIN").all?(&:present?)
 
         post_url = ActivityPub::TagManager.instance.url_for(self)
