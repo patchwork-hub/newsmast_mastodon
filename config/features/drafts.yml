@@ -57,7 +57,7 @@ scenarios:
 
   - id: DRAFT-003
     expected: A draft can be saved, listed, read, changed and deleted.
-    required_suites: [ host_request ]
+    required_suites: [ host_request, live_api ]
     cases:
       - id: DRAFT-003.1
         suite: host_request
@@ -79,6 +79,9 @@ scenarios:
         suite: host_request
         file: spec/requests/drafted_statuses_spec.rb
         name: "DraftedStatuses DELETE /api/v1/drafted_statuses/:id destroys the draft"
+      - id: DRAFT-003.6
+        suite: live_api
+        name: api-drafts
 
   - id: DRAFT-004
     expected: A rejected edit preserves the draft.
@@ -121,12 +124,15 @@ scenarios:
 
   - id: DRAFT-007
     expected: Nobody can publish the draft of another account.
-    required_suites: [ host_request ]
+    required_suites: [ host_request, live_api ]
     cases:
       - id: DRAFT-007.1
         suite: host_request
         file: spec/requests/drafted_statuses_spec.rb
         name: "DraftedStatuses POST /api/v1/drafted_statuses/:id/publish doesn't touch another account's draft"
+      - id: DRAFT-007.2
+        suite: live_api
+        name: api-drafts
 
   - id: DRAFT-008
     expected: Saving a draft or a post twice with the same idempotency key creates it once.

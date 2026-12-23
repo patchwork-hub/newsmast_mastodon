@@ -19,7 +19,7 @@ This repository uses multiple CI jobs for quality, compatibility, and security.
 | `CI` | `upgrade-verification / regressions` | Runs the tests that cover this Mastodon release's changes on the previous and the target version, and resolves the impact matrix from the results. | As above. |
 | `CI` | `upgrade-verification / host-core-part` | Four parallel jobs. `specs-1` and `specs-2` each run half of Mastodon's own specs with the gem installed. `browser` runs Mastodon's browser and streaming tests, and `gem-browser` the gem's own browser tests (`spec/browser`). | As above; Node.js, and Chromium for the two browser jobs. |
 | `CI` | `upgrade-verification / host-core` | Merges the results of the four parts, and is blocked when a part or a process is missing. | As above; no services. |
-| `CI` | `staging-smoke / rehearse` | Runs the staging smoke checks against a production-mode Mastodon with the gem installed. | As above; Node.js and OpenSearch. |
+| `CI` | `staging-smoke / rehearse` | Runs the staging smoke checks and the live API checks against a production-mode Mastodon with the gem installed. | As above; Node.js and OpenSearch. |
 | `CI` | `frontend-reuse / check` | Builds the tests' frontend in one clean Mastodon, reuses it in a second one, and checks that both are the same. | Only for pull requests that change what the reuse depends on, see below. Postgres + Redis services; Node.js. |
 | `CI` | `feature-coverage` | Checks that the other jobs have shown every registered feature to work, and reports it, see [features.md](features.md). | Skipped when the upgrade verification is; reads the other jobs' artifacts. |
 | `CI` | `ci-ok` | Aggregates required CI jobs into one stable merge gate. | Runs after required CI jobs complete. |
@@ -101,6 +101,10 @@ under the same conditions as the upgrade verification, and `ci-ok` and the relea
 check need it. It can also be run by hand. It takes a health sample of that host
 too, and checks that its report can't start a go/no-go record. It never contacts a
 deployed host.
+
+The same job then sends the requests of the API collection to that host and checks
+what they change. See the
+[API guide](../testing/api-validation-and-system-testing.md).
 
 ## Required security checks
 

@@ -75,6 +75,19 @@ jobs:
       ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY: ci-only-primary-key-0000000000000
       ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY: ci-only-deterministic-key-0000000
       ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT: ci-only-key-derivation-salt-00000
+      # Turns on what the live API checks need. Nothing outside knows these
+      # values, and .invalid names no server. Application 1 is Mastodon's own.
+      GHOST_WEBHOOK_SECRET: ci-only-ghost
+      WP_WEBHOOK_TOKEN: ci-only-wordpress
+      COMMUNITY_HMAC_SECRET: ci-only-members
+      COGNITO_REGION: ci-only
+      COGNITO_USER_POOL_ID: ci-only
+      COGNITO_APP_CLIENT_IDS: ci-only
+      CAMFED_OAUTH_APP_ID: "1"
+      CAMFED_PLACEHOLDER_EMAIL_DOMAIN: members.invalid
+      CAMFED_PENDING_ROLE: Newsmast smoke checks pending
+      VIDEO_LOCAL_TIMELINE_ENABLED: "true"
+      VIDEO_LOCAL_TIMELINE_URL_PREFIXES: https://video.invalid
       BUNDLE_PATH: ${{ github.workspace }}/bundle
       BUNDLE_FROZEN: "false"
       BUNDLE_DEPLOYMENT: "false"
@@ -177,7 +190,7 @@ jobs:
         run: |
           {
             bin/rails runner "$SCRIPTS/deployed_revision.rb" "$RUNNER_TEMP/revision.json"
-            bin/rails runner "$SCRIPTS/smoke_accounts.rb" create "$RUNNER_TEMP/accounts.json" "$LOCAL_DOMAIN"
+            bin/rails runner "$SCRIPTS/smoke_accounts.rb" create "$RUNNER_TEMP/accounts.json" "$LOCAL_DOMAIN" live-api
           } 2>&1 | tee "$LOGS/accounts.log"
 
       - name: Refuse a deployment that doesn't match
@@ -194,6 +207,7 @@ jobs:
           fi
 
       - name: Run the smoke checks
+        id: smoke
         env:
           VERSION: ${{ steps.target.outputs.version }}
         run: |
@@ -203,6 +217,16 @@ jobs:
             --accounts "$RUNNER_TEMP/accounts.json" --out "$RUNNER_TEMP/smoke" | tee "$LOGS/smoke.log" || code=$?
           cat "$RUNNER_TEMP/smoke/smoke.md" >> "$GITHUB_STEP_SUMMARY"
           ruby gem/script/ci/revisions.rb gem host > "$RUNNER_TEMP/smoke/revisions.json"
+          exit "$code"
+
+      # Also after a failed smoke check: the two don't depend on each other.
+      - name: Run the live API checks
+        if: ${{ !cancelled() && steps.smoke.outcome != 'skipped' }}
+        run: |
+          code=0
+          ruby "$SCRIPTS/run_api_checks.rb" --deployment "$RUNNER_TEMP/deployment.json" --revision "$RUNNER_TEMP/revision.json" \
+            --accounts "$RUNNER_TEMP/accounts.json" --out "$RUNNER_TEMP/smoke" | tee "$LOGS/api.log" || code=$?
+          if [ -f "$RUNNER_TEMP/smoke/api.md" ]; then cat "$RUNNER_TEMP/smoke/api.md" >> "$GITHUB_STEP_SUMMARY"; fi
           exit "$code"
 
       # A healthy host must give a healthy sample, and a rehearsal's report must

@@ -47,7 +47,7 @@ scenarios:
 
   - id: NOTE-002
     expected: A phone can be registered, muted and removed.
-    required_suites: [ host_request ]
+    required_suites: [ host_request, live_api ]
     cases:
       - id: NOTE-002.1
         suite: host_request
@@ -69,18 +69,17 @@ scenarios:
         suite: host_request
         file: spec/requests/notification_tokens_spec.rb
         name: NotificationTokens GET /api/v1/notification_tokens/get_mute_status returns the current mute state
-    gaps:
-      - suite: host_request
-        reason: The tests check the answer, not that the phone is stored, muted or removed.
-        expires: 2027-03-31
+      - id: NOTE-002.6
+        suite: live_api
+        name: api-phones
 
   - id: NOTE-003
     expected: All phones of one kind can be removed at once.
-    required_suites: [ host_request ]
-    gaps:
-      - suite: host_request
-        reason: No test calls this yet.
-        expires: 2027-03-31
+    required_suites: [ live_api ]
+    cases:
+      - id: NOTE-003.1
+        suite: live_api
+        name: api-phones
 
   - id: NOTE-004
     expected: A notification is sent to the user's phones, with the number of unread ones when IOS_NOTIFICATION_BADGE_ENABLED is set.
@@ -117,7 +116,7 @@ scenarios:
 
   - id: NOTE-005
     expected: A newsroom's new article is announced only for a request with the right signature or token.
-    required_suites: [ host_request ]
+    required_suites: [ host_request, live_api ]
     cases:
       - id: NOTE-005.1
         suite: host_request
@@ -143,6 +142,9 @@ scenarios:
         suite: host_request
         file: spec/requests/webhooks_spec.rb
         name: WordPressWebhooks POST /wordpress_webhooks passes the article to the notification worker
+      - id: NOTE-005.7
+        suite: live_api
+        name: api-webhooks
 
   - id: NOTE-009
     expected: The announcement goes to the phones of the accounts that asked for it.
@@ -163,7 +165,7 @@ scenarios:
 
   - id: NOTE-006
     expected: A user can choose which mails to get.
-    required_suites: [ host_request ]
+    required_suites: [ host_request, live_api ]
     cases:
       - id: NOTE-006.1
         suite: host_request
@@ -177,14 +179,13 @@ scenarios:
         suite: host_request
         file: spec/requests/email_settings_spec.rb
         name: EmailSettings POST /api/v1/patchwork/email_settings/notification unauthenticated returns 401
-    gaps:
-      - suite: host_request
-        reason: The tests check the answer, not that the choice is stored.
-        expires: 2027-03-31
+      - id: NOTE-006.4
+        suite: live_api
+        name: api-mail-choice
 
   - id: NOTE-007
     expected: A user can find the private messages and mark them all as read.
-    required_suites: [ host_request ]
+    required_suites: [ host_request, live_api ]
     cases:
       - id: NOTE-007.1
         suite: host_request
@@ -194,10 +195,9 @@ scenarios:
         suite: host_request
         file: spec/requests/conversations_spec.rb
         name: Patchwork Conversations POST /api/v1/patchwork/conversations/read_all marks all unread as read and returns 200
-    gaps:
-      - suite: host_request
-        reason: The tests have no messages to find or to mark.
-        expires: 2027-03-31
+      - id: NOTE-007.3
+        suite: live_api
+        name: api-private-messages
 
   - id: NOTE-008
     expected: A user can subscribe to a newsroom's mails.

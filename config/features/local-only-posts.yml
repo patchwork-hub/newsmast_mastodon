@@ -127,7 +127,7 @@ scenarios:
 
   - id: LOCAL-005
     expected: The composer offers the choice only while the server allows local-only posts, and sends what the author chose.
-    required_suites: [ host_browser, host_request, web_component ]
+    required_suites: [ host_browser, host_request, web_component, live_api ]
     cases:
       - id: LOCAL-005.1
         suite: host_browser
@@ -157,6 +157,9 @@ scenarios:
         suite: host_request
         file: spec/requests/feature_flags_spec.rb
         name: "Feature flags local-only posts tells apps whether the server allows them, and only people who are signed in"
+      - id: LOCAL-005.8
+        suite: live_api
+        name: api-local-only-setting
 
   - id: LOCAL-006
     expected: Apps and moderators can see whether a post, also a quoted one, is local-only.

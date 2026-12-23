@@ -42,7 +42,8 @@ module StagingSmoke
 
     def post(path, token: nil, json: nil, form: nil, headers: {}) = request("POST", path, token: token, json: json, form: form, headers: headers)
     def put(path, token: nil, json: nil) = request("PUT", path, token: token, json: json)
-    def delete(path, token: nil) = request("DELETE", path, token: token)
+    def patch(path, token: nil, json: nil) = request("PATCH", path, token: token, json: json)
+    def delete(path, token: nil, json: nil) = request("DELETE", path, token: token, json: json)
 
     # Signs in through the web form and returns whether that worked.
     def sign_in(email, password)
