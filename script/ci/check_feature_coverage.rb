@@ -46,7 +46,11 @@ module CheckFeatureCoverage
 
   def content_errors(report)
     empty = %w[results scenarios].reject { |key| report[key].is_a?(Array) && report[key].any? }.map { |key| "The feature report has no #{key}." }
-    open = Array(report["scenarios"]).grep(Hash).reject { |entry| ACCEPTED.include?(entry["status"]) }.map { |entry| "#{entry['scenario']} is #{entry['status']}." }
+    # One line for each status: a job that failed leaves most scenarios
+    # incomplete, and the findings above say why.
+    open = Array(report["scenarios"]).grep(Hash).reject { |entry| ACCEPTED.include?(entry["status"]) }.group_by { |entry| entry["status"] }.map do |status, entries|
+      "#{entries.size} #{entries.one? ? 'scenario is' : 'scenarios are'} #{status}: #{entries.map { |entry| entry['scenario'] }.join(', ')}"
+    end
     findings = report["findings"].is_a?(Array) ? report["findings"].map(&:to_s) : [ "The feature report has no findings, not even an empty list." ]
     empty + findings + open
   end

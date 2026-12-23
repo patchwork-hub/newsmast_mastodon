@@ -26,7 +26,8 @@ RSpec.describe CheckFeatureCoverage do
   it "rejects whatever the report found, and a scenario without full evidence" do
     report["findings"] << "x is missing"
     report["scenarios"].push({ "scenario" => "A-003", "status" => "incomplete" }, { "scenario" => "A-004", "status" => "odd" })
-    expect(errors).to contain_exactly("x is missing", "A-003 is incomplete.", "A-004 is odd.")
+    report["scenarios"] << { "scenario" => "A-005", "status" => "incomplete" }
+    expect(errors).to eq([ "x is missing", "2 scenarios are incomplete: A-003, A-005", "1 scenario is odd: A-004" ])
   end
 
   it "rejects a report that is no evidence for this run" do
