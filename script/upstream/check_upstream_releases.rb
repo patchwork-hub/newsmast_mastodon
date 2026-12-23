@@ -41,8 +41,6 @@ module CheckUpstreamReleases
       raise ApiError, "#{resource}: more than #{@max_pages} pages; the feed was truncated"
     end
 
-    private
-
     def get(path)
       attempt = 0
       begin

@@ -20,6 +20,7 @@ This repository uses multiple CI jobs for quality, compatibility, and security.
 | `CI` | `upgrade-verification / host-core-part` | Four parallel jobs. `specs-1` and `specs-2` each run half of Mastodon's own specs with the gem installed. `browser` runs Mastodon's browser and streaming tests, and `gem-browser` the gem's own browser tests (`spec/browser`). | As above; Node.js, and Chromium for the two browser jobs. |
 | `CI` | `upgrade-verification / host-core` | Merges the results of the four parts, and is blocked when a part or a process is missing. | As above; no services. |
 | `CI` | `staging-smoke / rehearse` | Runs the staging smoke checks against a production-mode Mastodon with the gem installed. | As above; Node.js and OpenSearch. |
+| `CI` | `frontend-reuse / check` | Builds the tests' frontend in one clean Mastodon, reuses it in a second one, and checks that both are the same. | Only for pull requests that change what the reuse depends on, see below. Postgres + Redis services; Node.js. |
 | `CI` | `ci-ok` | Aggregates required CI jobs into one stable merge gate. | Runs after required CI jobs complete. |
 | `Security` | `dependency-review` | Detects risky dependency changes. | Pull requests, and pushes to main (compares the commit before the push with the pushed commit). |
 | `Security` | `bundler-audit` | Scans resolved gem dependencies against RubySec advisories. | PR, push to main, and weekly schedule. |
@@ -28,7 +29,7 @@ This repository uses multiple CI jobs for quality, compatibility, and security.
 
 ## Checks before the long jobs
 
-`host-integration`, `upgrade-verification` and `staging-smoke` start only once
+`host-integration`, `upgrade-verification`, `staging-smoke` and `frontend-reuse` start only once
 `verification-scope` has passed. On a pull request that job also checks the
 changelog entry (`script/ci/changelog_policy.rb`), the release flow
 (`script/ci/check_release_flow.rb`), and that no spec is focused and the test
@@ -51,6 +52,14 @@ The specs of `regressions` and `host-core-part` need a built frontend.
 covers every file of the Mastodon checkout with the gem installed, except those
 listed in the action's `build_key.sh`. To force a new build, delete the caches
 that start with `test-frontend-`. `frontend` and `staging-smoke` never use it.
+
+`frontend-reuse` tests both paths of that action in real Mastodon checkouts: the
+saved files must stay unchanged, Rails must make the same assets without Vite and
+without a database, the same pages must load the same files, a build without one of
+Vite's manifests must be refused, and a changed input must give another key. It
+runs for pull requests that change the action, its key, the installer or the
+workflows (`FRONTEND_REUSE` in `script/ci/verification_scope.rb`), and every week.
+A push skips it, because the pull request already ran it.
 
 Run the `Upgrade verification` workflow manually to rehearse an upgrade from
 another release tag. A manual run never counts for a release.
@@ -108,3 +117,8 @@ RAILS_ENV=test bin/rails db:prepare
 cd ../newsmast-mastodon
 BUNDLE_GEMFILE=../mastodon-host/Gemfile MASTODON_ROOT=../mastodon-host RAILS_ENV=test bundle exec rspec
 ```
+
+## Performance
+
+The `CI performance` workflow measures how long CI takes. See
+[CI performance](performance.md).

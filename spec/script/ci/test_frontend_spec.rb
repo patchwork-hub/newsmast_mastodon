@@ -5,6 +5,7 @@ require "open3"
 require "tmpdir"
 require "yaml"
 require_relative "../../../lib/newsmast_mastodon/install_manifest"
+require_relative "../../../script/ci/performance_report"
 
 # Mastodon uses a build that is there without checking it, so a cached frontend
 # must never be reused after a change that Vite would see.
@@ -153,6 +154,19 @@ RSpec.describe "The cached frontend build for the tests" do
     # database yet when they get here.
     it "doesn't need a database" do
       expect(steps.filter_map { |entry| entry["run"] }).not_to include(a_string_matching(/rails runner/))
+    end
+  end
+
+  # script/ci/performance_report.rb knows the steps by these names.
+  it "records in every job that uses it whether the build was reused" do
+    jobs = YAML.safe_load_file(File.join(root, ".github/workflows/upgrade-verification.yml"), aliases: true)["jobs"]
+    users = jobs.values.map { |job| job["steps"] }.select { |list| list.any? { |step| step["uses"].to_s.end_with?("/test-frontend") } }
+
+    expect(users.size).to eq(2)
+    users.each do |list|
+      index = list.index { |step| step["uses"].to_s.end_with?("/test-frontend") }
+      expect(list[index]).to include("name" => PerformanceReport::BUILD_STEP, "id" => "frontend")
+      expect(list[index + 1]).to include("name" => PerformanceReport::REUSED_STEP, "if" => "${{ steps.frontend.outputs.reused == 'true' }}")
     end
   end
 

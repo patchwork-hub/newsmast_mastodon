@@ -47,7 +47,7 @@ RSpec.describe VerificationScope do
       out = StringIO.new
       env = { "EVENT_NAME" => "pull_request", "TARGET_BRANCH" => "mastodon-4.7.7", "CHANGED_FILES" => "README.md\ndocs/a.md\n", "GITHUB_OUTPUT" => path }
       expect(described_class.run(env: env, out: out)).to eq(0)
-      expect(File.read(path)).to eq("applies=false\n")
+      expect(File.read(path)).to eq("applies=false\nfrontend_reuse=false\n")
       expect(out.string).to include("are skipped: only documentation")
     end
   end
@@ -64,6 +64,42 @@ RSpec.describe VerificationScope do
     end
   end
 
+  describe "the check of the reused frontend build" do
+    def reuse?(*files, event: "pull_request", branch: "mastodon-4.7.7")
+      described_class.frontend_reuse?(event_name: event, target_branch: branch, changed_files: files)
+    end
+
+    %w[
+      .github/actions/test-frontend/action.yml .github/actions/test-frontend/build_key.sh .github/actions/test-frontend/reuse_build.rake
+      .github/actions/setup/action.yml .github/workflows/upgrade-verification.yml .github/workflows/frontend-reuse.yml
+      script/ci/frontend_reuse.rb script/ci/frontend_page.rb lib/newsmast_mastodon/install_manifest.rb lib/tasks/newsmast_mastodon/install.rake newsmast_mastodon.gemspec
+    ].each do |path|
+      it "runs when #{path} changed" do
+        root = File.expand_path("../../..", __dir__)
+        expect(File).to exist(File.join(root, path))
+        expect(reuse?("README.md", path)).to be(true)
+      end
+    end
+
+    it "runs when the changed files are not known, and in a manual run" do
+      expect([ reuse?, reuse?(event: "workflow_dispatch", branch: "main") ]).to all(be(true))
+    end
+
+    it "is skipped for other changes, on pushes and on the way to main" do
+      expect([ reuse?("app/models/x.rb", "README.md"), reuse?(event: "push"), reuse?("newsmast_mastodon.gemspec", branch: "main") ]).to all(be(false))
+    end
+
+    it "is decided in CI, and runs on a schedule of its own" do
+      root = File.expand_path("../../..", __dir__)
+      jobs = YAML.safe_load_file(File.join(root, ".github/workflows/ci.yml"), aliases: true)["jobs"]
+      expect(jobs["frontend-reuse"]).to include("uses" => "./.github/workflows/frontend-reuse.yml",
+                                                "if" => "${{ needs.verification-scope.outputs.frontend_reuse == 'true' }}")
+      expect(jobs["verification-scope"]["outputs"]).to include("frontend_reuse" => "${{ steps.scope.outputs.frontend_reuse }}")
+      expect(YAML.safe_load_file(File.join(root, ".github/workflows/frontend-reuse.yml"), aliases: true)[true].keys)
+        .to contain_exactly("workflow_call", "workflow_dispatch", "schedule")
+    end
+  end
+
   describe "the checks before the long jobs" do
     let(:jobs) { YAML.safe_load_file(File.expand_path("../../../.github/workflows/ci.yml", __dir__), aliases: true)["jobs"] }
     let(:preflight) { jobs["verification-scope"]["steps"].find { |step| step["name"] == "Check the pull request before the long jobs start" } }
@@ -73,7 +109,7 @@ RSpec.describe VerificationScope do
       expect(preflight["if"]).to eq("${{ github.event_name == 'pull_request' }}")
       expect(preflight["run"]).to include("script/ci/changelog_policy.rb", "script/ci/check_release_flow.rb", "script/ci/preflight.rb")
       expect(preflight).not_to have_key("continue-on-error")
-      %w[host-integration upgrade-verification staging-smoke].each { |job| expect(jobs[job]["needs"]).to eq("verification-scope") }
+      %w[host-integration upgrade-verification staging-smoke frontend-reuse].each { |job| expect(jobs[job]["needs"]).to eq("verification-scope") }
     end
 
     # Neither may depend on a job that some events skip: GitHub then skips it too.

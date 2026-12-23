@@ -675,9 +675,15 @@ jobs:
 
       # Mastodon renders mails and cached statuses with the test build.
       - name: Build the frontend for the tests
+        id: frontend
         uses: ./gem/.github/actions/test-frontend
         with:
           working-directory: candidate
+
+      # script/ci/performance_report.rb reads from this step whether it ran.
+      - name: Reused the saved frontend build
+        if: ${{ steps.frontend.outputs.reused == 'true' }}
+        run: echo "Vite didn't run in this job."
 
       - name: Run the focused tests on the target Mastodon
         env:
@@ -828,10 +834,16 @@ jobs:
 
       # Specs that render pages need the test build.
       - name: Build the frontend for the tests
+        id: frontend
         uses: ./gem/.github/actions/test-frontend
         with:
           working-directory: host
           packages: ${{ !matrix.specs }}
+
+      # script/ci/performance_report.rb reads from this step whether it ran.
+      - name: Reused the saved frontend build
+        if: ${{ steps.frontend.outputs.reused == 'true' }}
+        run: echo "Vite didn't run in this job."
 
       # Creating a database runs the gem's migrations and rewrites
       # db/schema.rb, so start each one from the released schema. A

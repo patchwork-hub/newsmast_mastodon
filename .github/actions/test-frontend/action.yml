@@ -8,6 +8,10 @@ inputs:
     description: Install the frontend packages even when the build is reused, for tests that run them (Playwright, streaming)
     required: false
     default: "false"
+outputs:
+  reused:
+    description: Whether the build came from an earlier job ("true" or "false")
+    value: ${{ steps.cache.outputs.cache-hit == 'true' }}
 runs:
   using: composite
   steps:
