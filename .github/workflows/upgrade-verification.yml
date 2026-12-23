@@ -717,10 +717,10 @@ jobs:
   # Failures that the engine causes on purpose are listed under `host_core` in
   # config/upgrade_policy.yml; any other failure fails the job.
   #
-  # Three jobs share the work, and `host-core` below checks that together they
-  # ran everything.
+  # Four jobs share the work, and `host-core` below checks that together they
+  # ran everything. They are the slowest jobs, so they read the target versions
+  # themselves instead of waiting for `versions` to get a runner and finish.
   host-core-part:
-    needs: versions
     name: host-core-part (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 80
@@ -732,7 +732,11 @@ jobs:
             specs: 1/2
           - part: specs-2
             specs: 2/2
+          # Mastodon's browser and streaming tests, and spec/browser of this gem.
           - part: browser
+            browser: true
+          - part: gem-browser
+            browser: true
 
     services:
       postgres:
@@ -792,11 +796,20 @@ jobs:
           path: gem
           persist-credentials: false
 
+      - name: Read the target versions
+        id: target
+        working-directory: gem
+        run: |
+          {
+            ruby -e 'spec = Gem::Specification.load("newsmast_mastodon.gemspec")
+              puts "mastodon_version=#{spec.metadata.fetch("mastodon_version_requirement")}", "gem_version=#{spec.version}"'
+          } >> "$GITHUB_OUTPUT"
+
       - name: Checkout the target Mastodon
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
           repository: mastodon/mastodon
-          ref: v${{ needs.versions.outputs.mastodon_version }}
+          ref: v${{ steps.target.outputs.mastodon_version }}
           path: host
           persist-credentials: false
 
@@ -815,7 +828,7 @@ jobs:
           working-directory: host
           bundler-cache: "false"
           extra-packages: ffmpeg libheif-plugin-aomdec libheif-plugin-libde265 libicu-dev libpam-dev libpq-dev libvips42
-          package-cache: ${{ matrix.part == 'browser' && 'browser' || '' }}
+          package-cache: ${{ matrix.browser && 'browser' || '' }}
 
       - name: Install the gem into the host
         working-directory: host
@@ -840,8 +853,8 @@ jobs:
           bin/rails assets:precompile
 
       # Creating a database runs the gem's migrations and rewrites
-      # db/schema.rb, so start each one from the released schema. The browser
-      # tests run one after the other and share the first one.
+      # db/schema.rb, so start each one from the released schema. A
+      # browser job runs one process, so it needs only the first.
       - name: Create a database for each process
         working-directory: host
         env:
@@ -860,8 +873,7 @@ jobs:
         run: ruby ../gem/script/ci/run_host_core.rb --dir "$EVIDENCE" --processes "$PROCESSES" --part "$PART"
 
       - name: Install the browser
-        id: browser
-        if: ${{ matrix.part == 'browser' }}
+        if: ${{ matrix.browser }}
         working-directory: host
         env:
           PACKAGE_CACHE: ${{ runner.temp }}/apt-packages
@@ -883,7 +895,7 @@ jobs:
 
       # spec/browser: what the gem changes, clicked through in the same browser.
       - name: Run the gem's browser tests
-        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        if: ${{ matrix.part == 'gem-browser' }}
         working-directory: host
         env:
           LOCAL_DOMAIN: localhost:3000
@@ -898,8 +910,8 @@ jobs:
       - name: Check the results
         if: ${{ !cancelled() }}
         env:
-          TO_MASTODON: ${{ needs.versions.outputs.mastodon_version }}
-          GEM_VERSION: ${{ needs.versions.outputs.gem_version }}
+          TO_MASTODON: ${{ steps.target.outputs.mastodon_version }}
+          GEM_VERSION: ${{ steps.target.outputs.gem_version }}
         run: |
           ruby gem/script/ci/check_coverage.rb host-core-part --dir "$EVIDENCE" \
             --to "$TO_MASTODON" --gem-version "$GEM_VERSION" --evidence-dir "$RUNNER_TEMP/checked"
