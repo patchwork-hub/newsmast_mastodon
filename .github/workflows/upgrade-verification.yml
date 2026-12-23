@@ -358,7 +358,7 @@ jobs:
 
       - name: Run the gem's compose tests
         working-directory: gem
-        run: $RECORD --name gem-javascript-tests -- node --test spec/javascript/*.test.cjs
+        run: $RECORD --name gem-javascript-tests -- node --test --test-reporter=spec spec/javascript/*.test.cjs
 
       # --throws also fails when two texts share one message ID.
       - name: Extract the translations
@@ -398,6 +398,8 @@ jobs:
       - name: Check the frontend results
         if: ${{ !cancelled() }}
         run: |
+          mkdir -p "$EVIDENCE"
+          ruby gem/script/ci/revisions.rb gem host > "$EVIDENCE/revisions.json"
           ruby gem/script/ci/check_verification.rb frontend --dir "$EVIDENCE" --host host \
             --evidence-dir "$RUNNER_TEMP/checked"
 
@@ -527,6 +529,8 @@ jobs:
       - name: Check the search results
         if: ${{ !cancelled() }}
         run: |
+          mkdir -p "$EVIDENCE"
+          ruby gem/script/ci/revisions.rb gem host > "$EVIDENCE/revisions.json"
           ruby gem/script/ci/check_verification.rb search --dir "$EVIDENCE" \
             --evidence-dir "$RUNNER_TEMP/checked"
 

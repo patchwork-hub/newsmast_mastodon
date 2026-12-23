@@ -1,0 +1,102 @@
+# Where the results of the cases in config/features come from. Read by
+# script/ci/feature_report.rb; docs/ci/features.md explains it.
+#
+# format       how the report is read (script/ci/feature_evidence.rb).
+# files        the test files that belong to the suite. The first suite that is
+#              not `standalone` also decides which report has the tests in
+#              config/override_tests.yml.
+# environments each one is a report of its own, and a case has to pass in all of
+#              them unless it names its environments. `artifact` is the CI
+#              artifact, `job` the CI job. `identity` has the commits and
+#              versions that ran, and `summary` the job's own verdict. Results
+#              without them, or of a job that failed, don't count.
+suites:
+  host_request:
+    title: API requests to Mastodon with the gem installed
+    format: rspec
+    files: [ "spec/requests/**/*_spec.rb" ]
+    environments:
+      - name: host
+        artifact: spec-evidence-host
+        report: results.json
+        identity: identity.json
+        summary: summary.json
+        job: host-integration
+        services: [ postgresql, redis ]
+
+  host_spec:
+    title: Other specs in Mastodon with the gem installed
+    format: rspec
+    files: [ "spec/{controllers,helpers,integration,lib,models,routing,serializers,services,tasks,validators,workers}/**/*_spec.rb" ]
+    environments:
+      - name: host
+        artifact: spec-evidence-host
+        report: results.json
+        identity: identity.json
+        summary: summary.json
+        job: host-integration
+        services: [ postgresql, redis ]
+
+  host_browser:
+    title: Browser tests of Mastodon's web app with the gem installed
+    format: rspec
+    files: [ "spec/browser/**/*_spec.rb" ]
+    environments:
+      - name: chromium
+        artifact: verification-host-core-part-gem-browser
+        report: gem-browser/results.json
+        identity: gem-browser/identity.json
+        summary: summary.json
+        job: upgrade-verification / host-core-part (gem-browser)
+        services: [ postgresql, redis ]
+
+  standalone_spec:
+    title: Specs without Mastodon, on every supported Ruby
+    format: rspec
+    standalone: true
+    files: [ "spec/{controllers,helpers,lib,models,routing,serializers,services,tasks,validators,workers}/**/*_spec.rb" ]
+    environments:
+      - { name: ruby-3.3, artifact: spec-evidence-standalone-ruby-3.3, report: results.json, identity: identity.json, summary: summary.json, job: test (3.3), services: [ sqlite, redis ] }
+      - { name: ruby-3.4, artifact: spec-evidence-standalone-ruby-3.4, report: results.json, identity: identity.json, summary: summary.json, job: test (3.4), services: [ sqlite, redis ] }
+      - { name: ruby-4.0, artifact: spec-evidence-standalone-ruby-4.0, report: results.json, identity: identity.json, summary: summary.json, job: test (4.0), services: [ sqlite, redis ] }
+
+  web_component:
+    title: This gem's component tests, run by Mastodon's Vitest
+    format: vitest
+    files: [ "spec/javascript/host/*-test.jsx" ]
+    environments:
+      - name: node
+        artifact: verification-frontend
+        report: vitest.json
+        identity: revisions.json
+        summary: summary.json
+        job: upgrade-verification / frontend
+
+  web_script:
+    title: This gem's own JavaScript tests, run by Node.js
+    format: node_test
+    environments:
+      - name: node
+        artifact: verification-frontend
+        report: gem-javascript-tests.log
+        identity: revisions.json
+        summary: summary.json
+        job: upgrade-verification / frontend
+
+  search_index:
+    title: What a search returns after the indexes are deployed and updated
+    format: verification
+    environments:
+      - { name: opensearch, artifact: verification-search-opensearch, report: summary.json, identity: revisions.json, summary: summary.json, job: upgrade-verification / search (opensearch) }
+      - { name: elasticsearch, artifact: verification-search-elasticsearch, report: summary.json, identity: revisions.json, summary: summary.json, job: upgrade-verification / search (elasticsearch) }
+
+  staging_rehearsal:
+    title: The staging smoke checks, against Mastodon in production mode
+    format: smoke
+    environments:
+      - name: rehearsal
+        artifact: staging-smoke-rehearsal
+        report: "**/smoke.json"
+        identity: "**/revisions.json"
+        job: staging-smoke / rehearse
+        services: [ postgresql, redis, opensearch ]

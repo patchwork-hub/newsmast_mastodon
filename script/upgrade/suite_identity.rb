@@ -7,6 +7,7 @@
 
 require "fileutils"
 require "json"
+require_relative "../ci/revisions"
 
 RSpec.configure do |config|
   config.before(:suite) do
@@ -19,7 +20,8 @@ RSpec.configure do |config|
       "gem_version" => (NewsmastMastodon::VERSION if defined?(NewsmastMastodon::VERSION)),
       "mastodon_version" => Mastodon::Version.to_s,
       "rails_version" => Rails.version,
-      "ruby_version" => RUBY_VERSION
+      "ruby_version" => RUBY_VERSION,
+      **Revisions.commits(gem: File.expand_path("../..", __dir__), host: Rails.root)
     ))
   end
 end

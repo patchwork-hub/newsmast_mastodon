@@ -1,0 +1,26 @@
+# Why the features in config/features require less than before.
+#
+# script/ci/feature_report.rb compares a pull request with the commit it starts
+# from, and lists each of these changes that has no new entry here:
+#
+#   removed       a feature, scenario or case is gone. Its ID must not be reused.
+#   expected      a scenario expects something else
+#   suites        a scenario needs fewer suites
+#   gap           a suite of a scenario got a gap, or a gap got more time or
+#                 another reason
+#   environments  a case or a suite runs in fewer environments
+#   evidence      a case is shown by another test, or the results of a suite come
+#                 from somewhere else or are checked in another way
+#   flags         a case runs with other settings, or a change of Mastodon now
+#                 depends on one
+#   criticality   a feature is less important, or a scenario moved to one that is
+#   covers        a feature covers less, or an area of config/upgrade_coverage.yml
+#                 needs fewer scenarios
+#   tests         config/override_tests.yml names fewer tests for a change
+#
+# Add one entry for each, at the end, and keep the old ones:
+#
+#   - id: DRAFT-002
+#     change: expected
+#     reason: Why this is right, for the reviewer.
+changes: []

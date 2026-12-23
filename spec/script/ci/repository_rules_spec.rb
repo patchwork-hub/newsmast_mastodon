@@ -85,7 +85,14 @@ RSpec.describe "The repository's rules and workflows" do
 
   it "keep every job that ci-ok needs from passing with a failed step" do
     ci = workflows.fetch("ci.yml")["jobs"]
-    jobs = ci.values + %w[upgrade-verification.yml staging-smoke.yml frontend-reuse.yml].flat_map { |file| workflows.fetch(file)["jobs"].values }
+    # Only a report that ci-ok doesn't need may fail: script/release/ci_evidence.rb
+    # wants the whole run to succeed, and a report must not stop a release.
+    reports = ci.select { |_, job| job["continue-on-error"] }
+    expect(reports.keys).to eq([ "feature-report" ])
+    expect(ci.dig("ci-ok", "needs")).not_to include(*reports.keys)
+    expect(reports.values.flat_map { |job| job["steps"] }.select { |step| step.key?("continue-on-error") }).to be_empty
+
+    jobs = ci.except(*reports.keys).values + %w[upgrade-verification.yml staging-smoke.yml frontend-reuse.yml].flat_map { |file| workflows.fetch(file)["jobs"].values }
 
     expect(jobs.flat_map { |job| [ job, *job["steps"] ] }.select { |entry| entry.key?("continue-on-error") }).to be_empty
   end

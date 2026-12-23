@@ -508,6 +508,7 @@ jobs:
             --identity tmp/spec-evidence/identity.json \
             --exit-code "$(cat tmp/spec-evidence/exit-code 2>/dev/null)" \
             --log tmp/spec-evidence/console.log \
+            --inventory tmp/spec-evidence/inventory.json \
             --evidence-dir tmp/spec-evidence/checked \
             ${EXPECT_MASTODON_VERSION:+--expect-mastodon-version "$EXPECT_MASTODON_VERSION"}
 
@@ -596,6 +597,86 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/frontend-reuse.yml
+
+  # Which of the features in config/features the jobs above have shown to work
+  # (docs/ci/features.md). It only reports: ci-ok doesn't wait for it, and a
+  # missing or failed test is a line in the report. A release needs a run that
+  # succeeded (script/release/ci_evidence.rb), so a problem of this job itself,
+  # such as a download that fails, must not fail the run.
+  feature-report:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 10
+    needs:
+      - test
+      - host-integration
+      - verification-scope
+      - upgrade-verification
+      - staging-smoke
+    if: ${{ !cancelled() && needs.verification-scope.outputs.applies == 'true' }}
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+        with:
+          ruby-version: "3.4"
+
+      # One directory for each artifact. A job that ended early has none, and
+      # its cases are then reported as not run.
+      - name: Download the specs' results
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: spec-evidence-*
+          path: ${{ runner.temp }}/evidence
+
+      - name: Download the upgrade verification's results
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: verification-*
+          path: ${{ runner.temp }}/evidence
+
+      - name: Download the staging rehearsal's results
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: staging-smoke-*
+          path: ${{ runner.temp }}/evidence
+
+      # Without the list of jobs, the results link the run. Without the base
+      # commit, the report says that there was nothing to compare with.
+      - name: Get the run's jobs and the base commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -o pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | {name, html_url, conclusion, run_attempt}' | jq -s . > "$RUNNER_TEMP/jobs.json" ||
+            echo "::warning::The list of jobs couldn't be read."
+          if [ -n "$BASE_SHA" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA" || echo "::warning::The base commit couldn't be fetched."
+          fi
+
+      - name: Write the feature report
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          ruby script/ci/feature_report.rb --evidence "$RUNNER_TEMP/evidence" --jobs "$RUNNER_TEMP/jobs.json" \
+            --output "$RUNNER_TEMP/features" ${BASE_SHA:+--base "$BASE_SHA"}
+
+      - name: Upload the feature report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: feature-report
+          path: ${{ runner.temp }}/features
+          if-no-files-found: warn
 
   ci-ok:
     runs-on: ubuntu-latest

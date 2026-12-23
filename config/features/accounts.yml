@@ -1,0 +1,85 @@
+id: accounts
+title: Profiles, settings and deletion
+owner: "@TheNewsmastFoundation/newsmast"
+criticality: high
+covers:
+  routes:
+    accounts: [ delete_account ]
+    user_locales: [ create ]
+    accounts/patchwork_settings: [ leicester_news_notification, update_leicester_news_notification, article_notifications, update_article_notifications ]
+    patchwork/account_deletion: [ destroy ]
+  modules:
+    - "Api::V1::Accounts::CredentialsController < NonChannelHelper"
+    - "User < PatchworkHelper"
+scenarios:
+  - id: ACCT-001
+    expected: The profile can be changed, and its owner gets the settings with it.
+    required_suites: [ host_request ]
+    cases:
+      - id: ACCT-001.1
+        suite: host_request
+        file: spec/requests/overridden_api_spec.rb
+        name: Mastodon's API with this gem's changes the profile changes, and reports the settings of its owner
+
+  - id: ACCT-002
+    expected: An account can be deleted through the API.
+    required_suites: [ host_request ]
+    cases:
+      - id: ACCT-002.1
+        suite: host_request
+        file: spec/requests/account_deletion_spec.rb
+        name: "AccountDeletion DELETE /api/v1/patchwork/account_deletion/:id deletes account and returns accepted"
+      - id: ACCT-002.2
+        suite: host_request
+        file: spec/requests/account_deletion_spec.rb
+        name: "AccountDeletion DELETE /api/v1/patchwork/account_deletion/:id unauthenticated returns 401"
+      - id: ACCT-002.3
+        suite: host_request
+        file: spec/requests/account_deletion_spec.rb
+        name: "AccountDeletion DELETE /api/v1/patchwork/account_deletion/:id with unknown account returns 404"
+
+  - id: ACCT-003
+    expected: A user can ask for the own account to be deleted.
+    required_suites: [ host_request ]
+    gaps:
+      - suite: host_request
+        reason: No test calls this yet.
+        expires: 2027-03-31
+
+  - id: ACCT-004
+    expected: A user can choose the language of notifications.
+    required_suites: [ host_request ]
+    cases:
+      - id: ACCT-004.1
+        suite: host_request
+        file: spec/requests/newsmast_mastodon/api/v1/user_locales_spec.rb
+        name: NewsmastMastodon Api V1 UserLocales POST /api/v1/user_locales saves locale preference
+      - id: ACCT-004.2
+        suite: host_request
+        file: spec/requests/newsmast_mastodon/api/v1/user_locales_spec.rb
+        name: NewsmastMastodon Api V1 UserLocales POST /api/v1/user_locales keeps the preference when the locale is unknown
+
+  - id: ACCT-005
+    expected: A user can turn the news of a newsroom on and off.
+    required_suites: [ host_request ]
+    cases:
+      - id: ACCT-005.1
+        suite: host_request
+        file: spec/requests/patchwork_settings_spec.rb
+        name: PatchworkSettings (Leicester notifications) GET /api/v1/accounts/leicester_notification returns the current Leicester notification setting
+      - id: ACCT-005.2
+        suite: host_request
+        file: spec/requests/patchwork_settings_spec.rb
+        name: PatchworkSettings (Leicester notifications) POST /api/v1/accounts/leicester_notification updates the Leicester notification setting
+      - id: ACCT-005.3
+        suite: host_request
+        file: spec/requests/patchwork_settings_spec.rb
+        name: PatchworkSettings (Leicester notifications) GET /api/v1/accounts/article_notifications returns the current article notifications setting
+      - id: ACCT-005.4
+        suite: host_request
+        file: spec/requests/patchwork_settings_spec.rb
+        name: PatchworkSettings (Leicester notifications) POST /api/v1/accounts/article_notifications updates the article notifications setting
+      - id: ACCT-005.5
+        suite: host_request
+        file: spec/requests/patchwork_settings_spec.rb
+        name: PatchworkSettings (Leicester notifications) GET /api/v1/accounts/article_notifications unauthenticated returns 401

@@ -1,0 +1,224 @@
+id: cognito
+title: Sign-in with Cognito for CAMFED
+owner: "@TheNewsmastFoundation/newsmast"
+criticality: critical
+covers:
+  routes:
+    camfed/sessions: [ create ]
+    camfed/provisions: [ create ]
+    camfed/usernames: [ availability ]
+    camfed/members: [ role, suspend, destroy ]
+    patchwork/auth/cognito_logouts: [ show ]
+  services:
+    - camfed/account_provisioner
+    - camfed/cognito_token_verifier
+    - camfed/config
+    - camfed/omniauthable_extension
+    - camfed/placeholder_email_interceptor
+    - camfed/username_policy
+  flags:
+    - OIDC_ENABLED
+scenarios:
+  - id: COG-001
+    expected: Only a valid, current ID token of the configured pool and client is accepted.
+    required_suites: [ standalone_spec, host_request ]
+    cases:
+      - id: COG-001.1
+        suite: standalone_spec
+        file: spec/services/newsmast_mastodon/camfed/cognito_token_verifier_spec.rb
+        name: "NewsmastMastodon::Camfed::CognitoTokenVerifier accepts a valid ID token for the mobile client"
+      - id: COG-001.2
+        suite: standalone_spec
+        file: spec/services/newsmast_mastodon/camfed/cognito_token_verifier_spec.rb
+        name: "NewsmastMastodon::Camfed::CognitoTokenVerifier rejects tokens from another pool"
+      - id: COG-001.3
+        suite: standalone_spec
+        file: spec/services/newsmast_mastodon/camfed/cognito_token_verifier_spec.rb
+        name: "NewsmastMastodon::Camfed::CognitoTokenVerifier rejects tokens for an unconfigured client"
+      - id: COG-001.4
+        suite: standalone_spec
+        file: spec/services/newsmast_mastodon/camfed/cognito_token_verifier_spec.rb
+        name: "NewsmastMastodon::Camfed::CognitoTokenVerifier rejects access tokens"
+      - id: COG-001.5
+        suite: standalone_spec
+        file: spec/services/newsmast_mastodon/camfed/cognito_token_verifier_spec.rb
+        name: "NewsmastMastodon::Camfed::CognitoTokenVerifier rejects expired tokens"
+      - id: COG-001.6
+        suite: standalone_spec
+        file: spec/services/newsmast_mastodon/camfed/cognito_token_verifier_spec.rb
+        name: "NewsmastMastodon::Camfed::CognitoTokenVerifier rejects a numeric nbf in the future"
+      - id: COG-001.7
+        suite: standalone_spec
+        file: spec/services/newsmast_mastodon/camfed/cognito_token_verifier_spec.rb
+        name: "NewsmastMastodon::Camfed::CognitoTokenVerifier refetches JWKS when the token key ID is unknown"
+      - id: COG-001.8
+        suite: standalone_spec
+        file: spec/services/newsmast_mastodon/camfed/cognito_token_verifier_spec.rb
+        name: "NewsmastMastodon::Camfed::CognitoTokenVerifier reports JWKS fetch failures as unavailable"
+      - id: COG-001.9
+        suite: host_request
+        file: spec/requests/camfed_spec.rb
+        name: Camfed API rejects an invalid Cognito ID token
+      - id: COG-001.10
+        suite: host_request
+        file: spec/requests/camfed_spec.rb
+        name: Camfed API accepts a bearer token with additional whitespace and rejects a whitespace-only token
+
+  - id: COG-002
+    expected: An account can be provisioned only with a fresh signature over the exact request.
+    required_suites: [ host_request, host_spec ]
+    cases:
+      - id: COG-002.1
+        suite: host_request
+        file: spec/requests/camfed_spec.rb
+        name: Camfed API accepts a valid Lambda signature over the exact raw body
+      - id: COG-002.2
+        suite: host_request
+        file: spec/requests/camfed_spec.rb
+        name: Camfed API rejects a signature when the body has changed
+      - id: COG-002.3
+        suite: host_request
+        file: spec/requests/camfed_spec.rb
+        name: Camfed API rejects Lambda timestamps older than five minutes
+      - id: COG-002.4
+        suite: host_spec
+        file: spec/controllers/newsmast_mastodon/concerns/camfed_hmac_authentication_spec.rb
+        name: "NewsmastMastodon::Concerns::CamfedHmacAuthentication rejects malformed or missing signature headers"
+
+  - id: COG-003
+    expected: Each Cognito user gets one account, with the Pending role and an address of its own.
+    required_suites: [ host_spec, host_request ]
+    cases:
+      - id: COG-003.1
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/camfed/account_provisioner_spec.rb
+        name: "NewsmastMastodon::Camfed::AccountProvisioner creates once per Cognito sub and returns the existing account unchanged"
+      - id: COG-003.2
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/camfed/account_provisioner_spec.rb
+        name: "NewsmastMastodon::Camfed::AccountProvisioner refuses to create an account when the Pending role is missing"
+      - id: COG-003.3
+        suite: host_request
+        file: spec/requests/camfed_spec.rb
+        name: "Camfed API provisions +n aliases through the signed provision endpoint when the email is already used"
+      - id: COG-003.4
+        suite: host_request
+        file: spec/requests/camfed_spec.rb
+        name: Camfed API provisions separate accounts when distinct Cognito subjects share a verified Gmail address
+      - id: COG-003.5
+        suite: host_request
+        file: spec/requests/camfed_spec.rb
+        name: Camfed API reports username availability
+
+  - id: COG-004
+    expected: Approving a member removes only the Pending role.
+    required_suites: [ host_request ]
+    cases:
+      - id: COG-004.1
+        suite: host_request
+        file: spec/requests/camfed_spec.rb
+        name: "Camfed API POST /api/v1/camfed/members/:sub/role removes the Pending role and leaves profile fields untouched"
+      - id: COG-004.2
+        suite: host_request
+        file: spec/requests/camfed_spec.rb
+        name: "Camfed API POST /api/v1/camfed/members/:sub/role keeps a different role"
+      - id: COG-004.3
+        suite: host_request
+        file: spec/requests/camfed_spec.rb
+        name: "Camfed API POST /api/v1/camfed/members/:sub/role rejects requests to set a role"
+      - id: COG-004.4
+        suite: host_request
+        file: spec/requests/camfed_spec.rb
+        name: "Camfed API POST /api/v1/camfed/members/:sub/role accepts an empty body and is idempotent"
+      - id: COG-004.5
+        suite: host_request
+        file: spec/requests/camfed_spec.rb
+        name: "Camfed API POST /api/v1/camfed/members/:sub/role also removes a legacy Status: Pending field"
+
+  - id: COG-005
+    expected: An app whose owner may do so can suspend and delete a member, and no other app can.
+    required_suites: [ host_request ]
+    cases:
+      - id: COG-005.1
+        suite: host_request
+        file: spec/requests/camfed_spec.rb
+        name: Camfed API member moderation with OAuth client credentials suspends the member like the Patchwork suspension endpoint
+      - id: COG-005.2
+        suite: host_request
+        file: spec/requests/camfed_spec.rb
+        name: Camfed API member moderation with OAuth client credentials suspends the member and queues deletion with Delete user data permission
+      - id: COG-005.3
+        suite: host_request
+        file: spec/requests/camfed_spec.rb
+        name: Camfed API member moderation with OAuth client credentials does not suspend or queue deletion without Delete user data permission
+      - id: COG-005.4
+        suite: host_request
+        file: spec/requests/camfed_spec.rb
+        name: Camfed API member moderation with OAuth client credentials returns 401 with a wrong client secret
+      - id: COG-005.5
+        suite: host_request
+        file: spec/requests/camfed_spec.rb
+        name: Camfed API member moderation with OAuth client credentials returns 403 when the app owner cannot suspend accounts
+      - id: COG-005.6
+        suite: host_request
+        file: spec/requests/camfed_spec.rb
+        name: Camfed API member moderation with OAuth client credentials returns 404 for an unlinked Cognito subject
+      - id: COG-005.7
+        suite: host_request
+        file: spec/requests/camfed_spec.rb
+        name: Camfed API member moderation with OAuth client credentials returns 422 when the member is already suspended
+
+  - id: COG-006
+    expected: Signing in on the web with Cognito brings a member back to the sign-in page after a known problem.
+    required_suites: [ host_spec, host_browser ]
+    cases:
+      - id: COG-006.1
+        suite: host_spec
+        file: spec/controllers/concerns/camfed_sign_in_spec.rb
+        name: "Signing in and out with Cognito NewsmastMastodon::Concerns::CamfedOmniauthCallbacksExtension sends a member back to the sign-in page after UsernameInvalid"
+      - id: COG-006.2
+        suite: host_spec
+        file: spec/controllers/concerns/camfed_sign_in_spec.rb
+        name: "Signing in and out with Cognito NewsmastMastodon::Concerns::CamfedOmniauthCallbacksExtension sends a member back to the sign-in page after UsernameTaken"
+      - id: COG-006.3
+        suite: host_spec
+        file: spec/controllers/concerns/camfed_sign_in_spec.rb
+        name: "Signing in and out with Cognito NewsmastMastodon::Concerns::CamfedOmniauthCallbacksExtension sends a member back to the sign-in page after NotConfigured"
+      - id: COG-006.4
+        suite: host_spec
+        file: spec/controllers/concerns/camfed_sign_in_spec.rb
+        name: "Signing in and out with Cognito NewsmastMastodon::Concerns::CamfedOmniauthCallbacksExtension does not hide other errors"
+      - id: COG-006.5
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/camfed/omniauthable_extension_spec.rb
+        name: "NewsmastMastodon::Camfed::OmniauthableExtension rejects a non-Cognito subject before linking it to an account"
+    gaps:
+      - suite: host_browser
+        reason: No job starts Mastodon with Cognito configured, so nobody signs in this way in a browser.
+        expires: 2027-03-31
+
+  - id: COG-007
+    expected: Signing out of Mastodon signs out of Cognito too, when that is turned on.
+    required_suites: [ host_spec, host_request ]
+    cases:
+      - id: COG-007.1
+        suite: host_spec
+        file: spec/controllers/concerns/camfed_sign_in_spec.rb
+        name: "Signing in and out with Cognito NewsmastMastodon::Concerns::CamfedCognitoLogout signs out of Cognito too, only when that is turned on"
+    gaps:
+      - suite: host_request
+        reason: No test calls the address that Cognito sends the browser back to.
+        expires: 2027-03-31
+
+  - id: COG-008
+    expected: No mail is sent to the placeholder addresses of members.
+    required_suites: [ host_spec ]
+    cases:
+      - id: COG-008.1
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/camfed/placeholder_email_interceptor_spec.rb
+        name: "NewsmastMastodon::Camfed::PlaceholderEmailInterceptor suppresses messages addressed to the placeholder domain"
+      - id: COG-008.2
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/camfed/placeholder_email_interceptor_spec.rb
+        name: "NewsmastMastodon::Camfed::PlaceholderEmailInterceptor leaves unrelated recipients deliverable"

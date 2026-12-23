@@ -1,0 +1,168 @@
+id: posting
+title: Writing and reading posts
+owner: "@TheNewsmastFoundation/newsmast"
+criticality: critical
+covers:
+  routes:
+    utilities: [ link_preview ]
+    patchwork/alttext_settings: [ index, change_alttext_setting ]
+    patchwork/status_reactions: [ update, destroy ]
+  services:
+    - after_upload_image_service
+    - alt_text_ai_api_service
+    - fetch_link_metadata_service
+  workers:
+    - generate_alt_text_worker
+  flags:
+    - ALT_TEXT_ENABLED
+scenarios:
+  - id: POST-001
+    expected: A post can be written, edited and deleted, and others can read it.
+    required_suites: [ host_browser, staging_rehearsal ]
+    cases:
+      - id: POST-001.1
+        suite: host_browser
+        file: spec/browser/composer_spec.rb
+        name: The composer posts, edits and deletes
+      - id: POST-001.2
+        suite: staging_rehearsal
+        name: post
+      - id: POST-001.3
+        suite: staging_rehearsal
+        name: edit
+
+  - id: POST-002
+    expected: The composer accepts posts up to the length that the server allows, also after that changes.
+    required_suites: [ host_browser, standalone_spec, web_script ]
+    cases:
+      - id: POST-002.1
+        suite: host_browser
+        file: spec/browser/composer_spec.rb
+        name: The composer accepts posts up to the length that the server allows
+      - id: POST-002.2
+        suite: standalone_spec
+        file: spec/serializers/instance_serializer_extension_spec.rb
+        name: "LongPost::InstanceSerializerExtension advertises the character limit configured by the dashboard key"
+      - id: POST-002.3
+        suite: standalone_spec
+        file: spec/serializers/instance_serializer_extension_spec.rb
+        name: "LongPost::InstanceSerializerExtension falls back to 500 when long posts are disabled"
+      - id: POST-002.4
+        suite: web_script
+        name: the composer reads updated character limits from the server item
+      - id: POST-002.5
+        suite: web_script
+        name: the connected refresh callback dispatches a new instance fetch
+      - id: POST-002.6
+        suite: web_script
+        name: the composer refreshes while visible and cleans up on unmount
+
+  - id: POST-003
+    expected: A post can have pictures.
+    required_suites: [ host_browser ]
+    cases:
+      - id: POST-003.1
+        suite: host_browser
+        file: spec/browser/composer_spec.rb
+        name: The composer posts a picture
+
+  - id: POST-008
+    expected: Pictures get a description when that is turned on.
+    required_suites: [ host_request, host_spec ]
+    cases:
+      - id: POST-008.1
+        suite: host_request
+        file: spec/requests/alttext_settings_spec.rb
+        name: AlttextSettings POST /api/v1/patchwork/alttext_settings/alttext toggles the alttext_enabled flag and returns success
+      - id: POST-008.2
+        suite: host_request
+        file: spec/requests/alttext_settings_spec.rb
+        name: AlttextSettings GET /api/v1/patchwork/alttext_settings returns the current alttext setting for the account
+      - id: POST-008.3
+        suite: host_request
+        file: spec/requests/alttext_settings_spec.rb
+        name: AlttextSettings POST /api/v1/patchwork/alttext_settings/alttext unauthenticated returns 401
+      - id: POST-008.4
+        suite: host_spec
+        file: spec/models/concerns/media_attachment_concern_spec.rb
+        name: "NewsmastMastodon::Concerns::MediaAttachmentConcern#locally_authored? returns true for locally uploaded media"
+      - id: POST-008.5
+        suite: host_spec
+        file: spec/models/concerns/media_attachment_concern_spec.rb
+        name: "NewsmastMastodon::Concerns::MediaAttachmentConcern#locally_authored? returns false for remote media attached to a remote status"
+      - id: POST-008.6
+        suite: host_spec
+        file: spec/models/concerns/media_attachment_concern_spec.rb
+        name: "NewsmastMastodon::Concerns::MediaAttachmentConcern #can_generate_alt? returns false when description already present"
+      - id: POST-008.7
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/alt_text_ai_api_service_spec.rb
+        name: "NewsmastMastodon::AltTextAiApiService #create_image posts image and returns alt text (HTTParty stub)"
+    gaps:
+      - suite: host_request
+        reason: No test shows a post whose picture got a description.
+        expires: 2027-03-31
+
+  - id: POST-004
+    expected: A post with a hashtag that the moderators turned off is refused.
+    required_suites: [ host_browser, host_spec ]
+    cases:
+      - id: POST-004.1
+        suite: host_browser
+        file: spec/browser/composer_spec.rb
+        name: The composer refuses a post with a hashtag that the moderators turned off
+      - id: POST-004.2
+        suite: host_spec
+        file: spec/validators/disallowed_hashtags_validator_extension_spec.rb
+        name: "NewsmastMastodon::Overrides::DisallowedHashtagsValidatorExtension rejects a hashtag that is unlisted and not usable"
+      - id: POST-004.3
+        suite: host_spec
+        file: spec/validators/disallowed_hashtags_validator_extension_spec.rb
+        name: "NewsmastMastodon::Overrides::DisallowedHashtagsValidatorExtension accepts a hashtag that is only unlisted, as keyword filters leave it"
+      - id: POST-004.4
+        suite: host_spec
+        file: spec/validators/disallowed_hashtags_validator_extension_spec.rb
+        name: "NewsmastMastodon::Overrides::DisallowedHashtagsValidatorExtension accepts a remote post with such a hashtag"
+
+  - id: POST-005
+    expected: A scheduled post can get a new text and a new time.
+    required_suites: [ host_request ]
+    cases:
+      - id: POST-005.1
+        suite: host_request
+        file: spec/requests/overridden_api_spec.rb
+        name: Mastodon's API with this gem's changes scheduled posts take a new text as well as a new time
+
+  - id: POST-006
+    expected: Posts come with their reactions, and a user can add and remove one.
+    required_suites: [ host_request, host_spec ]
+    cases:
+      - id: POST-006.1
+        suite: host_request
+        file: spec/requests/overridden_api_spec.rb
+        name: Mastodon's API with this gem's changes reactions come with a single post and its thread
+      - id: POST-006.2
+        suite: host_request
+        file: spec/requests/overridden_api_spec.rb
+        name: Mastodon's API with this gem's changes reactions come with every list of posts
+      - id: POST-006.3
+        suite: host_request
+        file: spec/requests/overridden_api_spec.rb
+        name: Mastodon's API with this gem's changes reactions come with the posts that a search finds
+    gaps:
+      - suite: host_spec
+        reason: Adding and removing a reaction is only covered by the routing test, and needs a request test.
+        expires: 2027-03-31
+
+  - id: POST-007
+    expected: The composer can show a preview of a link.
+    required_suites: [ host_request ]
+    cases:
+      - id: POST-007.1
+        suite: host_request
+        file: spec/requests/utilities_spec.rb
+        name: Utilities GET /api/v1/utilities/link_preview returns link preview data (FetchLinkMetadataService stubbed)
+    gaps:
+      - suite: host_request
+        reason: The service that reads the link is stubbed.
+        expires: 2027-03-31

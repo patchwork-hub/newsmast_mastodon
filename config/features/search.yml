@@ -1,0 +1,63 @@
+id: search
+title: Search
+owner: "@TheNewsmastFoundation/newsmast"
+criticality: high
+scenarios:
+  - id: SEARCH-001
+    expected: A search finds accounts, posts and hashtags with a search server.
+    required_suites: [ search_index, staging_rehearsal ]
+    cases:
+      - id: SEARCH-001.1
+        suite: search_index
+        name: search
+      - id: SEARCH-001.2
+        suite: staging_rehearsal
+        name: search-account
+      - id: SEARCH-001.3
+        suite: staging_rehearsal
+        name: search-hashtag
+      - id: SEARCH-001.4
+        suite: staging_rehearsal
+        name: search-post
+      - id: SEARCH-001.5
+        suite: staging_rehearsal
+        name: fix-partial-hashtag
+
+  - id: SEARCH-002
+    expected: A search without a search server finds accounts.
+    required_suites: [ host_browser, host_spec ]
+    cases:
+      - id: SEARCH-002.1
+        suite: host_browser
+        file: spec/browser/filters_and_search_spec.rb
+        name: Filters and search finds accounts, but not banned ones
+      - id: SEARCH-002.2
+        suite: host_spec
+        file: spec/integration/search_spec.rb
+        name: Account and hashtag search leaves hashtag search to Mastodon
+
+  - id: SEARCH-003
+    expected: A search can be limited to the accounts of this server.
+    required_suites: [ host_request ]
+    cases:
+      - id: SEARCH-003.1
+        suite: host_request
+        file: spec/requests/overridden_api_spec.rb
+        name: Mastodon's API with this gem's changes search can be limited to the accounts of this server
+
+  - id: SEARCH-004
+    expected: Filtered accounts and posts are never put into the search indexes.
+    required_suites: [ host_spec ]
+    cases:
+      - id: SEARCH-004.1
+        suite: host_spec
+        file: spec/integration/search_index_spec.rb
+        name: Posts in the search indexes leaves posts with a filtered word out of StatusesIndex
+      - id: SEARCH-004.2
+        suite: host_spec
+        file: spec/integration/search_index_spec.rb
+        name: Posts in the search indexes leaves posts with a filtered word out of PublicStatusesIndex
+      - id: SEARCH-004.3
+        suite: host_spec
+        file: spec/integration/search_spec.rb
+        name: Account and hashtag search does not import banned accounts when the search indexes are deployed

@@ -320,6 +320,18 @@ RSpec.describe "script/ci/check_spec_results.rb" do
     end
   end
 
+  it "adds the inventory of the host to the evidence, when the suite wrote one" do
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "inventory.json"), JSON.generate("routes" => []))
+      run_script(dir, results: results, extra: [ "--inventory", File.join(dir, "inventory.json") ])
+      expect(File.read(File.join(dir, "evidence", "inventory.json"))).to eq('{"routes":[]}')
+
+      File.delete(File.join(dir, "inventory.json"))
+      _output, status = run_script(dir, results: results, extra: [ "--inventory", File.join(dir, "inventory.json") ])
+      expect(status.exitstatus).to eq(0)
+    end
+  end
+
   it "exits 1 when RSpec was stopped while it wrote the report" do
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, "results.json"), JSON.generate(results)[0..-20])
