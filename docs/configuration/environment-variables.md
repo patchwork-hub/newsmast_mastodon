@@ -28,6 +28,12 @@ This page lists runtime environment variables supported by newsmast_mastodon.
 | --- | --- | --- |
 | ACCOUNT_SIGNUP_PENDING_STATUS_FIELD_ENABLED | No | Add the account profile metadata field `Status: Pending` for newly created accounts (`true`/`false`; default: false). |
 
+## Mailed codes
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| OTP_CODE_LENGTH | No | Digits of the codes that are mailed for a password reset, a sign-up and an email change in the apps (4 to 8; default: 4). Set it to 6 only when every app that people still use accepts 6 digits: the published ones send the code as soon as 4 are entered. |
+
 ## CAMA Cognito SSO and token exchange
 
 | Variable | Required | Description |

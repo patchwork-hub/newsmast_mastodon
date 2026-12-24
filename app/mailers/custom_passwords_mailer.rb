@@ -14,7 +14,7 @@ class CustomPasswordsMailer < ApplicationMailer
     if @code.present?
       @subject = "OTP verification code"
       mail(
-        to: @user.email,
+        to: params[:purpose] == :email ? @user.unconfirmed_email : @user.email,
         subject: @subject
       )
     end

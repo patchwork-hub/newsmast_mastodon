@@ -31,13 +31,21 @@ scenarios:
         name: app-login
 
   - id: LOGIN-002
-    expected: An app can't sign in with a password alone when the user has two-factor authentication.
+    expected: An app can't sign in with a password alone, or with the code of a password reset, when the user has two-factor authentication.
     required_suites: [ host_request ]
     cases:
       - id: LOGIN-002.1
         suite: host_request
         file: spec/requests/overridden_api_spec.rb
         name: Mastodon's API with this gem's changes app sign-in refuses a password alone when the user has two-factor authentication
+      - id: LOGIN-002.2
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords mails Mastodon's own link instead of a code to a user with a security key"
+      - id: LOGIN-002.3
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp gives no access to a user who turned on two-factor sign-in after the code was sent"
 
   - id: LOGIN-003
     expected: An app gets a token for a user's authorization code, and one of its own.
@@ -54,7 +62,7 @@ scenarios:
 
   - id: LOGIN-004
     expected: A forgotten password can be changed only after the code from the mail was accepted, and the code can't be guessed.
-    required_suites: [ host_request ]
+    required_suites: [ host_request, host_spec ]
     cases:
       - id: LOGIN-004.1
         suite: host_request
@@ -99,7 +107,7 @@ scenarios:
       - id: LOGIN-004.11
         suite: host_request
         file: spec/requests/custom_passwords_spec.rb
-        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp refuses even the right OTP after ten attempts, also after a new one was sent"
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp refuses even the right OTP after ten attempts, also for a new reset"
       - id: LOGIN-004.12
         suite: host_request
         file: spec/requests/custom_passwords_spec.rb
@@ -163,7 +171,7 @@ scenarios:
       - id: LOGIN-004.27
         suite: host_request
         file: spec/requests/custom_passwords_spec.rb
-        name: "CustomPasswords POST /api/v1/custom_passwords keeps two-factor sign-in working, before and after the reset"
+        name: "CustomPasswords POST /api/v1/custom_passwords mails Mastodon's own link instead of a code to a user with an authenticator app"
       - id: LOGIN-004.28
         suite: host_request
         file: spec/requests/custom_passwords_spec.rb
@@ -216,6 +224,30 @@ scenarios:
         suite: host_request
         file: spec/requests/custom_passwords_spec.rb
         name: "CustomPasswords PATCH /api/v1/custom_passwords/:id keeps the password when another request used the reset first"
+      - id: LOGIN-004.41
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords mails the link when the attempts are used up, so that nobody can be locked out"
+      - id: LOGIN-004.42
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp gives only 20 attempts in 30 days for the resets of a user"
+      - id: LOGIN-004.43
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords GET /api/v1/custom_passwords/request_otp mails a link instead of a code to a user with two-factor sign-in, and gives the new ID"
+      - id: LOGIN-004.44
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/otp_guard_spec.rb
+        name: "NewsmastMastodon::OtpGuard makes codes of 4 digits, which the published apps need, unless it is told otherwise"
+      - id: LOGIN-004.45
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/otp_guard_spec.rb
+        name: "NewsmastMastodon::OtpGuard never makes shorter codes, and ignores what isn't a length"
+      - id: LOGIN-004.46
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/otp_guard_spec.rb
+        name: "NewsmastMastodon::OtpGuard mails and stores a code of that length, zeros included"
 
   - id: LOGIN-005
     expected: Asking for a code doesn't mail anyone for an unknown address or token.
@@ -231,7 +263,7 @@ scenarios:
         name: CustomPasswords GET /api/v1/custom_passwords/request_otp sends nothing for an unknown token
 
   - id: LOGIN-006
-    expected: A signed-in user can change the password and the email address, with the current password.
+    expected: A signed-in user can change the password and the email address, with the current password. The new address counts once its owner entered the code that was sent there.
     required_suites: [ host_request, host_browser ]
     cases:
       - id: LOGIN-006.1
@@ -266,6 +298,38 @@ scenarios:
         suite: host_request
         file: spec/requests/custom_passwords_spec.rb
         name: "CustomPasswords POST /api/v1/custom_passwords/change_password allows it with two-factor sign-in, and while a reset is open"
+      - id: LOGIN-006.9
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/change_email leaves the account confirmed and as it was while the change is open, and afterwards"
+      - id: LOGIN-006.10
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/change_email accepts only the code that went to the address in question"
+      - id: LOGIN-006.11
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/change_email doesn't take the code of a sign-up, whatever the caller says it is for"
+      - id: LOGIN-006.12
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/change_email makes the link of an earlier change on the website useless"
+      - id: LOGIN-006.13
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/change_email sends another code to the new address on request"
+      - id: LOGIN-006.14
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/change_email doesn't approve an account that is waiting for a moderator"
+      - id: LOGIN-006.15
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/change_email refuses an address that somebody took in the meantime"
+      - id: LOGIN-006.16
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/change_email mails the code to the new address, and nothing once that address is another"
 
   - id: LOGIN-007
     expected: Members of the Bristol Cable can sign in through its API.

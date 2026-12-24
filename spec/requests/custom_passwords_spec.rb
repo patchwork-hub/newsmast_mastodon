@@ -4,6 +4,8 @@
 require "rails_helper"
 
 RSpec.describe "CustomPasswords", type: :request do
+  include ActiveSupport::Testing::TimeHelpers
+
   let(:user) { u = Fabricate(:user); u.update_column(:approved, true); u }
   let(:client_app) { Fabricate(:application, scopes: token_scopes) }
   let(:token_scopes) { "read write follow push profile admin:read admin:write read:statuses write:statuses write:conversations" }
@@ -19,7 +21,15 @@ RSpec.describe "CustomPasswords", type: :request do
 
   before { forget_attempts }
 
-  # purpose: "reset", or "token" for a sign-up or an email change.
+  around do |example|
+    adapter = ActiveJob::Base.queue_adapter
+    ActiveJob::Base.queue_adapter = :test
+    example.run
+  ensure
+    ActiveJob::Base.queue_adapter = adapter
+  end
+
+  # purpose: "reset", or "token" for a sign-up.
   def mailed_code(user, purpose)
     redis { |redis| redis.get("patchwork:otp:code:#{purpose}:#{user.id}") }
   end
@@ -46,6 +56,11 @@ RSpec.describe "CustomPasswords", type: :request do
     redis { |redis| redis.keys("patchwork:otp:*").each { |key| redis.del(key) } }
   end
 
+  # What counts for a day has run out, and what counts for longer hasn't.
+  def next_day
+    redis { |redis| redis.keys("patchwork:otp:attempts:*").each { |key| redis.del(key) if redis.ttl(key) <= 24 * 60 * 60 } }
+  end
+
   def expect_password(password)
     expect(user.reload.valid_password?(password)).to be(true)
   end
@@ -61,20 +76,31 @@ RSpec.describe "CustomPasswords", type: :request do
       expect(mail).to have_received(:deliver_later).once
     end
 
-    it "keeps two-factor sign-in working, before and after the reset" do
-      secret = User.generate_otp_secret
-      user.update!(otp_required_for_login: true, otp_secret: secret)
+    # The app would be signed in right after the reset, without the second factor.
+    { "an authenticator app" => ->(user) { user.update!(otp_required_for_login: true, otp_secret: User.generate_otp_secret) },
+      "a security key" => ->(user) { Fabricate(:webauthn_credential, user_id: user.id, external_id: SecureRandom.hex(8), public_key: SecureRandom.hex(8), nickname: "key", sign_count: 0) } }.each do |factor, enable|
+      it "mails Mastodon's own link instead of a code to a user with #{factor}" do
+        enable.call(user)
+        secret = user.reload.otp_secret
 
-      post "/api/v1/custom_passwords", params: { email: user.email }
-      id = response.parsed_body["reset_password_token"]
-      expect(user.reload.otp_secret).to eq(secret)
+        expect { post "/api/v1/custom_passwords", params: { email: user.email } }.to have_enqueued_mail(UserMailer, :reset_password_instructions).once
+        # The same answer as for everyone, so it doesn't tell who has two-factor sign-in.
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body).to eq("reset_password_token" => user.reload.reset_password_token)
+        expect(user.reset_password_token).to be_present
+        expect(user.otp_secret).to eq(secret)
+        expect(mailed_code(user, "reset")).to be_nil
+        expect(mail).not_to have_received(:deliver_later)
+      end
+    end
 
-      verify(id, mailed_code(user, "reset"), is_reset_password: true)
-      patch "/api/v1/custom_passwords/#{id}", params: { password: "newpassword1", password_confirmation: "newpassword1" }
+    it "mails the link when the attempts are used up, so that nobody can be locked out" do
+      id = request_reset
+      10.times { verify(id, "0000") }
+
+      expect { post "/api/v1/custom_passwords", params: { email: user.email } }.to have_enqueued_mail(UserMailer, :reset_password_instructions).once
       expect(response).to have_http_status(:ok)
-      expect_password("newpassword1")
-      expect(user).to have_attributes(otp_secret: secret, otp_required_for_login: true)
-      expect(user.validate_and_consume_otp!(ROTP::TOTP.new(secret).now)).to be_truthy
+      expect(mail).not_to have_received(:deliver_later)
     end
 
     it "never accepts the two-factor secret as the code" do
@@ -148,7 +174,7 @@ RSpec.describe "CustomPasswords", type: :request do
       expect(issued).not_to eq(token.token)
     end
 
-    it "refuses even the right OTP after ten attempts, also after a new one was sent" do
+    it "refuses even the right OTP after ten attempts, also for a new reset" do
       id = request_reset
       10.times { verify(id, "0000", is_reset_password: true) }
       expect(response).to have_http_status(:unprocessable_entity)
@@ -156,24 +182,43 @@ RSpec.describe "CustomPasswords", type: :request do
       verify(id, is_reset_password: true)
       expect(response).to have_http_status(:too_many_requests)
 
-      post "/api/v1/custom_passwords", params: { email: user.email }
-      verify(response.parsed_body["reset_password_token"], mailed_code(user, "reset"), is_reset_password: true)
+      verify(request_reset, is_reset_password: true)
       expect(response).to have_http_status(:too_many_requests)
-
-      get "/api/v1/custom_passwords/request_otp", params: { id: user.reload.reset_password_token }
-      verify(user.reset_password_token, mailed_code(user, "reset"), is_reset_password: true)
-      expect(response).to have_http_status(:too_many_requests)
-      expect(mailed_code(user, "reset")).to be_present
     end
 
     it "gives new attempts after 24 hours" do
       verify(request_reset, "0000", is_reset_password: true)
 
       redis do |redis|
-        keys = redis.keys("patchwork:otp:attempts:*")
-        expect(keys.size).to eq(2) # of the user and of the address
-        expect(keys.map { |key| redis.ttl(key) }).to all(be_between(1, 24 * 60 * 60))
+        # of the user, of the address, and of the user for 30 days
+        expect(redis.keys("patchwork:otp:attempts:*").map { |key| redis.ttl(key) })
+          .to contain_exactly(be_between(1, 24 * 60 * 60), be_between(1, 24 * 60 * 60), be > 24 * 60 * 60)
       end
+    end
+
+    it "gives only 20 attempts in 30 days for the resets of a user" do
+      id = request_reset
+      10.times { verify(id, "0000") }
+      next_day
+      10.times { verify(id, "0000") }
+      expect(response).to have_http_status(:unprocessable_entity)
+      next_day
+
+      verify(id)
+      expect(response).to have_http_status(:too_many_requests)
+      key = redis { |redis| redis.keys("patchwork:otp:attempts:*").find { |name| redis.ttl(name) > 24 * 60 * 60 } }
+      expect(redis { |redis| redis.ttl(key) }).to be_between(29 * 24 * 60 * 60, 30 * 24 * 60 * 60)
+    end
+
+    it "gives no access to a user who turned on two-factor sign-in after the code was sent" do
+      id = request_reset
+      user.update!(otp_required_for_login: true, otp_secret: User.generate_otp_secret)
+
+      expect { verify(id, is_reset_password: true) }.not_to change(Doorkeeper::AccessToken, :count)
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).not_to include("access_token")
+      patch "/api/v1/custom_passwords/#{id}", params: { password: "newpassword1", password_confirmation: "newpassword1" }
+      expect_password(old_password)
     end
 
     it "limits the attempts of one address for the resets of many users" do
@@ -471,6 +516,16 @@ RSpec.describe "CustomPasswords", type: :request do
       expect(redis { |redis| redis.ttl("patchwork:otp:code:reset:#{user.id}") }).to be_between(29 * 60, 30 * 60)
     end
 
+    it "mails a link instead of a code to a user with two-factor sign-in, and gives the new ID" do
+      id = request_reset
+      user.update!(otp_required_for_login: true, otp_secret: User.generate_otp_secret)
+      redis { |redis| redis.del("patchwork:otp:code:reset:#{user.id}") }
+
+      expect { get "/api/v1/custom_passwords/request_otp", params: { id: id } }.to have_enqueued_mail(UserMailer, :reset_password_instructions).once
+      expect(response.parsed_body).to eq("access_token" => user.reload.reset_password_token)
+      expect(mailed_code(user, "reset")).to be_nil
+    end
+
     it "leaves a reset alone when a signed-in user asks for an OTP" do
       request_reset
       get "/api/v1/custom_passwords/request_otp", params: { id: token.token }
@@ -538,22 +593,112 @@ RSpec.describe "CustomPasswords", type: :request do
       post "/api/v1/custom_passwords/change_email", headers: headers, params: { email: new_email, current_password: old_password }.merge(params)
     end
 
+    def confirm(code = mailed_email_code, **params)
+      verify(response.parsed_body.dig("message", "access_token"), code, **params)
+    end
+
+    def mailed_email_code = NewsmastMastodon::OtpGuard.new(user.reload).code(:email)
+
     it "allows an authenticated user to change their email" do
       old_email = user.email
-      change
+      # Mastodon's own notice, which goes to the old address.
+      expect { change }.to have_enqueued_mail(UserMailer, :email_changed).with(user).once
 
       expect(response).to have_http_status(:ok)
       # The new address counts only once its owner has entered the code.
       expect(user.reload).to have_attributes(email: old_email, unconfirmed_email: new_email)
-      expect(CustomPasswordsMailer).to have_received(:with).with(user: user, purpose: :token)
+      expect(CustomPasswordsMailer).to have_received(:with).with(user: user, purpose: :email)
       expect(token.reload).to be_revoked
       expect(mail).to have_received(:deliver_later).once
 
-      post "/api/v1/custom_passwords/verify_otp",
-        params: { id: response.parsed_body.dig("message", "access_token"), otp_secret: mailed_code(user, "token"), is_change_email: true }
-
+      expect { confirm(is_change_email: true) }.not_to have_enqueued_mail(UserMailer, :email_changed)
       expect(response).to have_http_status(:ok)
       expect(user.reload).to have_attributes(email: new_email, unconfirmed_email: nil)
+      expect(user).to be_confirmed
+    end
+
+    it "mails the code to the new address, and nothing once that address is another" do
+      change
+      allow(CustomPasswordsMailer).to receive(:with).and_call_original
+      message = -> { CustomPasswordsMailer.with(user: user.reload, purpose: :email).reset_password_confirmation.message }
+
+      expect(message.call.to).to eq([ new_email ])
+      expect(message.call.body.encoded).to include(mailed_email_code)
+      user.update_columns(unconfirmed_email: "third@example.com")
+      expect(message.call).to be_a(ActionMailer::Base::NullMail)
+    end
+
+    # Mastodon deletes accounts that stay unconfirmed for a week.
+    it "leaves the account confirmed and as it was while the change is open, and afterwards" do
+      user.account.update!(discoverable: true)
+      user.update_columns(confirmed_at: 1.year.ago, confirmation_sent_at: 1.year.ago)
+      change
+      expect(user.reload).to be_confirmed
+      travel(8.days) { Scheduler::UserCleanupScheduler.new.perform }
+      expect(User.exists?(user.id)).to be(true)
+
+      expect { confirm(is_change_email: true) }.not_to have_enqueued_mail(UserMailer, :welcome)
+      expect(user.reload).to have_attributes(email: new_email, confirmed_at: be_present)
+      expect(user.account.reload.discoverable).to be(true)
+    end
+
+    it "accepts only the code that went to the address in question" do
+      change
+      first = mailed_email_code
+      change(headers: { "Authorization" => "Bearer #{response.parsed_body.dig("message", "access_token")}" }, email: "somebody-else@example.com")
+      expect(response).to have_http_status(:ok)
+      redis { |redis| redis.del("patchwork:otp:code:email:#{user.id}:#{Digest::SHA256.hexdigest("somebody-else@example.com")}") }
+
+      confirm(first, is_change_email: true)
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(user.reload.email).not_to eq("somebody-else@example.com")
+    end
+
+    it "doesn't take the code of a sign-up, whatever the caller says it is for" do
+      set_code(user, "token", "1111")
+      change
+      id = response.parsed_body.dig("message", "access_token")
+
+      [ {}, { is_change_email: true }, { is_change_email: false } ].each do |params|
+        verify(id, "1111", **params)
+        expect(response).to have_http_status(:unprocessable_entity)
+      end
+      expect(user.reload.unconfirmed_email).to eq(new_email)
+    end
+
+    it "makes the link of an earlier change on the website useless" do
+      user.update_columns(unconfirmed_email: "mine@example.com", confirmation_token: "link", confirmation_sent_at: Time.now.utc)
+      change
+
+      expect(User.confirm_by_token("link")).not_to be_persisted
+      expect(user.reload.email).not_to eq(new_email)
+    end
+
+    it "sends another code to the new address on request" do
+      change
+      id = response.parsed_body.dig("message", "access_token")
+      get "/api/v1/custom_passwords/request_otp", params: { id: id }
+
+      expect(CustomPasswordsMailer).to have_received(:with).with(user: user, purpose: :email).twice
+      expect(redis { |redis| redis.ttl(redis.keys("patchwork:otp:code:email:#{user.id}:*").first) }).to be_between(1, 24 * 60 * 60)
+    end
+
+    it "doesn't approve an account that is waiting for a moderator" do
+      change
+      user.update_columns(approved: false)
+      confirm(is_change_email: true)
+
+      expect(user.reload).to have_attributes(email: new_email, approved: false)
+    end
+
+    it "refuses an address that somebody took in the meantime" do
+      change
+      old_email = user.email
+      Fabricate(:user, email: new_email)
+      confirm(is_change_email: true)
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(user.reload.email).to eq(old_email)
     end
 
     it "keeps the email when the request is invalid" do

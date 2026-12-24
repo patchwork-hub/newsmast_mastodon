@@ -1,10 +1,11 @@
 # frozen_string_literal: true
 
 module NewsmastMastodon
-  # The codes that are mailed for a password reset (purpose :reset), or for a
-  # sign-up or an email change (:token, as the caller has an access token). They
-  # have only 4 digits, because the apps accept no others. So what protects them
-  # is how few can be tried.
+  # The codes that are mailed for a password reset (purpose :reset), a sign-up
+  # (:token, as the caller has an access token) or an email change (:email, sent
+  # to the new address). They have only 4 digits, because the published apps
+  # accept no others. So what protects them is how few can be tried. Once the
+  # apps accept longer ones, set OTP_CODE_LENGTH.
   #
   # Kept in Redis: the codes, how many were tried for a user, and which password
   # reset was confirmed with its code. The codes don't belong in users.otp_secret:
@@ -15,17 +16,27 @@ module NewsmastMastodon
     ATTEMPTS = 10
     ATTEMPTS_PER_ADDRESS = 50
     PERIOD = 24.hours
+    # Ten a day would be enough to guess one in three codes within a year.
+    RESET_ATTEMPTS = 20
+    RESET_PERIOD = 30.days
+    CODE_LENGTHS = (4..8)
     RESET_WITHIN = 30.minutes
     DELETE_IF_EQUAL = "return redis.call('get', KEYS[1]) == ARGV[1] and redis.call('del', KEYS[1]) or 0"
     DECREASE_IF_ANY = "return redis.call('exists', KEYS[1]) == 1 and redis.call('decr', KEYS[1]) or 0"
-    CODE_VALID = { reset: RESET_WITHIN, token: 24.hours }.freeze
+    CODE_VALID = { reset: RESET_WITHIN, token: 24.hours, email: 24.hours }.freeze
+
+    def self.code_length
+      length = Integer(ENV.fetch("OTP_CODE_LENGTH", nil).to_s, 10, exception: false)
+      CODE_LENGTHS.cover?(length) ? length : CODE_LENGTHS.min
+    end
 
     def initialize(user)
       @user = user
     end
 
     def new_code!(purpose)
-      code = SecureRandom.random_number(10_000).to_s.rjust(4, "0")
+      length = self.class.code_length
+      code = SecureRandom.random_number(10**length).to_s.rjust(length, "0")
       with_redis { |redis| redis.set(code_key(purpose), code, ex: CODE_VALID.fetch(purpose).to_i) }
       code
     end
@@ -59,12 +70,19 @@ module NewsmastMastodon
     # can't use up the tries of a signed-in user, and also by address, against
     # trying a few codes on many users.
     def reset_attempt?(ip)
-      count(address_key(ip)) <= ATTEMPTS_PER_ADDRESS && count("reset:#{@user.id}") <= ATTEMPTS
+      count(address_key(ip)) <= ATTEMPTS_PER_ADDRESS && count("reset:#{@user.id}") <= ATTEMPTS &&
+        count("reset:long:#{@user.id}", RESET_PERIOD) <= RESET_ATTEMPTS
+    end
+
+    # Whether a code for a password reset would be of no use now.
+    def reset_attempts_used_up?
+      day, long = with_redis { |redis| redis.mget(attempts_key("reset:#{@user.id}"), attempts_key("reset:long:#{@user.id}")) }
+      day.to_i >= ATTEMPTS || long.to_i >= RESET_ATTEMPTS
     end
 
     # Many people can share an address, so only wrong codes count against it.
     def right_code_from!(ip)
-      with_redis { |redis| redis.eval(DECREASE_IF_ANY, keys: [ "patchwork:otp:attempts:#{address_key(ip)}" ]) }
+      with_redis { |redis| redis.eval(DECREASE_IF_ANY, keys: [ attempts_key(address_key(ip)) ]) }
     end
 
     # access_token: the one that was issued for the code.
@@ -86,11 +104,13 @@ module NewsmastMastodon
 
     private
 
-    def count(name)
-      key = "patchwork:otp:attempts:#{name}"
+    def attempts_key(name) = "patchwork:otp:attempts:#{name}"
+
+    def count(name, period = PERIOD)
+      key = attempts_key(name)
       with_redis do |redis|
         redis.multi do |transaction|
-          transaction.set(key, 0, ex: PERIOD.to_i, nx: true)
+          transaction.set(key, 0, ex: period.to_i, nx: true)
           transaction.incr(key)
         end.last
       end
@@ -102,8 +122,10 @@ module NewsmastMastodon
       "reset:ip:#{address.ipv6? ? address.mask(64) : address}"
     end
 
+    # The code of an email change counts only for the address that it went to.
     def code_key(purpose)
-      "patchwork:otp:code:#{purpose}:#{@user.id}"
+      address = ":#{Digest::SHA256.hexdigest(@user.unconfirmed_email.to_s)}" if purpose == :email
+      "patchwork:otp:code:#{purpose}:#{@user.id}#{address}"
     end
 
     def reset_key

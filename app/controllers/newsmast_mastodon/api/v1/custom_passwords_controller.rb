@@ -21,7 +21,7 @@ module NewsmastMastodon::Api::V1
         user.reset_password_token = enc
         user.reset_password_sent_at = Time.now.utc
         user.save!
-        mail_code(user, :reset)
+        mail_reset(user)
         render_response(key: :reset_password_token, data: user.reload.reset_password_token, status: :ok)
       else
         render_not_found
@@ -42,9 +42,10 @@ module NewsmastMastodon::Api::V1
       @user.password = password_params[:password]
       @user.reset_password_token = nil
       # Whoever knew the old password may have asked for it.
+      otp_guard.forget_code!(:email)
+      otp_guard.forget_code!(:token)
       @user.unconfirmed_email = nil
       @user.confirmation_token = nil
-      otp_guard.forget_code!(:token)
       @user.skip_password_change_notification = true
       ActiveRecord::Base.transaction do
         @user.save(validate: false)
@@ -57,8 +58,9 @@ module NewsmastMastodon::Api::V1
 
     def request_otp
       if @user
-        mail_code(@user, code_purpose)
-        render_response(key: :access_token, data: verify_otp_params[:id], status: :ok)
+        @reset ? mail_reset(@user) : mail_code(@user, code_purpose)
+        # A link instead of a code comes with a new ID.
+        render_response(key: :access_token, data: @reset ? @user.reload.reset_password_token : verify_otp_params[:id], status: :ok)
       else
         render_not_found("api.account.errors.email_not_found")
       end
@@ -69,7 +71,8 @@ module NewsmastMastodon::Api::V1
         return render_result({}, "errors.429", :too_many_requests)
       end
 
-      unless @user && otp_guard.code?(code_purpose, verify_otp_params[:otp_secret])
+      # The access token would sign in without the second factor.
+      unless @user && !(@reset && @user.two_factor_enabled?) && otp_guard.code?(code_purpose, verify_otp_params[:otp_secret])
         return render_result({}, "api.account.errors.otp_invalid", :unprocessable_entity)
       end
 
@@ -82,9 +85,10 @@ module NewsmastMastodon::Api::V1
       end
       otp_guard.right_code_from!(request.remote_ip) if @reset
 
+      email_change = code_purpose == :email
       ActiveRecord::Base.transaction do
-        handle_user_confirmation(waitlist_entry)
-        handle_email_change if change_email? && !@reset
+        handle_user_confirmation(waitlist_entry) unless email_change && @user.confirmed?
+        handle_email_change if email_change
       end
       access_token = @reset ? new_access_token : find_or_create_access_token
       otp_guard.confirm_reset!(access_token) if @reset
@@ -133,20 +137,18 @@ module NewsmastMastodon::Api::V1
       email_regex = /\A[\w+\-.]+@[a-z\d\-.]+\.[a-z]+\z/i
       return render_result({}, "api.account.errors.email_invalid", :unprocessable_entity) unless new_email.match?(email_regex)
 
-      @user.skip_confirmation!
       if new_email != @user.email
-        @user.update!(
-          unconfirmed_email: new_email,
-          confirmation_sent_at: Time.current,
-          confirmed_at: nil
-        )
-        update_bot_email(new_email: new_email) unless is_non_channel?
+        # The old address stays confirmed: Mastodon deletes accounts that are
+        # unconfirmed for a week. A link that Mastodon mailed for an earlier
+        # change would confirm this address too, so it ends here.
+        @user.update!(unconfirmed_email: new_email, confirmation_token: nil)
+        UserMailer.email_changed(@user).deliver_later
         log_action :change_email, @user
 
         # Revoke all access tokens and destroy sessions
         @user.revoke_access!
         Devise.sign_out_all_scopes ? sign_out : sign_out(@user)
-        mail_code(@user, :token)
+        mail_code(@user, :email)
       end
 
       render_response(key: :message, data: generate_access_token, status: :ok)
@@ -207,9 +209,24 @@ module NewsmastMastodon::Api::V1
     end
 
     # What the caller says the code is for doesn't matter: anyone can start a
-    # reset and gets its ID.
+    # reset and gets its ID, and a code from the old address proves nothing about
+    # the new one.
     def code_purpose
-      @reset ? :reset : :token
+      return :reset if @reset
+
+      @user.unconfirmed_email.present? ? :email : :token
+    end
+
+    # A code signs in the app that asked for it. With two-factor sign-in that
+    # would leave out the second factor, so then Mastodon's own link is mailed:
+    # it only sets a password. The same when no code would be accepted any more,
+    # so that nobody can keep a user from a reset by using up the attempts.
+    def mail_reset(user)
+      guard = NewsmastMastodon::OtpGuard.new(user)
+      return mail_code(user, :reset) unless user.two_factor_enabled? || guard.reset_attempts_used_up?
+
+      guard.forget_code!(:reset)
+      user.send_reset_password_instructions
     end
 
     def mail_code(user, purpose)
@@ -296,10 +313,8 @@ module NewsmastMastodon::Api::V1
       @user.skip_reconfirmation!
       @user.unconfirmed_email = nil
       @user.confirmation_token = nil
-      @user.confirmed_at = Time.current
-      @user.approved =  true
-      @user.confirmation_sent_at = nil
       @user.save!
+      update_bot_email(new_email: new_email) unless is_non_channel?
     end
 
     def find_waitlist_entry
