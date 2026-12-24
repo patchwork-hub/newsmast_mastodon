@@ -11,6 +11,11 @@
 # The domain must be the host's own LOCAL_DOMAIN, so that a command meant for
 # another server does nothing here. The file holds passwords and access tokens:
 # only its owner can read it, and it must never be committed or uploaded.
+#
+# `create accounts.json localhost:3000 live-api` adds what run_api_checks.rb
+# needs: an account to suspend, a role for new members, and an application that
+# may suspend and delete accounts. Only for a rehearsal on this machine.
+#
 # Run `remove` when the checks are done. It deletes the accounts with
 # their posts, the application with its tokens, and the role.
 
@@ -20,10 +25,11 @@ module SmokeAccounts
   PREFIX = "smoke_"
   NAME = "Newsmast smoke checks"
   SCOPES = "read write follow admin:read"
+  LOOPBACK = /\A(?:localhost|127\.0\.0\.1)(?::\d+)?\z/
 
   module_function
 
-  def create(path, domain)
+  def create(path, domain, live_api: false)
     abort "#{path} already exists; remove those accounts first" if File.exist?(path)
 
     suffix = SecureRandom.hex(4)
@@ -31,15 +37,26 @@ module SmokeAccounts
     Chewy.strategy(:mastodon) do
       ApplicationRecord.transaction do
         # Only what the admin checks open: no setting can be changed with it.
-        role = UserRole.create!(name: "#{NAME} #{suffix}", position: 1, permissions_as_keys: %w[view_dashboard manage_users])
+        permissions = %w[view_dashboard manage_users] + (live_api ? %w[delete_user_data] : [])
+        role = UserRole.create!(name: "#{NAME} #{suffix}", position: 1, permissions_as_keys: permissions)
         app = Doorkeeper::Application.create!(name: NAME, redirect_uri: Doorkeeper.configuration.native_redirect_uri, scopes: SCOPES)
-        accounts = { "author" => nil, "viewer" => nil, "admin" => role }.to_h { |label, user_role| [ label, account(label, suffix, user_role, app) ] }
+        roles = { "author" => nil, "viewer" => nil, "admin" => role }
+        roles["member"] = nil if live_api
+        accounts = roles.to_h { |label, user_role| [ label, account(label, suffix, user_role, app) ] }
         data = { "schema_version" => 1, "domain" => domain, "suffix" => suffix, "role_id" => role.id, "application_id" => app.id,
                  "client_id" => app.uid, "client_secret" => app.secret, "accounts" => accounts }
+        data["pending_role_id"] = add_live_api(app, accounts) if live_api
         File.write(path, "#{JSON.pretty_generate(data)}\n", perm: 0o600, mode: File::WRONLY | File::CREAT | File::EXCL)
       end
     end
     puts "Created #{data['accounts'].values.map { |a| "@#{a['username']}" }.join(', ')}. Keep #{path} private."
+  end
+
+  # The application acts for its owner, so on a real host it would be a second
+  # way to an admin's rights.
+  def add_live_api(app, accounts)
+    app.update!(owner: Account.find(accounts.dig("admin", "id")).user)
+    UserRole.create!(name: "#{NAME} pending", position: 0, permissions_as_keys: []).id
   end
 
   def account(label, suffix, role, app)
@@ -71,13 +88,21 @@ module SmokeAccounts
     end
     Doorkeeper::Application.find_by(id: data["application_id"], name: NAME)&.destroy!
     UserRole.find_by(id: data["role_id"], name: "#{NAME} #{data['suffix']}")&.destroy!
+    UserRole.find_by(id: data["pending_role_id"], name: "#{NAME} pending")&.destroy! if data["pending_role_id"]
     File.delete(path)
     puts "Removed #{records.size} smoke check accounts and deleted #{path}."
   end
 end
 
-command, path, domain = ARGV
-abort "Usage: bin/rails runner smoke_accounts.rb create|remove ACCOUNTS.json DOMAIN" unless %w[create remove].include?(command) && path && domain
+command, path, domain, extra = ARGV
+unless %w[create remove].include?(command) && path && domain && [ nil, "live-api" ].include?(extra)
+  abort "Usage: bin/rails runner smoke_accounts.rb create|remove ACCOUNTS.json DOMAIN [live-api]"
+end
 abort "Set SMOKE_ENVIRONMENT=staging. Never run this in production." unless ENV["SMOKE_ENVIRONMENT"] == "staging"
 abort "This host is #{Rails.configuration.x.local_domain}, not #{domain}" unless Rails.configuration.x.local_domain == domain
-SmokeAccounts.public_send(command, path, domain)
+abort "live-api is only for a rehearsal on this machine, not for #{domain}" if extra && !SmokeAccounts::LOOPBACK.match?(domain)
+if command == "create"
+  SmokeAccounts.create(path, domain, live_api: !extra.nil?)
+else
+  SmokeAccounts.remove(path, domain)
+end

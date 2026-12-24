@@ -112,3 +112,16 @@ suites:
         features: { search_server: true }
         job: staging-smoke / rehearse
         services: [ postgresql, redis, opensearch ]
+
+  # A feature that the rehearsal has turned off fails its check, so `features`
+  # has nothing to say here.
+  live_api:
+    title: The requests of the API collection, against Mastodon in production mode
+    format: smoke
+    environments:
+      - name: rehearsal
+        artifact: staging-smoke-rehearsal
+        report: "**/api.json"
+        identity: "**/revisions.json"
+        job: staging-smoke / rehearse
+        services: [ postgresql, redis, opensearch ]

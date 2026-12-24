@@ -51,7 +51,7 @@ scenarios:
 
   - id: FED-003
     expected: Only an administrator can add and remove relays through the API.
-    required_suites: [ host_request ]
+    required_suites: [ host_request, live_api ]
     cases:
       - id: FED-003.1
         suite: host_request
@@ -65,6 +65,9 @@ scenarios:
         suite: host_request
         file: spec/requests/relays_spec.rb
         name: Patchwork Relays POST /patchwork/relays returns 403 for non-admin
+      - id: FED-003.4
+        suite: live_api
+        name: api-relays
 
   - id: FED-004
     expected: The relays in the server's settings are added and removed on their own.

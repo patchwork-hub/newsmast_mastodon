@@ -142,7 +142,7 @@ scenarios:
 
   - id: REG-005
     expected: With ACCOUNT_SIGNUP_PENDING_STATUS_FIELD_ENABLED, a new account shows that it is pending until the badge is removed.
-    required_suites: [ host_spec, host_request ]
+    required_suites: [ host_spec, host_request, live_api ]
     cases:
       - id: REG-005.1
         suite: host_spec
@@ -172,6 +172,9 @@ scenarios:
         suite: host_request
         file: spec/requests/feature_flags_spec.rb
         name: "Feature flags registration marks only new accounts as pending, and only while that is on"
+      - id: REG-005.8
+        suite: live_api
+        name: api-badge
 
   - id: REG-006
     expected: A new account follows the server's default accounts.

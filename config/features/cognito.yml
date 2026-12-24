@@ -66,7 +66,7 @@ scenarios:
 
   - id: COG-002
     expected: An account can be provisioned only with a fresh signature over the exact request.
-    required_suites: [ host_request, host_spec ]
+    required_suites: [ host_request, host_spec, live_api ]
     cases:
       - id: COG-002.1
         suite: host_request
@@ -84,6 +84,9 @@ scenarios:
         suite: host_spec
         file: spec/controllers/newsmast_mastodon/concerns/camfed_hmac_authentication_spec.rb
         name: "NewsmastMastodon::Concerns::CamfedHmacAuthentication rejects malformed or missing signature headers"
+      - id: COG-002.5
+        suite: live_api
+        name: api-members
 
   - id: COG-003
     expected: Each Cognito user gets one account, with the Pending role and an address of its own.
@@ -112,7 +115,7 @@ scenarios:
 
   - id: COG-004
     expected: Approving a member removes only the Pending role.
-    required_suites: [ host_request ]
+    required_suites: [ host_request, live_api ]
     cases:
       - id: COG-004.1
         suite: host_request
@@ -134,10 +137,13 @@ scenarios:
         suite: host_request
         file: spec/requests/camfed_spec.rb
         name: "Camfed API POST /api/v1/camfed/members/:sub/role also removes a legacy Status: Pending field"
+      - id: COG-004.6
+        suite: live_api
+        name: api-members
 
   - id: COG-005
     expected: An app whose owner may do so can suspend and delete a member, and no other app can.
-    required_suites: [ host_request ]
+    required_suites: [ host_request, live_api ]
     cases:
       - id: COG-005.1
         suite: host_request
@@ -167,6 +173,9 @@ scenarios:
         suite: host_request
         file: spec/requests/camfed_spec.rb
         name: Camfed API member moderation with OAuth client credentials returns 422 when the member is already suspended
+      - id: COG-005.8
+        suite: live_api
+        name: api-members
 
   - id: COG-006
     expected: Signing in on the web with Cognito brings a member back to the sign-in page after a known problem.

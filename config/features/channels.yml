@@ -26,7 +26,7 @@ covers:
 scenarios:
   - id: CHAN-001
     expected: Signed-in users get the starter packs and the channels in each.
-    required_suites: [ host_request ]
+    required_suites: [ host_request, live_api ]
     cases:
       - id: CHAN-001.1
         suite: host_request
@@ -52,6 +52,9 @@ scenarios:
         suite: host_request
         file: spec/requests/channels_spec.rb
         name: Channels requires a signed-in user
+      - id: CHAN-001.7
+        suite: live_api
+        name: api-starter-packs
 
   - id: CHAN-002
     expected: A post that matches a channel's filters is boosted to the channel, unless it is filtered out.
@@ -93,7 +96,7 @@ scenarios:
 
   - id: CHAN-004
     expected: A boost bot's posts can be added to and removed from its feed.
-    required_suites: [ host_request, host_spec ]
+    required_suites: [ host_request, host_spec, live_api ]
     cases:
       - id: CHAN-004.1
         suite: host_request
@@ -111,10 +114,9 @@ scenarios:
         suite: host_spec
         file: spec/services/newsmast_mastodon/custom_timeline_service_spec.rb
         name: "NewsmastMastodon::CustomTimelineService #remove_custom_public_status removes from the Redis sorted set"
-    gaps:
-      - suite: host_request
-        reason: The requests are only tested for a post that isn't found.
-        expires: 2027-03-31
+      - id: CHAN-004.5
+        suite: live_api
+        name: api-for-you
 
   - id: CHAN-005
     expected: With REBLOG_ENABLED, a post with a hashtag of a channel is boosted by the channel's account.

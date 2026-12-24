@@ -37,11 +37,17 @@ module StagingSmoke
     "One check per upstream security fix of this release"
   ].freeze
 
+  # What a run checks, and the name of its report.
+  Suite = Struct.new(:checks, :name, :title, :manual, :rehearsal_only, keyword_init: true)
+  SMOKE = Suite.new(checks: Checks, name: "smoke", title: "Smoke checks", manual: MANUAL)
+
   module_function
 
-  def run(argv, out: $stdout, client: nil, sleeper: method(:sleep), now: Time.now)
+  def run(argv, out: $stdout, client: nil, sleeper: method(:sleep), now: Time.now, suite: SMOKE)
     options = parse(argv)
     deployment = Deployment.new(read(options[:deployment]))
+    raise Error, "The #{suite.title} only run in a rehearsal on this machine" if suite.rehearsal_only && !deployment.rehearsal?
+
     revision = read(options[:revision])
     accounts = accounts(read(options[:accounts]))
     client ||= Client.new(deployment.url, proxied: deployment.rehearsal?)
@@ -53,15 +59,15 @@ module StagingSmoke
     notices = []
     checks =
       if mismatches.empty?
-        smoke = Checks.new(client, accounts.merge(accounts["accounts"]), revision, rehearsal: deployment.rehearsal?, sleeper: sleeper)
+        smoke = suite.checks.new(client, accounts.merge(accounts["accounts"]), revision, rehearsal: deployment.rehearsal?, sleeper: sleeper)
         smoke.run.tap { notices = smoke.notices }
       else
-        Checks::ALL.map { |check| { "id" => check.id, "title" => check.title, "status" => "blocked", "detail" => "the deployment doesn't match" } }
+        suite.checks::ALL.map { |check| { "id" => check.id, "title" => check.title, "status" => "blocked", "detail" => "the deployment doesn't match" } }
       end
 
-    report = report(deployment, revision, mismatches, checks, notices, now)
-    write(options[:out], report, secrets(accounts))
-    summarize(report, out, secrets(accounts))
+    report = report(deployment, revision, mismatches, checks, notices, now, suite)
+    write(options[:out], report, secrets(accounts), suite)
+    summarize(report, out, secrets(accounts), suite)
     report["verdict"] == "passed" ? 0 : 1
   rescue OptionParser::ParseError, Error, JSON::ParserError, SystemCallError => e
     out.puts e.message.lines.map { |line| "::error::#{line.chomp}" }
@@ -113,7 +119,7 @@ module StagingSmoke
     [ accounts["client_secret"], *accounts["accounts"].values.flat_map { |person| person.values_at("password", "token") } ].compact
   end
 
-  def report(deployment, revision, mismatches, checks, notices, now)
+  def report(deployment, revision, mismatches, checks, notices, now, suite)
     passed = mismatches.empty? && checks.all? { |check| %w[passed not_applicable].include?(check["status"]) }
     {
       "schema_version" => 1,
@@ -124,23 +130,23 @@ module StagingSmoke
       "revision" => revision,
       "mismatches" => mismatches,
       "checks" => checks,
-      "manual" => MANUAL,
+      "manual" => suite.manual,
       "notices" => notices
     }
   end
 
-  def write(dir, report, secrets)
+  def write(dir, report, secrets, suite)
     FileUtils.mkdir_p(dir)
-    File.write(File.join(dir, "smoke.json"), redact("#{JSON.pretty_generate(report)}\n", secrets))
-    File.write(File.join(dir, "smoke.md"), redact(markdown(report), secrets))
+    File.write(File.join(dir, "#{suite.name}.json"), redact("#{JSON.pretty_generate(report)}\n", secrets))
+    File.write(File.join(dir, "#{suite.name}.md"), redact(markdown(report, suite), secrets))
   end
 
   def redact(text, secrets) = secrets.reduce(text) { |result, secret| result.gsub(secret, "[REDACTED]") }
 
-  def markdown(report)
+  def markdown(report, suite)
     deployment = report["deployment"]
     cell = ->(text) { text.to_s.gsub(/[\\|]/) { |character| "\\#{character}" }.gsub(/\s+/, " ") }
-    lines = [ "# Smoke checks: #{report['verdict']}", "" ]
+    lines = [ "# #{suite.title}: #{report['verdict']}", "" ]
     lines.push("This was a rehearsal on a local host, not a staging result.", "") if report["kind"] == "rehearsal"
     lines << "- Host: #{deployment['url']}"
     lines << "- Expected: Mastodon #{deployment['mastodon_version']}, newsmast_mastodon #{deployment['gem_tag'] || 'from a checkout'}"
@@ -149,19 +155,19 @@ module StagingSmoke
     lines.push("", "## The deployment doesn't match", "", *report["mismatches"].map { |text| "- #{text}" }) if report["mismatches"].any?
     lines.push("", "## Checks", "", "| Check | Result | Detail |", "| --- | --- | --- |")
     lines.concat(report["checks"].map { |check| "| #{cell.call(check['title'])} | #{check['status'].tr('_', ' ')} | #{cell.call(check['detail'])} |" })
-    lines.push("", "## Still to check by hand", "", *report["manual"].map { |text| "- [ ] #{text}" })
+    lines.push("", "## Still to check by hand", "", *report["manual"].map { |text| "- [ ] #{text}" }) if report["manual"].any?
     lines.push("", "## Notices", "", *report["notices"].map { |text| "- #{text}" }) if report["notices"].any?
     "#{lines.join("\n")}\n"
   end
 
-  def summarize(report, out, secrets)
+  def summarize(report, out, secrets, suite)
     lines = report["mismatches"].map { |text| "::error::#{text}" }
     report["checks"].each do |check|
       lines << "#{check['status'].tr('_', ' ').ljust(14)} #{check['title']}#{": #{check['detail']}" unless check['detail'].empty?}"
       lines << "::error::#{check['title']}: #{check['detail']}" if check["status"] == "failed"
     end
     lines.concat(report["notices"].map { |text| "::warning::#{text}" })
-    lines << "Smoke checks #{report['verdict']}. #{report['manual'].size} checks remain to be done by hand."
+    lines << "#{suite.title} #{report['verdict']}.#{" #{report['manual'].size} checks remain to be done by hand." if report['manual'].any?}"
     out.puts redact(lines.join("\n"), secrets)
   end
 end

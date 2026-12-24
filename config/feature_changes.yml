@@ -34,3 +34,12 @@ changes:
   - id: cognito
     change: covers
     reason: The route of cognito_logouts moved from /api/v1/patchwork to /auth/cognito/logout, where Mastodon sends the browser. It is still covered, under its new name.
+  - id: NOTE-003
+    change: suites
+    reason: The live API check removes the phones of one kind on a running Mastodon. No request test had ever done that.
+  - id: POST-006
+    change: suites
+    reason: host_spec only had a gap, which asked for a test that adds and removes a reaction. The live API check does that on a running Mastodon.
+  - id: FEED-008
+    change: gap
+    reason: The live API check now calls the feed, so the reason says what is still missing. The end date is the same.

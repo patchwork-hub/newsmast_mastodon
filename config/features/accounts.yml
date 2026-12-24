@@ -48,7 +48,7 @@ scenarios:
 
   - id: ACCT-004
     expected: A user can choose the language of notifications.
-    required_suites: [ host_request ]
+    required_suites: [ host_request, live_api ]
     cases:
       - id: ACCT-004.1
         suite: host_request
@@ -58,10 +58,13 @@ scenarios:
         suite: host_request
         file: spec/requests/newsmast_mastodon/api/v1/user_locales_spec.rb
         name: NewsmastMastodon Api V1 UserLocales POST /api/v1/user_locales keeps the preference when the locale is unknown
+      - id: ACCT-004.3
+        suite: live_api
+        name: api-language
 
   - id: ACCT-005
     expected: A user can turn the news of a newsroom on and off.
-    required_suites: [ host_request ]
+    required_suites: [ host_request, live_api ]
     cases:
       - id: ACCT-005.1
         suite: host_request
@@ -83,3 +86,14 @@ scenarios:
         suite: host_request
         file: spec/requests/patchwork_settings_spec.rb
         name: PatchworkSettings (Leicester notifications) GET /api/v1/accounts/article_notifications unauthenticated returns 401
+      - id: ACCT-005.6
+        suite: live_api
+        name: api-newsroom-news
+
+  - id: ACCT-006
+    expected: Without a token, nobody can send the requests of a user.
+    required_suites: [ live_api ]
+    cases:
+      - id: ACCT-006.1
+        suite: live_api
+        name: api-visitors
