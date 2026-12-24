@@ -57,6 +57,33 @@ RSpec.describe NewsmastMastodon::Concerns::UserConcern, type: :model do
     expect(NewsmastMastodon::Concerns::UserConcern::DOMAIN_FILTERS).to have_key(:Bluesky)
   end
 
+  [
+    [ nil, false ],
+    [ "", false ],
+    [ "false", false ],
+    [ "true", true ],
+    [ "1", true ],
+    [ 1, true ]
+  ].each do |env_value, expected|
+    it "sets default email notifications to #{expected} for env value #{env_value.inspect}" do
+      obj = Object.new
+      obj.extend(described_class)
+      obj.extend(NewsmastMastodon::Concerns::EmailNotificationAttributesConcern)
+      assigned_settings = nil
+      save_options = nil
+      obj.define_singleton_method(:settings) { {} }
+      obj.define_singleton_method(:settings_attributes=) { |attributes| assigned_settings = attributes }
+      obj.define_singleton_method(:save) { |**options| save_options = options }
+      allow(ENV).to receive(:fetch).with("DEFAULT_EMAIL_NOTIFICATIONS_ENABLED", nil).and_return(env_value)
+
+      obj.send(:create_user_settings)
+
+      expect(assigned_settings["always_send_emails"]).to be expected
+      expect(assigned_settings["notification_emails.software_updates"]).to eq(expected ? "critical" : "none")
+      expect(save_options).to eq(validate: false)
+    end
+  end
+
   it "accepts signup email when domain is allowed" do
     obj = Object.new
     obj.extend(described_class)
