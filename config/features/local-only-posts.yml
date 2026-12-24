@@ -8,7 +8,7 @@ covers:
 scenarios:
   - id: LOCAL-001
     expected: Only people signed in on this server can read a local-only post. Visitors, other servers and remote accounts can't, on any of its addresses.
-    required_suites: [ host_request ]
+    required_suites: [ host_request, federation ]
     cases:
       - id: LOCAL-001.1
         suite: host_request
@@ -38,6 +38,9 @@ scenarios:
         suite: host_request
         file: spec/requests/feature_flags_spec.rb
         name: "Feature flags local-only posts keeps the posts that are already there private after it is turned off"
+      - id: LOCAL-001.8
+        suite: federation
+        name: fed-local-only-fetch
 
   - id: LOCAL-002
     expected: Lists, feeds and collections that visitors or other servers can read leave local-only posts out.
@@ -74,7 +77,7 @@ scenarios:
 
   - id: LOCAL-003
     expected: A local-only post, its edits and its poll results are never sent to another server.
-    required_suites: [ host_request, host_spec, host_browser ]
+    required_suites: [ host_request, host_spec, host_browser, federation ]
     cases:
       - id: LOCAL-003.1
         suite: host_request
@@ -96,6 +99,24 @@ scenarios:
         suite: host_request
         file: spec/requests/feature_flags_spec.rb
         name: "Feature flags local-only posts never sends a post to other servers that an app asked to keep local while it is off"
+      - id: LOCAL-003.6
+        suite: federation
+        name: fed-local-only-post
+      - id: LOCAL-003.7
+        suite: federation
+        name: fed-local-only-media
+      - id: LOCAL-003.8
+        suite: federation
+        name: fed-local-only-reply
+      - id: LOCAL-003.9
+        suite: federation
+        name: fed-local-only-edit
+      - id: LOCAL-003.10
+        suite: federation
+        name: fed-local-only-boost
+      - id: LOCAL-003.11
+        suite: federation
+        name: fed-local-only-redraft
 
   - id: LOCAL-004
     expected: A post stays local-only when it is edited, redrafted, boosted or answered.

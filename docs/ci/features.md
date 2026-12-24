@@ -71,7 +71,7 @@ scenarios:
 ```
 
 - `name` is the whole name of the test, as RSpec or Vitest reports it. A smoke
-  check, a live API check and a search check have a name but no file.
+  check, a live API check, a federation check and a search check have a name but no file.
 - Every suite in `required_suites` needs a case, a gap, or both when its tests
   show only a part of what is expected:
 

@@ -4,7 +4,8 @@ name: Staging smoke rehearsal
 # installed, set up as a deployed host is: production mode, the production
 # frontend, Sidekiq and a search server. It proves that the checks work before
 # an operator runs them on staging, and never contacts a deployed host. See
-# docs/internal/mastodon-upgrade/staging-checks.md.
+# docs/internal/mastodon-upgrade/staging-checks.md. The same Mastodon then runs
+# as two servers, to check what one sends to the other (script/federation).
 #
 # ci.yml calls this workflow, so ci-ok and the release check require its job.
 # script/ci/verification_scope.rb decides which pull requests may skip it.
@@ -94,6 +95,7 @@ jobs:
       BUNDLE_WITHOUT: development:test
       LOGS: ${{ github.workspace }}/logs
       SCRIPTS: ${{ github.workspace }}/gem/script/staging
+      FEDERATION: ${{ github.workspace }}/gem/script/federation
 
     steps:
       - name: Checkout gem
@@ -132,7 +134,7 @@ jobs:
           ruby-version: .ruby-version
           working-directory: host
           bundler-cache: "false"
-          extra-packages: libicu-dev libpq-dev libvips42
+          extra-packages: libicu-dev libpq-dev libvips42 nginx
 
       - name: Setup Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -228,6 +230,47 @@ jobs:
             --accounts "$RUNNER_TEMP/accounts.json" --out "$RUNNER_TEMP/smoke" | tee "$LOGS/api.log" || code=$?
           if [ -f "$RUNNER_TEMP/smoke/api.md" ]; then cat "$RUNNER_TEMP/smoke/api.md" >> "$GITHUB_STEP_SUMMARY"; fi
           exit "$code"
+
+      # Two more servers from the same checkout, each with its own data.
+      - name: Start two servers that federate
+        id: servers
+        if: ${{ !cancelled() && steps.smoke.outcome != 'skipped' }}
+        env:
+          HOME_REDIS_URL: redis://localhost:6379/1
+          AWAY_REDIS_URL: redis://localhost:6379/2
+        run: |
+          {
+            # Servers find each other on port 443 only.
+            sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443
+            "$FEDERATION/servers.sh" start --host host --dir "$RUNNER_TEMP/federation"
+          } 2>&1 | tee "$LOGS/servers.log"
+
+      - name: Run the federation checks
+        id: federation
+        if: ${{ !cancelled() && steps.servers.outcome == 'success' }}
+        run: |
+          code=0
+          ruby "$FEDERATION/run_federation_checks.rb" --servers "$RUNNER_TEMP/federation/servers.json" --out "$RUNNER_TEMP/smoke" | tee "$LOGS/federation.log" || code=$?
+          if [ -f "$RUNNER_TEMP/smoke/federation.md" ]; then cat "$RUNNER_TEMP/smoke/federation.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          exit "$code"
+
+      - name: Refuse to pass without a connection
+        if: ${{ !cancelled() && steps.federation.outcome == 'success' }}
+        run: |
+          "$FEDERATION/servers.sh" cut --dir "$RUNNER_TEMP/federation"
+          code=0
+          ruby "$FEDERATION/run_federation_checks.rb" --servers "$RUNNER_TEMP/federation/servers.json" --out "$RUNNER_TEMP/cut" --wait 15 > "$LOGS/cut.log" || code=$?
+          if [ "$code" != 1 ] || [ "$(jq '[.checks[] | select(.status != "failed")] | length' "$RUNNER_TEMP/cut/federation.json")" != 0 ]; then
+            echo "::error::A check passed although nothing reached the other server (exit status ${code})"
+            exit 1
+          fi
+
+      - name: Stop the two servers
+        if: ${{ !cancelled() && steps.servers.outcome != 'skipped' }}
+        run: |
+          if [ ! -d "$RUNNER_TEMP/federation" ]; then exit 0; fi
+          "$FEDERATION/servers.sh" stop --dir "$RUNNER_TEMP/federation"
+          if [ -d "$RUNNER_TEMP/federation/logs" ]; then cp -Rp "$RUNNER_TEMP/federation/logs" "$LOGS/federation"; fi
 
       # A healthy host must give a healthy sample, and a rehearsal's report must
       # never start a go/no-go record.
