@@ -23,6 +23,7 @@ This repository uses multiple CI jobs for quality, compatibility, and security.
 | `CI` | `frontend-reuse / check` | Builds the tests' frontend in one clean Mastodon, reuses it in a second one, and checks that both are the same. | Only for pull requests that change what the reuse depends on, see below. Postgres + Redis services; Node.js. |
 | `CI` | `feature-coverage` | Checks that the other jobs have shown every registered feature to work, and reports it, see [features.md](features.md). | Skipped when the upgrade verification is; reads the other jobs' artifacts. |
 | `CI` | `ci-ok` | Aggregates required CI jobs into one stable merge gate. | Runs after required CI jobs complete. |
+| `Deliberate faults` | `check` | Breaks the gem on purpose and fails when the tests of a critical feature don't notice, see [deliberate-faults.md](../testing/deliberate-faults.md). | Not required. Weekly, by hand, and for pull requests that change the check itself. Postgres + Redis services. |
 | `Security` | `dependency-review` | Detects risky dependency changes. | Pull requests, and pushes to main (compares the commit before the push with the pushed commit). |
 | `Security` | `bundler-audit` | Scans resolved gem dependencies against RubySec advisories. | PR, push to main, and weekly schedule. |
 | `Security` | `lint-workflows` | Lints workflows and composite actions with `actionlint` and `zizmor`, including zizmor's online audits (impostor or mismatched action SHAs). | PR, push to main, and weekly schedule. |

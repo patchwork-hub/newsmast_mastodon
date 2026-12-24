@@ -188,6 +188,15 @@ RSpec.describe "Who can read local-only posts", type: :request do
     end
   end
 
+  # Apps that don't know the choice leave it out.
+  it "keeps an answer and a boost local-only when the app says nothing about it" do
+    expect(post_by(alice, "See you there", thread: local_only)).to be_local_only
+    expect(post_by(alice, "See you there", thread: federated)).not_to be_local_only
+
+    expect(ReblogService.new.call(alice, local_only)).to be_local_only
+    expect(ReblogService.new.call(alice, federated)).not_to be_local_only
+  end
+
   it "is not the top post of a shared annual report" do
     report = instance_double(GeneratedAnnualReport, status_ids: [ local_only.id, federated.id ])
     expect(AnnualReportsPresenter.new([ report ]).statuses).to contain_exactly(federated)

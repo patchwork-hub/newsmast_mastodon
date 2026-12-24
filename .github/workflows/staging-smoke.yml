@@ -240,9 +240,10 @@ jobs:
           AWAY_REDIS_URL: redis://localhost:6379/2
         run: |
           {
-            # Servers find each other on port 443 only.
+            # Servers find each other on port 443 only. Sometimes the runner
+            # already uses it on another address, so nginx gets one of its own.
             sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443
-            "$FEDERATION/servers.sh" start --host host --dir "$RUNNER_TEMP/federation"
+            "$FEDERATION/servers.sh" start --host host --dir "$RUNNER_TEMP/federation" --address 127.0.0.2
           } 2>&1 | tee "$LOGS/servers.log"
 
       - name: Run the federation checks

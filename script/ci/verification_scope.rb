@@ -21,7 +21,7 @@ module VerificationScope
   UNRELATED = [
     %r{\A(?!spec/|app/|lib/)(?:[^/]+/)*[^/]+\.md\z},
     %r{\A\.github/(?:ISSUE_TEMPLATE/|prompts/|CODEOWNERS\z|labels\.yml\z|dependabot\.yml\z|rulesets/)},
-    %r{\A\.github/workflows/(?:add-to-project|ci-performance|mastodon-release-monitor|security)\.yml\z},
+    %r{\A\.github/workflows/(?:add-to-project|ci-performance|deliberate-faults|mastodon-release-monitor|security)\.yml\z},
     %r{\A\.(?:agents|claude)/}
   ].freeze
 

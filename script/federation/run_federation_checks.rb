@@ -35,7 +35,7 @@ module Federation
     raise OptionParser::MissingArgument, missing.map { |key| "--#{key}" }.join(", ") if missing.any?
 
     setup = JSON.parse(File.read(options[:servers]))
-    servers = %w[home away].to_h { |name| [ name.to_sym, server(setup.fetch(name), setup.fetch("certificate")) ] }
+    servers = %w[home away].to_h { |name| [ name.to_sym, server(setup.fetch(name), setup.fetch("certificate"), setup.fetch("address")) ] }
     state = ->(name) { state(setup.fetch(name.to_s).fetch("run"), servers[:home]) }
     checks = Checks.new(**servers, state: state, log: -> { requests(setup.fetch("log")) }, wait: options[:wait]).run
     report(checks, options[:out], out, now)
@@ -44,17 +44,17 @@ module Federation
     2
   end
 
-  def server(entry, certificate)
+  def server(entry, certificate, address)
     accounts = JSON.parse(File.read(entry.fetch("accounts")))
     url = URI(entry.fetch("url"))
-    Checks::Server.new(client: StagingSmoke::Client.new(url.to_s, transport: transport(url, certificate)), domain: url.host, accounts: accounts)
+    Checks::Server.new(client: StagingSmoke::Client.new(url.to_s, transport: transport(url, certificate, address)), domain: url.host, accounts: accounts)
   end
 
   # Always to this machine, whatever the name would resolve to.
-  def transport(url, certificate)
+  def transport(url, certificate, address)
     lambda do |verb, path, headers, body|
       http = Net::HTTP.new(url.host, url.port, nil)
-      http.ipaddr = "127.0.0.1"
+      http.ipaddr = address
       http.use_ssl = true
       http.ca_file = certificate
       http.open_timeout = http.read_timeout = StagingSmoke::Client::TIMEOUT

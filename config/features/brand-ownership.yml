@@ -51,6 +51,10 @@ scenarios:
         suite: host_request
         file: spec/requests/brand_account_ownership_spec.rb
         name: Brand account ownership PATCH /api/v1/accounts/update_credentials leaves the owner untouched when owner params are not sent
+      - id: BRAND-002.4
+        suite: host_request
+        file: spec/requests/brand_account_ownership_spec.rb
+        name: Brand account ownership PATCH /api/v1/accounts/update_credentials rolls back the owner when the profile is invalid
 
   - id: BRAND-003
     expected: Apps get the owner with every local account that has one, and never for a remote or suspended account.
@@ -84,6 +88,10 @@ scenarios:
         suite: host_request
         file: spec/requests/brand_account_ownership_spec.rb
         name: Brand account ownership account JSON omits the owner for accounts without one
+      - id: BRAND-003.8
+        suite: host_request
+        file: spec/requests/brand_account_ownership_spec.rb
+        name: Brand account ownership account JSON includes the new owner right after a change
 
   - id: BRAND-004
     expected: Without BRAND_ACCOUNT_OWNERSHIP_ENABLED, no owner is recorded or shown.

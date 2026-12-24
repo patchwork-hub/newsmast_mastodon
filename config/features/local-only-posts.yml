@@ -120,7 +120,7 @@ scenarios:
 
   - id: LOCAL-004
     expected: A post stays local-only when it is edited, redrafted, boosted or answered.
-    required_suites: [ host_browser, host_spec, staging_rehearsal ]
+    required_suites: [ host_browser, host_spec, host_request, staging_rehearsal ]
     cases:
       - id: LOCAL-004.1
         suite: host_browser
@@ -145,6 +145,10 @@ scenarios:
       - id: LOCAL-004.6
         suite: staging_rehearsal
         name: local-only
+      - id: LOCAL-004.7
+        suite: host_request
+        file: spec/requests/local_only_visibility_spec.rb
+        name: Who can read local-only posts keeps an answer and a boost local-only when the app says nothing about it
 
   - id: LOCAL-005
     expected: The composer offers the choice only while the server allows local-only posts, and sends what the author chose.
