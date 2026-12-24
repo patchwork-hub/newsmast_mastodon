@@ -72,6 +72,7 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ### Fixed
 
+- The federation checks in CI no longer fail when GitHub's runner already uses port 443 on `127.0.0.2`. They look for an address where the port is free (`script/federation/free_address.rb`), and the log names the program that uses it.
 - A very long hashtag, for example in a post from another server, no longer stops new posts, accounts and hashtags from being found. Elasticsearch and OpenSearch refuse such a record, and Mastodon 4.7.7 then never indexed what waited with it; `tootctl search deploy` left the post out without an error. Hashtags now have the limit of Mastodon 4.7.9, 512 characters: a post with a longer one is kept without that hashtag, and older ones are left out of the indexes. Run `rake newsmast_mastodon:install` when updating, then `tootctl search deploy` once if posts are missing from the search.
 - Signing out in the browser with Cognito now works. Mastodon sent the browser to `/auth/cognito/logout`, but the route was at `/api/v1/patchwork/auth/cognito/logout`, so members got an error page and stayed signed in to Cognito.
 - Filtered posts stay out of the feeds on a server that has only one of the settings `Content filters` and `Spam filters`. Before, nothing was filtered there unless both existed.
