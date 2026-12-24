@@ -7,8 +7,9 @@ require "socket"
 #
 #   ruby script/federation/free_address.rb [PORT]
 #
-# GitHub's runners sometimes have a program on 127.0.0.2:443. No fixed address
-# is safe from that, so this tries several. Only Linux answers on all of them.
+# GitHub's runners sometimes have a program, outbound-proxy, on 127.0.0.2:443.
+# No fixed address is safe from that, so this tries several. Only Linux answers
+# on all of them.
 module FreeAddress
   class None < StandardError; end
 

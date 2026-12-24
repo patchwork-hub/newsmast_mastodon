@@ -48,6 +48,8 @@ RSpec.describe "script/ci/in_background.sh" do
     expect(finish).to match([ /was never started/, 1 ])
     start("true")
     expect(start("true")).to match([ /was started before/, 2 ])
+    # Also, the first one must not still write to the directory when it is removed.
+    expect(finish).to eq([ "", 0 ])
     expect(run("start", File.join(@dir, "other"))).to match([ /Usage|in_background/, 2 ])
   end
 end
