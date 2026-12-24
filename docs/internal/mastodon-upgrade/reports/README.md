@@ -23,3 +23,6 @@ found before that release. The one for 4.7.9 is from a trial upgrade that was no
 
 [replay-4.7.7.md](./replay-4.7.7.md) is a later rehearsal of v4.7.6 → v4.7.7 with
 `bin/upgrade`, not an upgrade.
+
+[trial/](./trial/README.md) has one record per release of how `bin/upgrade` did, and the
+scorecard that the team reviews after three of them.

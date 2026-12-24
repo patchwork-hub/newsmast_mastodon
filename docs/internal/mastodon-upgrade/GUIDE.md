@@ -215,6 +215,7 @@ gh workflow run prepare-host-pin.yml --repo patchwork-hub/newsmast_mastodon -f t
 - [ ] Before production: a rehearsed restore, a fresh backup, a rollback owner and a
       separate go decision.
 - [ ] Deploy, confirm the deployment, and complete the report.
+- [ ] Complete the release's record of the [`bin/upgrade` trial](./reports/trial/README.md).
 
 ## Never
 
@@ -249,3 +250,4 @@ gh workflow run prepare-host-pin.yml --repo patchwork-hub/newsmast_mastodon -f t
 | [Staging checks](./staging-checks.md) | Smoke checks and the go/no-go record |
 | [Failure cases](./failure-cases.md) | What must block an upgrade or a release, and the tests for it |
 | [Reports](./reports/README.md) | Past upgrades |
+| [CLI trial](./reports/trial/README.md) | How `bin/upgrade` did on real releases, and when the team reviews it |
