@@ -225,7 +225,10 @@ module DeliberateFaults
   end
 
   def markdown(results, problem, counts)
-    rows = results.map { |result| "| #{result['id']} | #{result['change']} | #{result['cases'].join(', ')} | #{result['status']} | #{result['seconds']} | #{result['details'].join('<br>').gsub('|', '\|')} |" }
+    rows = results.map do |result|
+      cells = [ result["id"], result["change"], result["cases"].join(", "), result["status"], result["seconds"], result["details"].join("<br>") ]
+      "| #{cells.map { |cell| cell.to_s.gsub(/[\\|]/) { |character| "\\#{character}" } }.join(' | ')} |"
+    end
     <<~MARKDOWN
       ## Deliberate faults
 

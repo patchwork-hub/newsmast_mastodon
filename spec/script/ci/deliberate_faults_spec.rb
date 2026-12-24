@@ -139,6 +139,12 @@ RSpec.describe DeliberateFaults do
       expect(report["verdict"]).to eq("failed")
     end
 
+    it "keeps the table whole when a text has a pipe or a backslash" do
+      build({ "change" => 'It shows a|b and a\\|b.' })
+      run
+      expect(File.read(File.join(@dir, "out/faults.md"))).to include('| demo | It shows a\\|b and a\\\\\\|b. | DEMO-001.1 |')
+    end
+
     it "is blocked when the tests fail without a fault, before it changes anything" do
       build
       expect(run { "failed" }).to match([ 3, /The tests don't pass without a fault/ ])
