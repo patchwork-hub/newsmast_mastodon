@@ -430,3 +430,20 @@ scenarios:
         suite: host_request
         file: spec/requests/custom_passwords_spec.rb
         name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp confirms an approved user who resets the password before entering the code of the sign-up"
+
+  - id: LOGIN-011
+    expected: The code of a sign-up in an app confirms the address. Where the server requires an approval, the account waits for a moderator.
+    required_suites: [ host_request ]
+    cases:
+      - id: LOGIN-011.1
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp confirms a sign-up through the API with the code from the mail"
+      - id: LOGIN-011.2
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp leaves a sign-up to the moderators when the server requires their approval"
+      - id: LOGIN-011.3
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp leaves a sign-up to the moderators when a rule for its email domain requires their approval"

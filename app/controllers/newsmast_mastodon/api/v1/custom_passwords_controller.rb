@@ -304,14 +304,12 @@ module NewsmastMastodon::Api::V1
       # This stage is known as the user was just registered
       if @user.confirmation_sent_at.present?
         @user.account.update!(discoverable: false)
-        # Resetting the password proves the address too, but isn't a sign-up:
-        # Mastodon decides whether the account needs an approval.
-        return @user.mark_email_as_confirmed! if @reset
-
-        @user.skip_confirmation!
-        @user.prepare_new_user!
-        @user.update!(confirmed_at: Time.current, confirmation_sent_at: nil, confirmation_token: nil, approved: true)
-        create_useage_wait_list(waitlist_entry) if @can_register
+        @user.assign_attributes(confirmation_sent_at: nil, confirmation_token: nil)
+        # The code proves the address only. Mastodon decides whether the account
+        # needs an approval, and tells the moderators.
+        @user.mark_email_as_confirmed!
+        # A password reset proves the address too, but isn't a sign-up.
+        create_useage_wait_list(waitlist_entry) if @can_register && !@reset
       end
     end
 

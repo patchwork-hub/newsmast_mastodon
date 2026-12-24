@@ -4,6 +4,8 @@
 require "rails_helper"
 require "httparty"
 
+RSpec::Matchers.define_negated_matcher :not_have_enqueued_mail, :have_enqueued_mail
+
 RSpec.describe "CustomPasswords", type: :request do
   include ActiveSupport::Testing::TimeHelpers
 
@@ -348,19 +350,60 @@ RSpec.describe "CustomPasswords", type: :request do
       expect(mailed_code(user, "token")).to be_nil
     end
 
-    it "confirms a sign-up through the API with the code from the mail" do
-      Setting.registrations_mode = "open"
+    # Signs up as the apps do, and returns the new user and the access token.
+    def sign_up
       app_token = Fabricate(:accessible_access_token, resource_owner_id: nil, application: client_app, scopes: "read write")
       post "/api/v1/accounts", headers: { "Authorization" => "Bearer #{app_token.token}" },
         params: { username: "new_#{SecureRandom.hex(4)}", email: "new@example.com", password: "a long password", agreement: "true" }
-      expect(response).to have_http_status(:ok)
-      created = User.find_by!(email: "new@example.com")
+      expect(response).to have_http_status(:ok), response.body
+      [ User.find_by!(email: "new@example.com"), response.parsed_body["access_token"] ]
+    end
+
+    def own_account(access_token)
+      get "/api/v1/accounts/verify_credentials", headers: { "Authorization" => "Bearer #{access_token}" }
+      response
+    end
+
+    it "confirms a sign-up through the API with the code from the mail" do
+      Setting.registrations_mode = "open"
+      created, access_token = sign_up
       expect(created).to have_attributes(confirmed_at: nil, otp_secret: nil)
       expect(CustomPasswordsMailer).to have_received(:with).with(user: created, purpose: :token)
 
-      verify(response.parsed_body["access_token"], mailed_code(created, "token"), is_reset_password: false)
+      expect { verify(access_token, mailed_code(created, "token"), is_reset_password: false) }.to have_enqueued_mail(UserMailer, :welcome).once
       expect(response).to have_http_status(:ok)
-      expect(created.reload.confirmed_at).to be_present
+      expect(created.reload).to be_confirmed.and be_approved
+      expect(created).to have_attributes(confirmation_token: nil, confirmation_sent_at: nil)
+      expect(created.account.discoverable).to be(false)
+      expect(own_account(response.parsed_body.dig("message", "access_token"))).to have_http_status(:ok)
+    end
+
+    it "leaves a sign-up to the moderators when the server requires their approval" do
+      Setting.registrations_mode = "approved"
+      Fabricate(:moderator_user).update_columns(approved: true)
+      created, access_token = sign_up
+
+      expect { verify(access_token, mailed_code(created, "token"), is_reset_password: false) }
+        .to have_enqueued_mail(AdminMailer, :new_pending_account).once.and not_have_enqueued_mail(UserMailer, :welcome)
+      expect(response).to have_http_status(:ok)
+      given = response.parsed_body.dig("message", "access_token")
+      expect(created.reload).to be_confirmed
+      expect(created).not_to be_approved
+      expect(own_account(given)).to have_http_status(:forbidden)
+
+      expect { created.approve! }.to have_enqueued_mail(UserMailer, :welcome).once
+      expect(own_account(given)).to have_http_status(:ok)
+    end
+
+    it "leaves a sign-up to the moderators when a rule for its email domain requires their approval" do
+      Setting.registrations_mode = "open"
+      EmailDomainBlock.create!(domain: "example.com", allow_with_approval: true)
+      created, access_token = sign_up
+
+      verify(access_token, mailed_code(created, "token"), is_reset_password: false)
+      expect(response).to have_http_status(:ok)
+      expect(created.reload).to be_confirmed
+      expect(created).not_to be_approved
     end
 
     it "returns an error for an unknown token" do
