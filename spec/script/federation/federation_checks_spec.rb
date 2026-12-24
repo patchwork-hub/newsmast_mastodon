@@ -206,11 +206,19 @@ RSpec.describe Federation::Checks do
   describe "the rehearsal in CI" do
     steps = YAML.safe_load_file(File.join(root, ".github/workflows/staging-smoke.yml"), aliases: true).dig("jobs", "rehearse", "steps")
 
-    it "runs the checks, and proves that they fail without a connection" do
-      check, cut = steps.select { |step| step["run"].to_s.include?("run_federation_checks.rb") }
-      expect(check["if"]).to include("!cancelled()")
-      expect(cut["run"]).to include("servers.sh\" cut", '!= 1', 'select(.status != "failed")')
-      expect([ check, cut ]).to all(satisfy { |step| !step.key?("continue-on-error") })
+    # rehearse.sh itself is tested in rehearse_spec.rb.
+    it "runs next to the other checks, and its result counts whatever they found" do
+      runs = steps.map { |step| step["run"].to_s }
+      start = runs.index { |run| run.include?("in_background.sh start") && run.include?("rehearse.sh") }
+      wait = runs.index { |run| run.include?("in_background.sh wait") }
+      others = %w[run_smoke_checks.rb run_api_checks.rb].map { |script| runs.rindex { |run| run.include?(script) } }
+      # These look at the first server's Sidekiq and accounts, so nothing else may run then.
+      after = [ "deployment_health.rb", 'smoke_accounts.rb" remove' ].map { |script| runs.index { |run| run.include?(script) } }
+
+      expect([ start, *others, wait, *after ]).to eq([ start, *others, wait, *after ].sort)
+      expect(steps[wait]["if"]).to eq("${{ !cancelled() && steps.federation.outcome == 'success' }}")
+      expect(steps[start]).to include("id" => "federation")
+      expect(steps.values_at(start, wait)).to all(satisfy { |step| !step.key?("continue-on-error") })
     end
   end
 end

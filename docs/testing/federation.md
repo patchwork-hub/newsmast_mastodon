@@ -25,6 +25,11 @@ A local-only post is then looked for in the other server's database, and in the
 log of nginx, which has the path and the body of every request between the two.
 CI runs the checks a second time with the connection cut, and fails if any passes.
 
+`script/federation/rehearse.sh` does all of this. CI runs it next to the smoke and
+live API checks, which use another Mastodon with its own database, Redis and
+Sidekiq. `script/ci/in_background.sh` starts it and later waits for it, prints what
+it wrote, and fails the job when it failed, was killed or takes over 15 minutes.
+
 ## What isn't covered
 
 Both servers run this gem and the same Mastodon. Polls and quotes of local-only

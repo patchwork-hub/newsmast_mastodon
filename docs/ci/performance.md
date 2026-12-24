@@ -50,3 +50,34 @@ step was added are `unrecorded`.
 
 The `Frontend reuse` workflow tests that a reused build is as good as a new one.
 See [CI jobs](jobs.md#upgrade-verification).
+
+## Changes made because of the measurements
+
+One change at a time. Keep it only if CI gets faster without losing a check, and
+revert it if p95 or the job time gets worse without a benefit. Compare similar
+runs with `--since`.
+
+### Federation checks next to the smoke checks
+
+Before (24 December 2026, medians of the 8 passed runs since the federation checks
+were added):
+
+| Measured | Time |
+| --- | --- |
+| Until `ci-ok` | 6m 50s |
+| Until `staging-smoke / rehearse` finished, the last job in all 8 | 6m 06s |
+| Until `upgrade-verification / host-core` finished, usually the second to last | 4m 29s |
+| Job time | 50m 36s |
+
+The federation checks waited until the smoke and live API checks were done, although
+they don't depend on them. Those take about 70 seconds, mostly waiting for the
+search index. Now both run at the same time in the same job, so no other runner is
+needed and no check is left out.
+
+The other ideas weren't worth a change at that time:
+
+| Idea | Measured |
+| --- | --- |
+| Shorter queues | Jobs waited 7 to 13 seconds (median) for a runner. |
+| One build of the tests' frontend | 7 of the 8 runs reused the saved build in all five jobs. |
+| Another split of Mastodon's specs | `specs-1` and `specs-2` ran for 3m 45s and 3m 51s (median). |
