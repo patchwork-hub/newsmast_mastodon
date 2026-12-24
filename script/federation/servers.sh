@@ -3,7 +3,7 @@
 # away.test. They share one checkout, and each has its own database, Redis,
 # files and keys. nginx gives them HTTPS and logs what one sends to the other.
 #
-#   script/federation/servers.sh start --host MASTODON --dir DIR
+#   script/federation/servers.sh start --host MASTODON --dir DIR [--address IP]
 #   script/federation/servers.sh cut   --dir DIR   # away.test refuses every delivery
 #   script/federation/servers.sh mend  --dir DIR
 #   script/federation/servers.sh stop  --dir DIR
@@ -12,7 +12,8 @@
 # DB_HOST, DB_PORT, DB_USER and DB_PASS, and HOME_REDIS_URL and AWAY_REDIS_URL,
 # which must differ. The databases federation_home and federation_away are
 # created, and must not exist yet. nginx listens on port 443 and answers this
-# machine only.
+# machine only. It takes the port on every address, so nothing else may use it
+# on any. With --address it takes only that one, such as 127.0.0.2 on Linux.
 #
 # Writes DIR/servers.json for script/federation/run_federation_checks.rb.
 
@@ -21,12 +22,13 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 command="${1:-}"
 [ $# -gt 0 ] && shift
-host="" dir=""
+host="" dir="" address="127.0.0.1" listen="443"
 while [ $# -gt 0 ]; do
   [ $# -ge 2 ] || { echo "error: $1 needs a value" >&2; exit 2; }
   case "$1" in
     --host) host="$2" ;;
     --dir) dir="$2" ;;
+    --address) address="$2" listen="$2:443" ;;
     *) echo "error: unknown option $1" >&2; exit 2 ;;
   esac
   shift 2
@@ -47,7 +49,7 @@ case "$command" in
   cut) touch "$dir/cut"; exit 0 ;;
   mend) rm -f "$dir/cut"; exit 0 ;;
   start) ;;
-  *) sed -n '2,20p' "${BASH_SOURCE[0]}" >&2; exit 2 ;;
+  *) sed -n '2,21p' "${BASH_SOURCE[0]}" >&2; exit 2 ;;
 esac
 
 [ -f "$host/config/puma.rb" ] || { echo "error: --host is not a Mastodon checkout" >&2; exit 2; }
@@ -67,7 +69,7 @@ dir="$(cd "$dir" && pwd)"
   printf 'subjectAltName=DNS:home.test,DNS:away.test\nbasicConstraints=CA:FALSE\n' > server.ext
   openssl x509 -req -days 2 -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial -extfile server.ext -out server.pem
 ) > "$dir/logs/certificates.log" 2>&1 || { cat "$dir/logs/certificates.log" >&2; exit 1; }
-printf '127.0.0.1 home.test away.test\n' > "$dir/hosts"
+printf '%s home.test away.test\n' "$address" > "$dir/hosts"
 
 # DIR/home and DIR/away run a command as that server.
 server() {
@@ -78,7 +80,7 @@ server() {
 unset DATABASE_URL
 export LOCAL_DOMAIN=$name.test LOCAL_HTTPS=true PORT=$port DB_NAME=federation_$name REDIS_URL='$redis'
 export PAPERCLIP_ROOT_PATH='$dir/files-$name' SMTP_DELIVERY_METHOD=test ES_ENABLED=false
-export SSL_CERT_FILE='$dir/ca.pem' ALLOWED_PRIVATE_ADDRESSES=127.0.0.1
+export SSL_CERT_FILE='$dir/ca.pem' ALLOWED_PRIVATE_ADDRESSES=$address
 export FEDERATION_HOSTS='$dir/hosts' RUBYOPT="-r$here/resolve_names.rb \${RUBYOPT:-}"
 export SECRET_KEY_BASE=test-only-secret-key-base-of-$name-for-a-server-that-is-thrown-away-afterwards
 export ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY=test-only-primary-key-$name-0000000
@@ -96,7 +98,7 @@ server away 3102 "$AWAY_REDIS_URL"
 proxied() {
   cat <<EOF
   server {
-    listen 443 ssl;
+    listen $listen ssl;
     server_name $1.test;
     location /system/ { alias '$dir/files-$1/'; }
     location / {
@@ -129,7 +131,7 @@ http {
   proxy_set_header Host \$host;
   proxy_set_header X-Forwarded-Proto https;
   proxy_set_header X-Forwarded-For \$remote_addr;
-  allow 127.0.0.1;
+  allow 127.0.0.0/8;
   deny all;
 $(proxied home 3101)
 $(proxied away 3102)
@@ -148,7 +150,11 @@ wait "$first" || failed=1
 wait "$second" || failed=1
 if [ "$failed" = 1 ]; then tail -n 15 "$dir"/logs/prepare-*.log >&2; exit 1; fi
 
-nginx -e "$dir/logs/nginx-error.log" -c "$dir/nginx.conf"
+nginx -e "$dir/logs/nginx-error.log" -c "$dir/nginx.conf" || {
+  echo "Who uses port 443:" >&2
+  { ss -Hltnp 'sport = :443' || lsof -nP -iTCP:443 -sTCP:LISTEN; } >&2 2>/dev/null || true
+  exit 1
+}
 for name in home away; do
   nohup "$dir/$name" bundle exec puma -C config/puma.rb > "$dir/logs/web-$name.log" 2>&1 & echo $! > "$dir/web-$name.pid"
   nohup "$dir/$name" bundle exec sidekiq > "$dir/logs/sidekiq-$name.log" 2>&1 & echo $! > "$dir/sidekiq-$name.pid"
@@ -156,7 +162,7 @@ done
 for name in home away; do
   ready=0
   for _ in $(seq 60); do
-    if curl --fail --silent --max-time 5 --cacert "$dir/ca.pem" --resolve "$name.test:443:127.0.0.1" "https://$name.test/health" > /dev/null; then ready=1; break; fi
+    if curl --fail --silent --max-time 5 --cacert "$dir/ca.pem" --resolve "$name.test:443:$address" "https://$name.test/health" > /dev/null; then ready=1; break; fi
     sleep 2
   done
   if [ "$ready" = 0 ]; then
@@ -171,6 +177,7 @@ cat > "$dir/servers.json" <<EOF
 {
   "home": { "url": "https://home.test", "accounts": "$dir/accounts-home.json", "run": "$dir/home" },
   "away": { "url": "https://away.test", "accounts": "$dir/accounts-away.json", "run": "$dir/away" },
+  "address": "$address",
   "certificate": "$dir/ca.pem",
   "log": "$dir/logs/proxy.jsonl"
 }
