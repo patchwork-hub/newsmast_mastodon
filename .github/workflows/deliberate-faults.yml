@@ -1,0 +1,145 @@
+name: Deliberate faults
+
+# Breaks the gem on purpose, one mistake of config/deliberate_faults.yml at a
+# time, and fails when the tests of a critical feature don't notice. See
+# docs/testing/deliberate-faults.md.
+#
+# Not part of ci-ok. It also runs for the pull requests that change the check
+# itself. GitHub runs the schedule on the default branch only.
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "The id of one fault. Empty runs all of them."
+        required: false
+        type: string
+        default: ""
+  schedule:
+    - cron: "17 13 * * 3"
+  pull_request:
+    paths:
+      - config/deliberate_faults.yml
+      - script/ci/deliberate_faults.rb
+      - .github/workflows/deliberate-faults.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deliberate-faults-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    # With pipefail, so `command | tee log` fails when the command does.
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: valkey/valkey:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      RAILS_ENV: test
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_USER: postgres
+      DB_PASS: postgres
+      REDIS_URL: redis://localhost:6379/0
+      BUNDLE_GEMFILE: ${{ github.workspace }}/host/Gemfile
+      BUNDLE_PATH: ${{ github.workspace }}/host/vendor/bundle
+      BUNDLE_FROZEN: "false"
+      BUNDLE_DEPLOYMENT: "false"
+      BUNDLE_WITHOUT: development:production
+
+    steps:
+      # Nobody else uses this checkout, so the faults can be made in it.
+      - name: Checkout gem
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          path: gem
+          persist-credentials: false
+
+      - name: Read target Mastodon version
+        id: target
+        working-directory: gem
+        run: |
+          version=$(ruby -e 'print Gem::Specification.load("newsmast_mastodon.gemspec").metadata.fetch("mastodon_version_requirement")')
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout host Mastodon
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          repository: mastodon/mastodon
+          ref: v${{ steps.target.outputs.version }}
+          path: host
+          persist-credentials: false
+
+      - name: Setup runtime
+        uses: ./gem/.github/actions/setup
+        with:
+          ruby-version: .ruby-version
+          working-directory: host
+          bundler-cache: "false"
+          extra-packages: libicu-dev libpq-dev libvips42
+
+      # The same key as the host-integration job of CI.
+      - name: Cache host gems
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: host/vendor/bundle
+          key: host-gems-${{ runner.os }}-${{ hashFiles('host/.ruby-version', 'host/Gemfile.lock', 'gem/newsmast_mastodon.gemspec') }}
+          restore-keys: |
+            host-gems-${{ runner.os }}-
+
+      - name: Install the gem into the host
+        run: |
+          ruby gem/script/ci/use_local_gem_in_host.rb host gem
+          cd host
+          bundle install --jobs 4
+          bin/rails newsmast_mastodon:install
+          bin/rails db:prepare
+
+      - name: Make each fault and run its tests
+        env:
+          MASTODON_ROOT: ${{ github.workspace }}/host
+          NEWSMAST_STRICT_HOST_BOOT: "1"
+          ONLY: ${{ inputs.only }}
+        run: |
+          code=0
+          ruby gem/script/ci/deliberate_faults.rb --gem gem --out "$RUNNER_TEMP/faults" ${ONLY:+--only "$ONLY"} || code=$?
+          if [ -f "$RUNNER_TEMP/faults/faults.md" ]; then cat "$RUNNER_TEMP/faults/faults.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          exit "$code"
+
+      - name: Upload the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: deliberate-faults
+          path: ${{ runner.temp }}/faults
+          if-no-files-found: warn
