@@ -17,6 +17,21 @@ RSpec.describe NewsmastMastodon::Concerns::TagConcern, type: :model do
       expect { Tag.find_or_create_by_names([ "#2024" ]) }.to raise_error(ActiveRecord::RecordInvalid)
     end
 
+    # A post with such a hashtag is still posted, without the hashtag. A search
+    # server refuses to index a very long one, and everything queued with it.
+    it "leaves out a new hashtag that is too long, and keeps the others" do
+      longest = "h" * Tag::HASHTAG_LENGTH_LIMIT
+
+      expect(Tag.find_or_create_by_names([ "#{longest}h", longest, "harbor" ]).map(&:name)).to eq([ longest, "harbor" ])
+      expect(Tag.new(name: "#{longest}h")).not_to be_valid
+    end
+
+    it "still finds a hashtag from before the limit" do
+      tag = Tag.new(name: "h" * (Tag::HASHTAG_LENGTH_LIMIT + 1)).tap { |old| old.save!(validate: false) }
+
+      expect(Tag.find_or_create_by_names([ tag.name ])).to eq([ tag ])
+    end
+
     it "creates a hashtag once and finds it again when it is banned" do
       tag = Tag.find_or_create_by_names([ "Harbor" ]).first
       tag.update!(listable: false)

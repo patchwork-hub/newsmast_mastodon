@@ -103,7 +103,7 @@ classes:
         - "fans out status writes to custom feeds via FeedManager extension"
   - class: Tag
     module: NewsmastMastodon::Concerns::TagConcern
-    scenarios: [ FEED-003, FILTER-001 ]
+    scenarios: [ FEED-003, FILTER-001, SEARCH-006 ]
     tests:
       spec/browser/feeds_spec.rb:
         - "shows the posts with a hashtag"
@@ -111,6 +111,7 @@ classes:
         - "hides posts with a filtered hashtag, and no longer suggests the hashtag"
       spec/models/concerns/tag_concern_spec.rb:
         - "raises on a name that is not a hashtag instead of returning an unsaved tag"
+        - "leaves out a new hashtag that is too long, and keeps the others"
   - class: PreviewCardsStatus
     module: NewsmastMastodon::Concerns::PreviewCardsStatusConcern
     scenarios: [ FEED-007 ]
@@ -536,8 +537,8 @@ files:
     spec/integration/search_spec.rb:
       - "leaves out banned accounts and accounts that asked to be deleted"
   app/chewy/statuses_index.rb:
-    scenarios: [ SEARCH-004 ]
+    scenarios: [ SEARCH-004, SEARCH-006 ]
     spec/integration/search_index_spec.rb: all
   app/chewy/public_statuses_index.rb:
-    scenarios: [ SEARCH-004 ]
+    scenarios: [ SEARCH-004, SEARCH-006 ]
     spec/integration/search_index_spec.rb: all

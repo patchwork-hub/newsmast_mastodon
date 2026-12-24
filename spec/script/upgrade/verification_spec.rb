@@ -149,7 +149,9 @@ RSpec.describe "Frontend and search verification" do
         { "index" => expected["index"].transform_values { |rule| rule["with"] + [ "other:-99" ] }, "results" => expected["results"] }
       end
       JSON.parse(JSON.generate("service" => { "distribution" => "opensearch", "version" => "2.19.0" },
-                               "index_definitions" => described_class::INDEXES.to_h { |name| [ name, true ] }, "stages" => stages))
+                               "index_definitions" => described_class::INDEXES.to_h { |name| [ name, true ] }, "stages" => stages,
+                               "hashtag_limit" => { "characters" => 512, "longer_one_refused" => true },
+                               "queue" => { "error" => nil, "left" => 0 }, "rebuilt_indexes" => described_class::INDEXES))
     end
 
     def check = described_class.check(steps: steps, facts: facts)
@@ -186,6 +188,38 @@ RSpec.describe "Frontend and search verification" do
       facts["stages"]["deployed"]["results"]["hashtags for viewer"] = []
 
       expect(messages_of(check)).to include("deployed: author is missing from the accounts index", "deployed: hashtags for viewer did not return allowed_tag")
+    end
+
+    it "fails when a malformed old record takes valid ones with it" do
+      %w[statuses public_statuses].each { |index| facts["stages"]["queued"]["index"][index].delete("queued_allowed") }
+      facts["stages"]["queued"]["results"]["statuses for viewer"].delete("queued_allowed")
+      facts["stages"]["rebuilt"]["index"]["statuses"].delete("old_immense")
+      facts["queue"] = { "error" => "Chewy::ImportFailed: immense term", "left" => 5 }
+
+      expect(messages_of(check)).to contain_exactly(
+        "queued: queued_allowed is missing from the statuses index", "queued: queued_allowed is missing from the public_statuses index",
+        "queued: statuses for viewer did not return queued_allowed", "rebuilt: old_immense is missing from the statuses index",
+        "The scheduler could not index the waiting changes: Chewy::ImportFailed: immense term", "5 changes still wait to be indexed"
+      )
+    end
+
+    it "fails without a limit for hashtags, and when it doesn't work" do
+      facts["hashtag_limit"] = { "characters" => nil, "longer_one_refused" => false }
+      expect(messages_of(check)).to contain_exactly("Mastodon has no limit for the length of a hashtag", "A hashtag longer than the limit was accepted")
+
+      facts.delete("hashtag_limit")
+      expect(messages_of(check).size).to eq(2)
+    end
+
+    it "fails when an index was not made again, or the queue was not read" do
+      facts["rebuilt_indexes"].delete("tags")
+      facts.delete("queue")
+      expect(messages_of(check)).to contain_exactly("The tags index was not built again", "The scheduler's queue was not read")
+    end
+
+    it "fails when a search in one language finds nothing" do
+      facts["stages"]["deployed"]["results"]["statuses tagged in arabic"] = []
+      expect(messages_of(check)).to eq([ "deployed: statuses tagged in arabic did not return arabic" ])
     end
 
     it "fails on an outdated index definition, a missing stage and missing results" do
