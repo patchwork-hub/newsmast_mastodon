@@ -4,12 +4,16 @@ require "jwt"
 module NewsmastMastodon::Api::V1::Accounts
   class GhostSubscriptionsController < ::Api::BaseController
     include ::NewsmastMastodon::Concerns::ApiResponseHelper
-    before_action -> { doorkeeper_authorize! :read, :write }
+    before_action -> { doorkeeper_authorize! :write, :"write:accounts" }
     before_action :require_user!
 
     # manage email subscription to Ghost Site
     def manage_subscription
-      email = subscription_params[:email]
+      # The API key can change every member of the newsletter.
+      email = current_user.email
+      given = subscription_params[:email].to_s.strip
+      return render_errors("api.errors.forbidden", :forbidden) unless given.empty? || given.casecmp?(email)
+
       is_subscribe = ActiveModel::Type::Boolean.new.cast(subscription_params[:subscribe])
       member = find_member_by_email(email)
       member ? update_member_subscribe(member["id"], is_subscribe) : create_ghost_member(email, is_subscribe)
@@ -48,9 +52,9 @@ module NewsmastMastodon::Api::V1::Accounts
 
     # find email subscription member to Ghost Site
     def find_member_by_email(email)
-      # Ghost filter syntax: email:'user@example.com'
-      query_url = "#{ghost_member_url}?filter=email:#{email}"
-      response = HTTParty.get(query_url, headers: ghost_headers)
+      # Ghost filter syntax: email:'user@example.com'. Without the quotes, + means "and".
+      filter = "email:'#{email.gsub("'") { "\\'" }}'"
+      response = HTTParty.get(ghost_member_url, headers: ghost_headers, query: { filter: filter })
 
       if response.success?
         response.parsed_response["members"]&.first

@@ -169,3 +169,28 @@ scenarios:
       - id: LOCAL-006.5
         suite: staging_rehearsal
         name: fix-quote-local-only
+
+  - id: LOCAL-007
+    expected: The address of a local-only post isn't sent to other servers when the post is pinned, unpinned, unboosted or deleted. Only servers that already have a copy are told to delete it.
+    required_suites: [ host_request ]
+    cases:
+      - id: LOCAL-007.1
+        suite: host_request
+        file: spec/requests/local_only_visibility_spec.rb
+        name: "Who can read local-only posts what this server sends out has no notice that it was deleted, also when it was boosted"
+      - id: LOCAL-007.2
+        suite: host_request
+        file: spec/requests/local_only_visibility_spec.rb
+        name: "Who can read local-only posts what this server sends out has no notice that a boost of it was undone"
+      - id: LOCAL-007.3
+        suite: host_request
+        file: spec/requests/local_only_visibility_spec.rb
+        name: "Who can read local-only posts what this server sends out has the notice for servers that have a copy, and only for them"
+      - id: LOCAL-007.4
+        suite: host_request
+        file: spec/requests/local_only_visibility_spec.rb
+        name: "Who can read local-only posts what this server sends out has no notice that it was pinned or unpinned"
+      - id: LOCAL-007.5
+        suite: host_request
+        file: spec/requests/local_only_visibility_spec.rb
+        name: "Who can read local-only posts what this server sends out has no notice about a quote in it when it is deleted"

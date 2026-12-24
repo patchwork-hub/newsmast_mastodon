@@ -5,7 +5,8 @@ module NewsmastMastodon::Api::V1
     include ::NewsmastMastodon::Concerns::ApiResponseHelper
 
     before_action :require_user!
-    before_action -> { doorkeeper_authorize! :read, :write }
+    before_action -> { doorkeeper_authorize! :read, :write }, only: :get_mute_status
+    before_action -> { doorkeeper_authorize! :write, :push }, except: :get_mute_status
     before_action :set_notification_token, only: [ :create, :revoke_notification_token ]
     before_action :set_platform_tokens, only: [ :reset_device_tokens ]
     before_action :fetch_notification_tokens, only: [ :update_mute, :get_mute_status ]

@@ -175,6 +175,68 @@ RSpec.describe "Who can read local-only posts", type: :request do
       expect(deliveries.jobs).not_to be_empty
     end
 
+    # Its address and time would go to the servers of all followers.
+    it "has no notice that it was deleted, also when it was boosted" do
+      ReblogService.new.call(reader.account, local_only)
+      remote_account.follow!(reader.account)
+      Fabricate(:relay, state: :accepted)
+      deliveries.clear
+
+      RemoveStatusService.new.call(local_only)
+      expect(Status.exists?(local_only.id)).to be(false)
+      expect(deliveries.jobs).to be_empty
+
+      RemoveStatusService.new.call(federated)
+      expect(deliveries.jobs).not_to be_empty
+    end
+
+    it "has no notice that a boost of it was undone" do
+      boost = ReblogService.new.call(reader.account, local_only)
+      remote_account.follow!(reader.account)
+      deliveries.clear
+
+      RemoveStatusService.new.call(boost)
+      expect(deliveries.jobs).to be_empty
+    end
+
+    # A post could reach other servers before this gem kept it here.
+    it "has the notice for servers that have a copy, and only for them" do
+      reader_elsewhere = Fabricate(:account, domain: "copy.example", uri: "https://copy.example/users/eve", inbox_url: "https://copy.example/users/eve/inbox", protocol: :activitypub)
+      Fabricate(:favourite, status: local_only, account: reader_elsewhere)
+      deliveries.clear
+
+      RemoveStatusService.new.call(local_only)
+      expect(deliveries.jobs.map { |job| job["args"].last }).to eq([ reader_elsewhere.inbox_url ])
+      expect(deliveries.jobs.first["args"].first).to include('"Delete"')
+    end
+
+    it "has no notice that it was pinned or unpinned" do
+      author = { "Authorization" => "Bearer #{Fabricate(:accessible_access_token, resource_owner_id: alice.user.id, scopes: "write").token}" }
+      distributions = ActivityPub::RawDistributionWorker
+      distributions.clear
+
+      { local_only => 0, federated => 2 }.each do |status, sent|
+        %w[pin unpin].each do |action|
+          post "/api/v1/statuses/#{status.id}/#{action}", headers: author
+          expect(response).to have_http_status(:ok), "#{action}: #{response.status}"
+        end
+        expect(distributions.jobs.size).to eq(sent)
+      end
+    end
+
+    it "has no notice about a quote in it when it is deleted" do
+      quoted = post_by(reader.account, "Quote me")
+      remote_account.follow!(reader.account)
+      quotes = [ local_only, federated ].map { |status| Fabricate(:quote, status: status, quoted_status: quoted, state: :accepted) }
+
+      deliveries.clear
+      RemoveStatusService.new.call(quotes.first.status.reload)
+      expect(deliveries.jobs).to be_empty
+
+      RemoveStatusService.new.call(quotes.last.status.reload)
+      expect(deliveries.jobs.map { |job| job["args"].first }.join).to include("QuoteAuthorization")
+    end
+
     it "has no request to quote a remote post in it, which would carry its text" do
       quoted = Fabricate(:status, account: remote_account, uri: "https://remote.example/notes/1")
       quotes = [ local_only, federated ].map { |status| Fabricate(:quote, status: status, quoted_status: quoted, state: :pending) }

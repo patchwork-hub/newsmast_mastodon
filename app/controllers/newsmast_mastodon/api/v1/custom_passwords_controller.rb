@@ -6,6 +6,8 @@ module NewsmastMastodon::Api::V1
 
     ACCESS_TOKEN_SCOPES = "read write follow push profile"
     skip_before_action :require_authenticated_user!, except: [ :change_password, :change_email ], raise: false
+    # Without this, a revoked or read-only token would do.
+    before_action -> { doorkeeper_authorize! :write, :"write:accounts" }, only: [ :change_password, :change_email ]
     before_action :require_authenticated_user!, only: [ :change_password, :change_email ]
     before_action :set_user, only: [ :verify_otp, :request_otp ]
     before_action :set_user_of_reset, only: [ :update ]
@@ -87,7 +89,7 @@ module NewsmastMastodon::Api::V1
 
       email_change = code_purpose == :email
       ActiveRecord::Base.transaction do
-        handle_user_confirmation(waitlist_entry) unless email_change && @user.confirmed?
+        handle_user_confirmation(waitlist_entry)
         handle_email_change if email_change
       end
       access_token = @reset ? new_access_token : find_or_create_access_token
@@ -156,22 +158,22 @@ module NewsmastMastodon::Api::V1
       render_result({}, "api.account.errors.email_update_fail", :unprocessable_entity)
     end
 
+    # Creates the account of a member of the Bristol Cable, whose password with
+    # the Bristol Cable it is given. The apps call this when the sign-in
+    # answered that a registration is required.
     def bristol_cable_sign_in
-      account = Account.where(username: params[:username])
-      if account.exists?
-        return render_result({}, "api.account.errors.username_taken", :unprocessable_entity)
+      return render_not_found unless NewsmastMastodon::BristolcableLoginService.available?
+
+      credentials = { username: params[:email].to_s, password: params[:password].to_s }
+      unless NewsmastMastodon::BristolcableLoginService.new(credentials).member?
+        return render_result({}, "bristolcable_login_service.errors.invalid_credentials", :unauthorized)
       end
 
-      account = account.first_or_initialize(username: params[:username])
-      account.save(validate: false)
+      return render_result({}, "api.account.errors.username_taken", :unprocessable_entity) if Account.exists?(username: params[:username])
 
-      @user = User.where(email: params[:email])
-      if @user.exists?
-        return render_result({}, "api.account.errors.email_taken", :unprocessable_entity)
-      end
+      return render_result({}, "api.account.errors.email_taken", :unprocessable_entity) if User.exists?(email: params[:email])
 
-      @user = @user.first_or_initialize(email: params[:email], password: params[:password], password_confirmation: params[:password], confirmed_at: Time.now.utc, role: UserRole.find_by(name: ""), account: account, agreement: true, approved: true)
-      @user.save!
+      @user = User.create!(email: params[:email], password: params[:password], password_confirmation: params[:password], confirmed_at: Time.now.utc, role: UserRole.find_by(name: ""), agreement: true, approved: true, account_attributes: { username: params[:username] })
       @user.approve!
 
       render json: generate_access_token
@@ -296,10 +298,16 @@ module NewsmastMastodon::Api::V1
     end
 
     def handle_user_confirmation(waitlist_entry)
+      # A confirmed user may still be waiting for a moderator, who decides.
+      return if @user.confirmed?
+
       # This stage is known as the user was just registered
-      # If confirmation_sent_at is present, that account wasn't confirmed yet!
       if @user.confirmation_sent_at.present?
         @user.account.update!(discoverable: false)
+        # Resetting the password proves the address too, but isn't a sign-up:
+        # Mastodon decides whether the account needs an approval.
+        return @user.mark_email_as_confirmed! if @reset
+
         @user.skip_confirmation!
         @user.prepare_new_user!
         @user.update!(confirmed_at: Time.current, confirmation_sent_at: nil, confirmation_token: nil, approved: true)

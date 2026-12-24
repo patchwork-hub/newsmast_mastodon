@@ -5,7 +5,8 @@ module NewsmastMastodon::Api::V1::Patchwork
     include ::NewsmastMastodon::Concerns::ApiResponseHelper
     include ::NewsmastMastodon::Concerns::EmailNotificationAttributesConcern
 
-    before_action -> { doorkeeper_authorize! :read, :write }
+    before_action -> { doorkeeper_authorize! :read, :write }, only: :index
+    before_action -> { doorkeeper_authorize! :write, :"write:accounts" }, except: :index
     before_action :require_user!
 
     def index

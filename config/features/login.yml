@@ -332,7 +332,7 @@ scenarios:
         name: "CustomPasswords POST /api/v1/custom_passwords/change_email mails the code to the new address, and nothing once that address is another"
 
   - id: LOGIN-007
-    expected: Members of the Bristol Cable can sign in through its API.
+    expected: Members of the Bristol Cable can sign in through its API, and nobody else, on its own server only.
     required_suites: [ host_request, host_spec ]
     cases:
       - id: LOGIN-007.1
@@ -351,6 +351,22 @@ scenarios:
         suite: host_spec
         file: spec/services/newsmast_mastodon/bristolcable_login_service_spec.rb
         name: "NewsmastMastodon::BristolcableLoginService returns an error on failure (HTTParty stub, failure path)"
+      - id: LOGIN-007.5
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/bristol_cable_sign_in leaves no account behind when a value isn't valid"
+      - id: LOGIN-007.6
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/bristol_cable_sign_in creates nothing when the Bristol Cable doesn't know the member"
+      - id: LOGIN-007.7
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/bristol_cable_sign_in creates nothing when the Bristol Cable can't be asked"
+      - id: LOGIN-007.8
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/bristol_cable_sign_in on another server doesn't exist"
 
   - id: LOGIN-008
     expected: "A sign-in uses the rules of the server: a channel server, another one, or the Bristol Cable."
@@ -368,3 +384,49 @@ scenarios:
       - suite: host_request
         reason: The tests use stubs. None signs in on a channel server and on another one.
         expires: 2027-03-31
+
+  - id: LOGIN-009
+    expected: An app that was signed out, or may only read, changes nothing.
+    required_suites: [ host_request ]
+    cases:
+      - id: LOGIN-009.1
+        suite: host_request
+        file: spec/requests/access_tokens_spec.rb
+        name: "Access tokens of the gem's API change nothing with a read-only token"
+      - id: LOGIN-009.2
+        suite: host_request
+        file: spec/requests/access_tokens_spec.rb
+        name: "Access tokens of the gem's API are refused when they are revoked"
+      - id: LOGIN-009.3
+        suite: host_request
+        file: spec/requests/access_tokens_spec.rb
+        name: "Access tokens of the gem's API are refused when they are expired"
+      - id: LOGIN-009.4
+        suite: host_request
+        file: spec/requests/access_tokens_spec.rb
+        name: "Access tokens of the gem's API still read with a read-only token"
+      - id: LOGIN-009.5
+        suite: host_request
+        file: spec/requests/access_tokens_spec.rb
+        name: "Access tokens of the gem's API still register a device with the push scope alone"
+
+  - id: LOGIN-010
+    expected: Resetting a password never approves an account that waits for a moderator.
+    required_suites: [ host_request ]
+    cases:
+      - id: LOGIN-010.1
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp leaves the approval of an account to the moderators when its password is reset"
+      - id: LOGIN-010.2
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp doesn't approve a confirmed account that is waiting for a moderator with an access token either"
+      - id: LOGIN-010.3
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp leaves a confirmed user as they are when the password is reset"
+      - id: LOGIN-010.4
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp confirms an approved user who resets the password before entering the code of the sign-up"

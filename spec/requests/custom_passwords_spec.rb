@@ -2,6 +2,7 @@
 
 # Needs a Mastodon host: standalone, these examples are pending.
 require "rails_helper"
+require "httparty"
 
 RSpec.describe "CustomPasswords", type: :request do
   include ActiveSupport::Testing::TimeHelpers
@@ -275,6 +276,41 @@ RSpec.describe "CustomPasswords", type: :request do
       set_code(user, "token", "4321")
       verify(token.token)
       expect(response).to have_http_status(:ok)
+    end
+
+    it "leaves the approval of an account to the moderators when its password is reset" do
+      { confirmed: { confirmed_at: 1.day.ago, confirmation_sent_at: 2.days.ago }, unconfirmed: { confirmed_at: nil, confirmation_sent_at: 1.day.ago } }.each do |state, attributes|
+        pending_user = Fabricate(:user)
+        pending_user.update_columns(approved: false, **attributes)
+
+        verify(request_reset(pending_user), is_reset_password: true)
+        expect(response).to have_http_status(:ok), "#{state}: #{response.status}"
+        expect(pending_user.reload).not_to be_approved, state.to_s
+        expect(pending_user).to be_confirmed
+      end
+    end
+
+    it "leaves a confirmed user as they are when the password is reset" do
+      user.account.update!(discoverable: true)
+      user.update_columns(confirmed_at: 1.year.ago, confirmation_sent_at: 1.year.ago)
+
+      expect { verify(request_reset, is_reset_password: true) }.not_to have_enqueued_mail(UserMailer, :welcome)
+      expect(user.account.reload.discoverable).to be(true)
+    end
+
+    it "confirms an approved user who resets the password before entering the code of the sign-up" do
+      user.update_columns(confirmed_at: nil, confirmation_sent_at: 3.days.ago)
+
+      expect { verify(request_reset, is_reset_password: true) }.to have_enqueued_mail(UserMailer, :welcome).once
+      expect(user.reload).to be_confirmed
+    end
+
+    it "doesn't approve a confirmed account that is waiting for a moderator with an access token either" do
+      set_code(user, "token", "4321")
+      user.update_columns(approved: false, confirmed_at: 1.day.ago, confirmation_sent_at: 2.days.ago)
+      verify(token.token)
+
+      expect(user.reload).not_to be_approved
     end
 
     it "limits the attempts with an access token too" do
@@ -722,20 +758,62 @@ RSpec.describe "CustomPasswords", type: :request do
 
   describe "POST /api/v1/custom_passwords/bristol_cable_sign_in" do
     let(:params) { { username: "bc_#{SecureRandom.hex(4)}", email: "bc_#{SecureRandom.hex(4)}@example.com", password: "a long password" } }
+    let(:domain) { "thebristolcable.social" }
+    let(:answer) { double("response", code: 204, headers: { "Set-Cookie" => "session" }, parsed_response: nil) }
+
+    before do
+      allow(ENV).to receive(:fetch).and_call_original
+      allow(ENV).to receive(:fetch).with("LOCAL_DOMAIN", nil).and_return(domain)
+      allow(HTTParty).to receive(:post).and_return(answer)
+    end
+
+    def expect_no_account(status)
+      counts = -> { [ User.count, Account.count, Doorkeeper::AccessToken.count ] }
+      expect { yield }.not_to change(&counts)
+      expect(response).to have_http_status(status)
+      expect(response.body).not_to include("access_token")
+    end
 
     it "creates the account and returns its token" do
       post "/api/v1/custom_passwords/bristol_cable_sign_in", params: params
 
       expect(response).to have_http_status(:ok)
+      expect(HTTParty).to have_received(:post).with("https://membership.thebristolcable.org/api/1.0/auth/login",
+        hash_including(body: { email: params[:email], password: params[:password] }.to_json)).once
       created = User.find_by!(email: params[:email])
+      expect(created).to be_confirmed.and be_approved
       expect(created.account.username).to eq(params[:username])
       expect(Doorkeeper::AccessToken.find_by(token: response.parsed_body["access_token"]).resource_owner_id).to eq(created.id)
     end
 
     it "rejects a username or email that is taken" do
       [ { username: user.account.username }, { email: user.email } ].each do |taken|
-        expect { post "/api/v1/custom_passwords/bristol_cable_sign_in", params: params.merge(taken) }.not_to change(User, :count)
-        expect(response).to have_http_status(:unprocessable_entity)
+        expect_no_account(:unprocessable_entity) { post "/api/v1/custom_passwords/bristol_cable_sign_in", params: params.merge(taken) }
+      end
+    end
+
+    it "leaves no account behind when a value isn't valid" do
+      [ { username: "not a name" }, { username: "" }, { password: "short" } ].each do |invalid|
+        expect_no_account(:unprocessable_entity) { post "/api/v1/custom_passwords/bristol_cable_sign_in", params: params.merge(invalid) }
+      end
+    end
+
+    it "creates nothing when the Bristol Cable doesn't know the member" do
+      allow(HTTParty).to receive(:post).and_return(double("response", code: 401))
+      expect_no_account(:unauthorized) { post "/api/v1/custom_passwords/bristol_cable_sign_in", params: params }
+    end
+
+    it "creates nothing when the Bristol Cable can't be asked" do
+      allow(HTTParty).to receive(:post).and_raise(Errno::ECONNREFUSED)
+      expect_no_account(:unauthorized) { post "/api/v1/custom_passwords/bristol_cable_sign_in", params: params }
+    end
+
+    context "on another server" do
+      let(:domain) { "mastodon.example" }
+
+      it "doesn't exist" do
+        expect_no_account(:not_found) { post "/api/v1/custom_passwords/bristol_cable_sign_in", params: params }
+        expect(HTTParty).not_to have_received(:post)
       end
     end
   end
