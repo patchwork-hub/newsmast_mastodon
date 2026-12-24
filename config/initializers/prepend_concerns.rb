@@ -145,3 +145,10 @@ Rails.application.config.to_prepare do
     end
   end
 end
+
+# Mastodon's hashtag index, without the hashtags that are too long for a search
+# server: see NewsmastMastodon::Concerns::TagConcern. It is changed when it is
+# loaded, because reading its scope needs a database.
+Rails.autoloaders.main.on_load("TagsIndex") do |index, _path|
+  index.adapter = index.adapter.class.new(Tag.listable.indexable)
+end
