@@ -100,7 +100,7 @@ This page lists runtime environment variables supported by newsmast_mastodon.
 | Variable | Required | Description |
 | --- | --- | --- |
 | {USERNAME}_INSTANCE_URL | No | Mastodon instance URL for custom boost bot (replace {USERNAME} with bot username in uppercase). |
-| {USERNAME}_CLIENT_ID | No | OAuth client ID for custom boost bot instance. |
+| {USERNAME}_CLIENT_ID | No | OAuth client ID for custom boost bot instance. Create the application on that instance under **Preferences > Development**, as an active user whose role has the **Manage Taxonomies** permission (administrators do). Applications of other users, and those registered through the API, are refused with 403. |
 | {USERNAME}_CLIENT_SECRET | No | OAuth client secret for custom boost bot instance. |
 
 ## Mail and branding

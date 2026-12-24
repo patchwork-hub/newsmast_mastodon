@@ -136,3 +136,28 @@ scenarios:
       - suite: host_request
         reason: "UserSettingExtend is added to User::HasSettings after User has included it, so it isn't in effect. The report lists it under the overrides that are not in effect."
         expires: 2027-03-31
+
+  - id: CHAN-007
+    expected: Only an app of an active user who may review what is trending can change a boost bot's feed.
+    required_suites: [ host_request ]
+    cases:
+      - id: CHAN-007.1
+        suite: host_request
+        file: spec/requests/custom_boost_bot_status_spec.rb
+        name: "CustomBoostBot statuses adds a post to the timeline and removes it, for an app whose owner may review what is trending"
+      - id: CHAN-007.2
+        suite: host_request
+        file: spec/requests/custom_boost_bot_status_spec.rb
+        name: "CustomBoostBot statuses accepts the app of an administrator, with a JSON body as the gem sends it"
+      - id: CHAN-007.3
+        suite: host_request
+        file: spec/requests/custom_boost_bot_status_spec.rb
+        name: "CustomBoostBot statuses refuses an app that anyone can register, and those of owners who may not"
+      - id: CHAN-007.4
+        suite: host_request
+        file: spec/requests/custom_boost_bot_status_spec.rb
+        name: "CustomBoostBot statuses refuses missing and wrong credentials"
+      - id: CHAN-007.5
+        suite: host_request
+        file: spec/requests/custom_boost_bot_status_spec.rb
+        name: "CustomBoostBot statuses logs which app it refused, without the secret"
