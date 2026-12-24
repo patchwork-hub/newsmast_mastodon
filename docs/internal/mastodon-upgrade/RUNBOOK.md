@@ -94,7 +94,8 @@ Three tools do most of the local work. None of them pushes, tags or deploys.
 
   Each run lives in `tmp/upgrade/<TO_VERSION>/<run-id>/`, which Git ignores.
   `state.json` is written atomically after every step, so an interrupted
-  phase keeps the steps that finished. A lock stops two commands from using
+  phase keeps the steps that finished. `commands.jsonl` lists the commands
+  that used the run, with their times and exit codes. A lock stops two commands from using
   one run at once. When more than one run exists, pass `--run <run-id>`; the
   command refuses to guess. Each result records what it depended on:
   - gem and host commits, and a digest of uncommitted changes;
@@ -209,7 +210,7 @@ Three tools do most of the local work. None of them pushes, tags or deploys.
   | --- | --- | --- |
   | `plan` | the new run's `state.json` | no |
   | `prepare --dry-run`, `status` | nothing | no |
-  | `prepare`, `analyze`, `verify` | the run's `state.json` and `work/` | `prepare` and `analyze` fetch upstream; `verify` runs `bundle install` |
+  | `prepare`, `analyze`, `verify` | the run's `state.json`, `commands.jsonl` and `work/` | `prepare` and `analyze` fetch upstream; `verify` runs `bundle install` |
   | `report` | the run's `report.json` and `report.md` | no |
   | `decide` | the run's `state.json` | no |
 

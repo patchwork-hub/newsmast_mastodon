@@ -200,7 +200,7 @@ RSpec.describe NewsmastUpgrade::Evidence do
       upgrade("status", "--to", "4.7.8")
       expect(out.string).to include("FAILED", "method-drift", "Account#foo changed upstream", "Blocker: method-drift failed",
                                     "Gate gem_release          not_ready")
-      expect(Dir.children(run_dir)).to contain_exactly("state.json", "lock", "report.json", "report.md")
+      expect(Dir.children(run_dir)).to contain_exactly("state.json", "lock", "commands.jsonl", "report.json", "report.md")
     end
 
     it "records decisions with who and why, and redacts the note" do
