@@ -205,11 +205,13 @@ jobs:
           HOME_REDIS_URL: redis://localhost:6379/1
           AWAY_REDIS_URL: redis://localhost:6379/2
         run: |
-          # Servers find each other on port 443 only. Sometimes the runner
-          # already uses it on another address, so nginx gets one of its own.
+          # Servers find each other on port 443 only. Sometimes a program of the
+          # runner already uses it, so nginx gets an address where it is free.
+          # Only root sees which program that is.
+          echo "Uses port 443 already: $(sudo ss -Hltnp 'sport = :443' || true)"
           sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443
           gem/script/ci/in_background.sh start "$RUNNER_TEMP/federation-checks" \
-            "$FEDERATION/rehearse.sh" --host host --dir "$RUNNER_TEMP/federation" --out "$RUNNER_TEMP/smoke" --logs "$LOGS" --address 127.0.0.2
+            "$FEDERATION/rehearse.sh" --host host --dir "$RUNNER_TEMP/federation" --out "$RUNNER_TEMP/smoke" --logs "$LOGS" --address free
 
       - name: Refuse a deployment that doesn't match
         env:
