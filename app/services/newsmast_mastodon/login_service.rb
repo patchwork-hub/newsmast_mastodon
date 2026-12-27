@@ -100,8 +100,6 @@ module NewsmastMastodon
     end
 
     def belong_any_channel?(community_admin)
-      return false unless patchwork_community_exist?
-
       return false if community_admin&.patchwork_community_id.blank?
 
       NewsmastMastodon::Community.exists?(
