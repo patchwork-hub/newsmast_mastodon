@@ -17,6 +17,12 @@ module NewsmastMastodon::Concerns::AccountsUpdate
 
   private
 
+  # Mastodon stores the current default visibility with every other setting. For
+  # a group channel that is the dashboard's, and "direct" isn't valid there.
+  def user_params
+    super&.tap { |values| values[:settings_attributes].delete(:default_privacy) if NewsmastMastodon::Community.default_privacy(current_user) }
+  end
+
   def update_account_and_owner
     owner_params = NewsmastMastodon::AccountOwnershipService.owner_params(account_owner_params)
     return UpdateAccountService.new.call(@account, account_params, raise_error: true) if owner_params.empty?

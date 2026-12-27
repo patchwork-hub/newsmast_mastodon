@@ -820,8 +820,3 @@ methods:
   upstream: false
   upstream_file:
   baseline_sha256:
-- key: User::HasSettings#setting_default_privacy
-  gem_module: NewsmastMastodon::Concerns::UserSettingExtend
-  upstream: true
-  upstream_file: app/models/concerns/user/has_settings.rb
-  baseline_sha256: e7b7236d18ca8d0cb50515dc65df2fef729494a59cffede9ac1f2c36e3999ebf
