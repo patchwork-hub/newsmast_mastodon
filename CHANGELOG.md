@@ -8,6 +8,10 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ## [Unreleased]
 
+### Added
+
+- Added `GET /api/v1/timelines/image_local_timeline` for public, image-only posts by local accounts. The endpoint uses a separate Redis feed and shuffles each page while preserving pagination cursors. Enable it per instance with `IMAGE_LOCAL_TIMELINE_ENABLED=true` and use `rake newsmast_mastodon:image_local_timeline:backfill` to include existing posts.
+
 ### Security
 
 - Channel servers refuse a web sign-in (`is_web_login`) of a suspended or deleted channel account, as they already did for the app sign-in. Before, such an account still got a token while its channel existed. An account without a channel can still sign in on the web to create one.

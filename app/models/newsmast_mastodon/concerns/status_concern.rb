@@ -49,6 +49,8 @@ module NewsmastMastodon
         after_update_commit  :resync_status_in_video_local_timeline, if: :video_local_timeline_update_relevant?
         after_destroy_commit :remove_status_from_video_local_timeline, if: :video_local_timeline_enabled?
 
+        after_commit :sync_image_local_timeline, on: %i[create update destroy], if: :image_local_timeline_enabled?
+
         after_create :boost_posts, if: :boost_posts_enabled?
 
         # --- Instance methods ---
@@ -101,6 +103,23 @@ module NewsmastMastodon
 
       def boost_posts_enabled?
         ENV["BOOST_POST_ENABLED"].present? && ENV["BOOST_POST_ENABLED"].to_s.downcase == "true"
+      end
+
+      def image_local_timeline_enabled?
+        local? && NewsmastMastodon::ImageTimelineConfig.enabled?
+      end
+
+      def sync_image_local_timeline
+        service = NewsmastMastodon::ImageLocalTimelineService.new
+        if destroyed?
+          service.remove_status(id)
+        elsif previously_new_record?
+          service.add_status(id) if service.eligible?(self)
+        elsif saved_change_to_ordered_media_attachment_ids? || saved_change_to_visibility? || saved_change_to_deleted_at?
+          service.sync(self)
+        end
+      rescue Redis::BaseError => e
+        Rails.logger.warn("Image local timeline sync failed for status #{id}: #{e.class}")
       end
 
       def video_local_timeline_enabled?

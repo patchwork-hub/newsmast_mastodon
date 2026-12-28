@@ -198,6 +198,24 @@ RedisConnection.with do |redis|
 end
 ```
 
+## Image local timeline
+
+Set `IMAGE_LOCAL_TIMELINE_ENABLED=true` on the instance's web and worker processes to enable
+`GET /api/v1/timelines/image_local_timeline` and updates to `feed:image_local_timeline`.
+The default is off (HTTP 404). The video timeline settings are independent.
+`IMAGE_LOCAL_TIMELINE_MAX_ITEMS` limits the Redis feed to the newest 400 posts by default.
+
+Authenticated readers with `read` or `read:statuses` receive public local posts with one or more
+images and no other media, excluding boosts. Each request shuffles the selected page.
+Use the Link headers for pagination with `limit`, `max_id`, `since_id`, `min_id` and `exclude_replies`.
+
+To include existing posts after enabling or re-enabling the feed, preview and then run the rebuild.
+
+```bash
+DRY_RUN=true  bundle exec rake newsmast_mastodon:image_local_timeline:backfill
+DRY_RUN=false bundle exec rake newsmast_mastodon:image_local_timeline:backfill
+```
+
 ## Video local timeline
 
 `GET /api/v1/timelines/video_local_timeline` returns local, public, non-boost statuses whose text
