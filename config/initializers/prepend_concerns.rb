@@ -57,6 +57,9 @@ Rails.application.config.to_prepare do
   ActivityPub::StatusUpdateDistributionWorker.prepend(NewsmastMastodon::Overrides::LocalOnly::DistributionWorkerExtension)
   ActivityPub::DistributePollUpdateWorker.prepend(NewsmastMastodon::Overrides::LocalOnly::DistributionWorkerExtension)
   ActivityPub::QuoteRequestWorker.prepend(NewsmastMastodon::Overrides::LocalOnly::QuoteRequestWorkerExtension)
+  RemoveStatusService.prepend(NewsmastMastodon::Overrides::LocalOnly::RemoveStatusServiceExtension)
+  RevokeQuoteService.prepend(NewsmastMastodon::Overrides::LocalOnly::RevokeQuoteServiceExtension)
+  Api::V1::Statuses::PinsController.prepend(NewsmastMastodon::Overrides::LocalOnly::PinsControllerExtension)
   AnnualReport::TopStatuses.prepend(NewsmastMastodon::Overrides::LocalOnly::TopStatusesExtension)
   AnnualReportsPresenter.prepend(NewsmastMastodon::Overrides::LocalOnly::AnnualReportsPresenterExtension)
 

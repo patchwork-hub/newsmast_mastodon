@@ -92,7 +92,7 @@ module StagingSmoke
     # The host must have the same values, and FOR_YOU_TIMELINE_ENABLED unset.
     SETTINGS = %w[GHOST_WEBHOOK_SECRET WP_WEBHOOK_TOKEN COMMUNITY_HMAC_SECRET VIDEO_LOCAL_TIMELINE_URL_PREFIXES].freeze
     # A user's requests answer 401 without a token, or 422 where the gem asks for the user first.
-    REFUSED_WITH_422 = %w[notification_tokens user_locales channels local_only_posts].freeze
+    REFUSED_WITH_422 = %w[notification_tokens user_locales channels].freeze
     # These know the caller by something else than a user's token.
     OTHER_CALLERS = %w[api-suspension api-webhooks api-members].freeze
     OTHER_CALLER = %r{ /api/v1/custom_statuses/}

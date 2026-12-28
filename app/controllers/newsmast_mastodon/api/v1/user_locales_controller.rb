@@ -5,7 +5,7 @@ module NewsmastMastodon::Api::V1
     include ::NewsmastMastodon::Concerns::ApiResponseHelper
 
     before_action :require_user!
-    before_action -> { doorkeeper_authorize! :read, :write }
+    before_action -> { doorkeeper_authorize! :write, :"write:accounts" }
 
 
     # POST /api/v1/user_locale/create

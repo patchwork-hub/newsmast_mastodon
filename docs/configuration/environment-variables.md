@@ -28,6 +28,12 @@ This page lists runtime environment variables supported by newsmast_mastodon.
 | --- | --- | --- |
 | ACCOUNT_SIGNUP_PENDING_STATUS_FIELD_ENABLED | No | Add the account profile metadata field `Status: Pending` for newly created accounts (`true`/`false`; default: false). |
 
+## Mailed codes
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| OTP_CODE_LENGTH | No | Digits of the codes that are mailed for a password reset, a sign-up and an email change in the apps (4 to 8; default: 4). Set it to 6 only when every app that people still use accepts 6 digits: the published ones send the code as soon as 4 are entered. |
+
 ## CAMA Cognito SSO and token exchange
 
 | Variable | Required | Description |
@@ -94,7 +100,7 @@ This page lists runtime environment variables supported by newsmast_mastodon.
 | Variable | Required | Description |
 | --- | --- | --- |
 | {USERNAME}_INSTANCE_URL | No | Mastodon instance URL for custom boost bot (replace {USERNAME} with bot username in uppercase). |
-| {USERNAME}_CLIENT_ID | No | OAuth client ID for custom boost bot instance. |
+| {USERNAME}_CLIENT_ID | No | OAuth client ID for custom boost bot instance. Create the application on that instance under **Preferences > Development**, as an active user whose role has the **Manage Taxonomies** permission (administrators do). Applications of other users, and those registered through the API, are refused with 403. |
 | {USERNAME}_CLIENT_SECRET | No | OAuth client secret for custom boost bot instance. |
 
 ## Mail and branding

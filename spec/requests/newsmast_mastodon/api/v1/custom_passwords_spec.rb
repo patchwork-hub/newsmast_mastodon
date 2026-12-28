@@ -33,14 +33,14 @@ RSpec.describe "NewsmastMastodon Api V1 CustomPasswords", type: :request do
   it "POST /api/v1/custom_passwords/verify_otp accepts a valid OTP" do
     require_host!
     # Set up OTP on user
-    user.update!(otp_secret: "VALIDOTP", reset_password_token: "reset-#{SecureRandom.hex(8)}")
+    user.update!(reset_password_token: "reset-#{SecureRandom.hex(8)}", reset_password_sent_at: Time.now.utc)
+    Object.new.extend(Redisable).with_redis { |redis| redis.set("patchwork:otp:code:reset:#{user.id}", "VALIDOTP", ex: 60) }
     token_id = user.reset_password_token
 
     post "/api/v1/custom_passwords/verify_otp",
       params: { id: token_id, otp_secret: "VALIDOTP" }
 
     expect(response).to have_http_status(:ok)
-    expect(user.reload.otp_secret).to be_nil
   end
 
   it "POST /api/v1/custom_passwords/verify_otp rejects an invalid OTP" do
@@ -79,7 +79,6 @@ RSpec.describe "NewsmastMastodon Api V1 CustomPasswords", type: :request do
   it "POST /api/v1/custom_passwords/change_email needs the current password" do
     require_host!
     new_email = "newemail#{SecureRandom.hex(4)}@example.com"
-    user.update!(otp_secret: nil)
 
     post "/api/v1/custom_passwords/change_email",
       headers: headers,

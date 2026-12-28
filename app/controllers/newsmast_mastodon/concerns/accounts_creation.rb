@@ -64,9 +64,8 @@ module NewsmastMastodon::Concerns::AccountsCreation
     user = User.find_by(email: account_params[:email])
     return unless user && defined?(CustomPasswordsMailer)
 
-    user.otp_secret = SecureRandom.random_number(10_000).to_s.rjust(4, "0")
-    user.save!
-    CustomPasswordsMailer.with(user: user).reset_password_confirmation.deliver_later
+    NewsmastMastodon::OtpGuard.new(user).new_code!(:token)
+    CustomPasswordsMailer.with(user: user, purpose: :token).reset_password_confirmation.deliver_later
   end
 
   def create_community_admin

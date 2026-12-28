@@ -85,7 +85,7 @@ RSpec.describe "Feature flags", type: :request do
       expect(offered).to be(true)
 
       get "/api/v1/local_only_posts/getLocalOnlySetting"
-      expect(response).to have_http_status(:unprocessable_content)
+      expect(response).to have_http_status(:unauthorized)
       expect(response.parsed_body).not_to have_key("local_only")
     end
 

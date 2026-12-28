@@ -200,9 +200,22 @@ scenarios:
         name: api-private-messages
 
   - id: NOTE-008
-    expected: A user can subscribe to a newsroom's mails.
+    expected: A user can subscribe to a newsroom's mails and unsubscribe, with their own address only.
     required_suites: [ host_request ]
-    gaps:
-      - suite: host_request
-        reason: No test calls this yet.
-        expires: 2027-03-31
+    cases:
+      - id: NOTE-008.1
+        suite: host_request
+        file: spec/requests/ghost_subscriptions_spec.rb
+        name: "GhostSubscriptions subscribes the address of the signed-in user, given or not"
+      - id: NOTE-008.2
+        suite: host_request
+        file: spec/requests/ghost_subscriptions_spec.rb
+        name: "GhostSubscriptions asks Ghost for that address only"
+      - id: NOTE-008.3
+        suite: host_request
+        file: spec/requests/ghost_subscriptions_spec.rb
+        name: "GhostSubscriptions when Ghost knows the address unsubscribes it"
+      - id: NOTE-008.4
+        suite: host_request
+        file: spec/requests/ghost_subscriptions_spec.rb
+        name: "GhostSubscriptions refuses the address of somebody else, without asking Ghost"
