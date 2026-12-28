@@ -437,6 +437,18 @@ scenarios:
         suite: host_request
         file: spec/requests/channel_login_spec.rb
         name: "Channel sign-in on the web refuses the account of a deleted channel"
+      - id: LOGIN-009.11
+        suite: host_request
+        file: spec/requests/channel_login_spec.rb
+        name: "Channel sign-in on the web refuses a suspended account of a channel"
+      - id: LOGIN-009.12
+        suite: host_request
+        file: spec/requests/channel_login_spec.rb
+        name: "Channel sign-in on the web refuses a deleted account of a channel"
+      - id: LOGIN-009.13
+        suite: host_request
+        file: spec/requests/channel_login_spec.rb
+        name: "Channel sign-in on the web gives an account a token when one of its channels is active"
 
   - id: LOGIN-010
     expected: An app that was signed out, or may only read, changes nothing.

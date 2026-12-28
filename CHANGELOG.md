@@ -8,6 +8,10 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ## [Unreleased]
 
+### Security
+
+- Channel servers refuse a web sign-in (`is_web_login`) of a suspended or deleted channel account, as they already did for the app sign-in. Before, such an account still got a token while its channel existed. An account without a channel can still sign in on the web to create one.
+
 ## [4.7.7.1] - 2026-12-28
 
 Security release for Mastodon 4.7.7. Update every server that runs an earlier version.
