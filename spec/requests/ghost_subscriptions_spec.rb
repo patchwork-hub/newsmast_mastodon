@@ -41,6 +41,14 @@ RSpec.describe "GhostSubscriptions", type: :request do
       hash_including(query: { filter: "email:'anna+news@example.com'" }))
   end
 
+  it "keeps quotes and backslashes of the address inside the filter" do
+    user.update_columns(email: %q(o'neil\'x@example.com))
+    subscribe(subscribe: true)
+
+    expect(HTTParty).to have_received(:get).with("https://ghost.example/ghost/api/admin/members/",
+      hash_including(query: { filter: %q(email:'o\'neil\\\\\'x@example.com') }))
+  end
+
   context "when Ghost knows the address" do
     let(:members) { [ { "id" => "42" } ] }
 

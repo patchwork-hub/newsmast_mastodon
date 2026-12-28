@@ -53,7 +53,7 @@ module NewsmastMastodon::Api::V1::Accounts
     # find email subscription member to Ghost Site
     def find_member_by_email(email)
       # Ghost filter syntax: email:'user@example.com'. Without the quotes, + means "and".
-      filter = "email:'#{email.gsub("'") { "\\'" }}'"
+      filter = "email:'#{email.gsub(/[\\']/) { |character| "\\#{character}" }}'"
       response = HTTParty.get(ghost_member_url, headers: ghost_headers, query: { filter: filter })
 
       if response.success?
