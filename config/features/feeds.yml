@@ -8,15 +8,19 @@ covers:
     timelines/for_you_custom_timeline: [ show ]
     timelines/instances_timeline: [ show ]
     timelines/video_local_timeline: [ show ]
+    timelines/image_local_timeline: [ show ]
   services:
     - feed_service
     - custom_timeline_service
     - video_local_timeline_service
+    - local_media_timeline_service
+    - image_local_timeline_service
   workers:
     - custom_feed_insert_worker
   flags:
     - FOR_YOU_TIMELINE_ENABLED
     - VIDEO_LOCAL_TIMELINE_ENABLED
+    - IMAGE_LOCAL_TIMELINE_ENABLED
 scenarios:
   - id: FEED-001
     expected: The home feed shows new posts and boosts of followed accounts, and leaves out what the reader turned off.
@@ -203,3 +207,24 @@ scenarios:
       - suite: host_request
         reason: The live check has only the reader's own posts and an unknown server. No test shows a post of another server.
         expires: 2027-03-31
+
+  - id: FEED-009
+    expected: The image feed shuffles each page of public local image posts and stays off until enabled.
+    required_suites: [ host_request, host_spec ]
+    cases:
+      - id: FEED-009.1
+        suite: host_request
+        file: spec/requests/image_local_timeline_spec.rb
+        name: ImageLocalTimeline only returns local image posts even with stale Redis entries
+      - id: FEED-009.2
+        suite: host_request
+        file: spec/requests/image_local_timeline_spec.rb
+        name: ImageLocalTimeline shuffles each request while keeping the same page boundaries
+      - id: FEED-009.3
+        suite: host_request
+        file: spec/requests/image_local_timeline_spec.rb
+        name: ImageLocalTimeline when disabled returns 404 and skips cache updates
+      - id: FEED-009.4
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/image_local_timeline_service_spec.rb
+        name: NewsmastMastodon::ImageLocalTimelineService caches a multi-image post once and trims the sorted set in the same transaction

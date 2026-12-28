@@ -83,6 +83,7 @@ module StagingSmoke
       "POST /api/v1/delete_account" => "Deletes an account that other checks need. ACCT-003 has the open gap.",
       "POST /api/v1/accounts/subscribe_leicester" => "Needs the newsroom's own service. NOTE-008 has the open gap.",
       "GET /api/v1/utilities/link_preview" => "Reads a page of another server. POST-007 has the open gap.",
+      "GET /api/v1/timelines/image_local_timeline" => "The rehearsal does not upload images. #{REQUEST_TESTS}.",
       "GET /api/v1/timelines/@:username/feed" => "Needs the channel dashboard, which the rehearsal doesn't have. #{REQUEST_TESTS}.",
       "POST /api/v1/patchwork/relays" => "Would contact a relay. api-relays checks who may not.",
       "DELETE /api/v1/patchwork/relays/:id" => "Would contact a relay. api-relays checks who may not.",

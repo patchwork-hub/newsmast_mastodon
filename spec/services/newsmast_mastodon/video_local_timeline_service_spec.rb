@@ -33,6 +33,7 @@ RSpec.describe NewsmastMastodon::VideoLocalTimelineService, type: :service do
   end
 
   before do
+    allow(fake_redis).to receive(:multi).and_yield(fake_redis)
     stub_const("PreviewCardsStatus", preview_cards_status_class)
     allow(preview_cards_status_class).to receive_message_chain(:includes, :find_by).and_return(link)
   end
