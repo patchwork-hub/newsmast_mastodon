@@ -8,6 +8,10 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ## [Unreleased]
 
+## [4.7.7.1] - 2026-12-28
+
+Security release for Mastodon 4.7.7. Update every server that runs an earlier version.
+
 ### Added
 
 - Tests that follow a post from the API to the boost by the channel's account (`spec/requests/channel_boosts_spec.rb`): custom channels with hashtags, authors, words and post types, group channels, Newsmast channels, posts from other servers, and what must not be boosted. Before, these tests used stubs.
@@ -125,6 +129,20 @@ tracks the target Mastodon version and `N` is the gem patch level).
 - The gem's own tests use SimpleCov 1.3.3, which fixes GHSA-v34c-wjr3-v6v9: a crafted result file could make its report read files outside the project. SimpleCov is a development dependency, so servers with this gem aren't affected.
 - "Local Only" posts can now be read only by people signed in on the same server. They were kept from being delivered to other servers, but anyone could still read them: through the post's address (page, ActivityPub object, embed and API), the outbox, pinned posts, replies, RSS feeds, and the public, hashtag, profile and trends API. Visitors who aren't signed in and other servers now get "not found", and lists leave the posts out. The server also no longer sends them out through poll results, quote requests to other servers, email subscriptions, shared annual reports, or the `BOOST_POST_ENABLED` and `REBLOG_ENABLED` integrations. This applies to existing local-only posts too. Copies that other servers or caches already fetched aren't removed.
 - CAMA Cognito ID tokens with a `nbf` (Not Before) claim that isn't a number, such as `"never"` or `""`, are rejected. jwt 2.x reads text as `0`, so its Not Before check passed (GHSA-gp6v-qjfx-hrxc). The fix, jwt `>= 3.3.1`, can't be used yet because Mastodon 4.7.7's `webpush` requires jwt `~> 2.0`, so `bundler-audit` ignores the advisory until the host allows jwt 3.x.
+
+### Upgrade notes
+
+Before updating a server:
+
+- With "Approval required for sign up" (Administration > Server settings > Registrations), sign-ups from the apps now wait for a moderator. Make sure that somebody approves them.
+- Check that the owner of the app behind each `{USERNAME}_CLIENT_ID` has the "Manage Taxonomies" permission, on the server that `{USERNAME}_INSTANCE_URL` points to. Otherwise the posts of that boost bot stop arriving.
+- Set the post visibility of each group channel in the dashboard. The default is "Followers-only", and it now takes effect.
+
+When updating:
+
+- Re-run `bin/rails newsmast_mastodon:install` and `yarn i18n:extract`, run `bin/rails db:migrate`, and rebuild the frontend assets. There is one new table, `patchwork_account_owners`.
+- Restart the web and Sidekiq processes together. Codes that were mailed before the update stop working, so people have to ask for a new one.
+- Run `bin/tootctl search deploy --reset-chewy` once if the server uses search, to take out banned accounts and add posts that are missing.
 
 ## [4.7.7.0] - 2026-12-12
 
