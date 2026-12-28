@@ -49,27 +49,19 @@ module NewsmastMastodon
                          content_type: { content_type: IMAGE_MIME_TYPES },
                          size: { less_than: LIMIT }
 
+    # The visibility for new posts of a group channel's account. Nil for other
+    # users, and on a server without the dashboard, which creates the tables.
     def self.default_privacy(user)
-      return nil unless Object.const_defined?("NewsmastMastodon::CommunityAdmin")
-      return nil unless defined?(NewsmastMastodon::CommunityAdmin) && NewsmastMastodon::CommunityAdmin.respond_to?(:find_by)
+      return unless CommunityAdmin.table_exists?
 
-      admin = NewsmastMastodon::CommunityAdmin.find_by(
-        account_id: user.account_id,
-        is_boost_bot: true,
-        account_status: NewsmastMastodon::CommunityAdmin.account_statuses["active"]
-      )
-      return nil unless admin
-
-      community = NewsmastMastodon::Community.find_by(id: admin.patchwork_community_id)
-      return nil unless community&.content_type&.group_channel?
+      admin = CommunityAdmin.find_by(account_id: user.account_id, is_boost_bot: true, account_status: :active)
+      community = find_by(id: admin.patchwork_community_id, deleted_at: nil) if admin
+      return unless community&.content_type&.group_channel?
 
       case community.post_visibility
-      when "followers_only"
-        "private"
-      when "public_visibility"
-        "public"
-      else
-        community.post_visibility
+      when "followers_only" then "private"
+      when "public_visibility" then "public"
+      else community.post_visibility
       end
     end
   end

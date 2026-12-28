@@ -90,7 +90,7 @@ RSpec.describe CheckFeatureCoverage do
       registry.suites.each { |suite, config| config["environments"].each { |environment| produce(suite, config, environment) } }
       write(File.join(evidence, "spec-evidence-host/inventory.json"),
             "routes" => registry.covered("routes").keys.map { |name| { "name" => name } }, "modules" => registry.covered("modules").keys.map { |name| { "name" => name } },
-            "declared" => registry.overrides.keys.grep(/ < /).map { |name| { "name" => name, "state" => name.start_with?("User::HasSettings") ? "not_applied" : "applied" } })
+            "declared" => registry.overrides.keys.grep(/ < /).map { |name| { "name" => name, "state" => "applied" } })
     end
 
     # What the suite's job would upload when everything passed.
@@ -127,8 +127,12 @@ RSpec.describe CheckFeatureCoverage do
     end
 
     it "passes with complete evidence, and mentions what is only tracked" do
+      name = "User < NewsmastMastodon::Concerns::UserSettingExtend"
+      change("config/override_tests.yml", "    module: NewsmastMastodon::Concerns::UserSettingExtend\n", "\\0    not_in_effect: { reason: Later., expires: 2027-03-31 }\n")
+      change("config/feature_changes.yml", /\z/, "  - { id: \"#{name}\", change: gap, reason: Agreed. }\n")
+      edit("spec-evidence-host/inventory.json") { |data| data["declared"].find { |entry| entry["name"] == name }["state"] = "not_applied" }
       expect(gate).to eq(0), out.string
-      expect(out.string).to include("::warning::User::HasSettings < NewsmastMastodon::Concerns::UserSettingExtend is declared, but not in effect")
+      expect(out.string).to include("::warning::#{name} is declared, but not in effect")
       expect(gate(event: "push")).to eq(0), out.string
     end
 

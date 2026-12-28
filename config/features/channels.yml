@@ -72,10 +72,54 @@ scenarios:
         suite: host_spec
         file: spec/workers/newsmast_mastodon/ban_status_worker_spec.rb
         name: "NewsmastMastodon::BanStatusWorker enqueues ReblogChannelsWorker when not banned"
-    gaps:
-      - suite: host_request
-        reason: The tests use stubs. None shows that a matching post is boosted.
-        expires: 2027-03-31
+      - id: CHAN-002.4
+        suite: host_request
+        file: spec/requests/channel_boosts_spec.rb
+        name: "Boosts to channels of a custom channel boosts a post with a hashtag that the channel follows, once and in public"
+      - id: CHAN-002.5
+        suite: host_request
+        file: spec/requests/channel_boosts_spec.rb
+        name: "Boosts to channels of a custom channel boosts a post of an author whom the channel follows"
+      - id: CHAN-002.6
+        suite: host_request
+        file: spec/requests/channel_boosts_spec.rb
+        name: "Boosts to channels of a custom channel boosts a post from another server with a hashtag that the channel follows"
+      - id: CHAN-002.7
+        suite: host_request
+        file: spec/requests/channel_boosts_spec.rb
+        name: "Boosts to channels of a custom channel needs both the hashtag and the author when the channel asks for both"
+      - id: CHAN-002.8
+        suite: host_request
+        file: spec/requests/channel_boosts_spec.rb
+        name: "Boosts to channels of a custom channel boosts only posts with one of the channel's words, and none with a word that it leaves out"
+      - id: CHAN-002.9
+        suite: host_request
+        file: spec/requests/channel_boosts_spec.rb
+        name: "Boosts to channels of a custom channel boosts replies only when the channel accepts them"
+      - id: CHAN-002.10
+        suite: host_request
+        file: spec/requests/channel_boosts_spec.rb
+        name: "Boosts to channels of a custom channel boosts no post that isn't for everybody, or is hidden behind a warning"
+      - id: CHAN-002.11
+        suite: host_request
+        file: spec/requests/channel_boosts_spec.rb
+        name: "Boosts to channels of a custom channel boosts nothing for a muted author, a bot it doesn't follow, or a channel that is off"
+      - id: CHAN-002.12
+        suite: host_request
+        file: spec/requests/channel_boosts_spec.rb
+        name: "Boosts to channels of a custom channel boosts no post that the server's content filter hides"
+      - id: CHAN-002.13
+        suite: host_request
+        file: spec/requests/channel_boosts_spec.rb
+        name: "Boosts to channels of a custom channel boosts nothing while BOOST_BOT_ENABLED and MAIN_CHANNEL are off"
+      - id: CHAN-002.14
+        suite: host_request
+        file: spec/requests/channel_boosts_spec.rb
+        name: "Boosts to channels of a group channel boosts a post of a follower that mentions the channel, and no other"
+      - id: CHAN-002.15
+        suite: host_request
+        file: spec/requests/channel_boosts_spec.rb
+        name: "Boosts to channels of a Newsmast channel asks the boost service instead of boosting on this server"
 
   - id: CHAN-003
     expected: With BOOST_POST_ENABLED, a post is sent to the boost service with a signature.
@@ -119,25 +163,50 @@ scenarios:
         name: api-for-you
 
   - id: CHAN-005
-    expected: With REBLOG_ENABLED, a post with a hashtag of a channel is boosted by the channel's account.
+    expected: With REBLOG_ENABLED, a public post with a hashtag is handed to the server with the channels, which boosts it (CHAN-002).
     required_suites: [ host_spec, host_request ]
     cases:
       - id: CHAN-005.1
         suite: host_spec
         file: spec/workers/newsmast_mastodon/reblog_post_worker_spec.rb
         name: "NewsmastMastodon::ReblogPostWorker #perform delegates to ReblogPostService"
-    gaps:
-      - suite: host_request
-        reason: The services that find and boost the post run only with stubs.
-        expires: 2027-03-31
+      - id: CHAN-005.2
+        suite: host_request
+        file: spec/requests/channel_boosts_spec.rb
+        name: "Boosts to channels on another server, with REBLOG_ENABLED makes the other server fetch a public post with a hashtag"
+      - id: CHAN-005.3
+        suite: host_request
+        file: spec/requests/channel_boosts_spec.rb
+        name: "Boosts to channels on another server, with REBLOG_ENABLED sends nothing about other posts, or while it is off or half configured"
 
   - id: CHAN-006
-    expected: Posts use the default visibility of the author's channel.
+    expected: Posts and boosts of a group channel's account use the default visibility that the dashboard sets for the channel.
     required_suites: [ host_request ]
-    gaps:
-      - suite: host_request
-        reason: "UserSettingExtend is added to User::HasSettings after User has included it, so it isn't in effect. The report lists it under the overrides that are not in effect."
-        expires: 2027-03-31
+    cases:
+      - id: CHAN-006.1
+        suite: host_request
+        file: spec/requests/channel_default_visibility_spec.rb
+        name: "Default visibility of a channel with channels is used for the posts of a group channel, and offered to its apps"
+      - id: CHAN-006.2
+        suite: host_request
+        file: spec/requests/channel_default_visibility_spec.rb
+        name: "Default visibility of a channel with channels gives way to the visibility that is chosen for a post"
+      - id: CHAN-006.3
+        suite: host_request
+        file: spec/requests/channel_default_visibility_spec.rb
+        name: "Default visibility of a channel with channels is used for the boosts of a group channel, and for its followers when that is direct"
+      - id: CHAN-006.4
+        suite: host_request
+        file: spec/requests/channel_default_visibility_spec.rb
+        name: "Default visibility of a channel with channels stays out of the channel account's own setting when it changes its profile"
+      - id: CHAN-006.5
+        suite: host_request
+        file: spec/requests/channel_default_visibility_spec.rb
+        name: "Default visibility of a channel with channels leaves everybody else's own setting alone"
+      - id: CHAN-006.6
+        suite: host_request
+        file: spec/requests/channel_default_visibility_spec.rb
+        name: "Default visibility of a channel doesn't matter on a server without channels"
 
   - id: CHAN-007
     expected: Only an app of an active user who may review what is trending can change a boost bot's feed.
