@@ -48,12 +48,10 @@ module NewsmastMastodon
     def channel_active?(user)
       return false unless patchwork_community_admin_exist?
 
-      community_admin = NewsmastMastodon::CommunityAdmin.find_by(account_id: user.account_id, is_boost_bot: true)
-      return true if community_admin.nil? || community_admin&.account_status == NewsmastMastodon::CommunityAdmin.account_statuses["active"]
+      # An account without a channel may sign in, to create one.
+      return true unless NewsmastMastodon::CommunityAdmin.exists?(account_id: user.account_id, is_boost_bot: true)
 
-      return true if community_admin&.community&.deleted_at.nil?
-
-      false
+      fetch_channel_credentials(user).present?
     end
 
     def handle_web_login

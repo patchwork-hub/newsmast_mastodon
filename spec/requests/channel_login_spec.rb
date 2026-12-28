@@ -167,5 +167,20 @@ RSpec.describe "Channel sign-in", type: :request do
       sign_in(is_web_login: true)
       expect_refusal("deactivated_channel")
     end
+
+    %i[suspended deleted].each do |status|
+      it "refuses a #{status} account of a channel" do
+        make_channel_account(account_status: status)
+        sign_in(is_web_login: true)
+        expect_refusal("deactivated_channel")
+      end
+    end
+
+    it "gives an account a token when one of its channels is active" do
+      make_channel_account(account_status: :deleted)
+      make_channel_account
+      sign_in(is_web_login: true)
+      expect_token
+    end
   end
 end
