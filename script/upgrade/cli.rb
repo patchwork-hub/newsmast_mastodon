@@ -97,6 +97,16 @@ module NewsmastUpgrade
     end
 
     def run(argv)
+      started = @clock.call.iso8601
+      code = dispatch(argv)
+    ensure
+      # code is nil when the command was interrupted.
+      @run&.log_command("command" => argv.first, "only" => @only, "started_at" => started, "finished_at" => @clock.call.iso8601, "exit_code" => code)
+    end
+
+    private
+
+    def dispatch(argv)
       command = argv.first
       return usage(OK) if [ nil, "-h", "--help", "help" ].include?(command)
       raise Error, "unknown command #{command.inspect}" unless COMMANDS.key?(command)
@@ -107,8 +117,6 @@ module NewsmastUpgrade
       @err.puts "bin/upgrade: #{e.message}"
       e.respond_to?(:exit_code) ? e.exit_code : INVALID
     end
-
-    private
 
     def usage(code)
       @out.puts "Usage: bin/upgrade COMMAND --to X.Y.Z [options]\n\nCommands:"
@@ -169,7 +177,7 @@ module NewsmastUpgrade
       raise Error, "--host #{options[:host]} is not a directory" if options[:host] && !File.directory?(options[:host])
 
       findings = plan_findings(options)
-      run = store(options).create(now: @clock.call)
+      run = @run = store(options).create(now: @clock.call)
       run.locked do
         inputs = @inputs.call(gem_root: @gem_root, host_root: options[:host])
         run.write_state(
@@ -318,7 +326,8 @@ module NewsmastUpgrade
     end
 
     def run_phase(phase, options)
-      run = store(options).select(options[:run])
+      run = @run = store(options).select(options[:run])
+      @only = options[:only]
       steps = options[:only] || PHASES.fetch(phase)
       inherited = @env.keys.grep(INHERITED_ENDPOINT).sort
       if inherited.any?
@@ -463,7 +472,7 @@ module NewsmastUpgrade
     end
 
     def cmd_report(options)
-      run = store(options).select(options[:run])
+      run = @run = store(options).select(options[:run])
       run.locked do
         report = build_report(run, load_state(run))
         md_path = File.join(run.dir, "report.md")
@@ -477,7 +486,7 @@ module NewsmastUpgrade
     end
 
     def cmd_decide(options)
-      run = store(options).select(options[:run])
+      run = @run = store(options).select(options[:run])
       run.locked do
         state = load_state(run)
         inputs = @inputs.call(gem_root: @gem_root, host_root: state["host_path"])

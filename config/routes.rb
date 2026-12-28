@@ -11,6 +11,9 @@ NewsmastMastodon::Engine.routes.draw do
         as: :asset_links
   end
 
+  # Mastodon's sign-out sends the browser here (Concerns::CamfedCognitoLogout).
+  get "/auth/cognito/logout", to: "auth/cognito_logouts#show"
+
   namespace :api, defaults: { format: "json" } do
     namespace :v1 do
       namespace :camfed do
@@ -90,8 +93,6 @@ NewsmastMastodon::Engine.routes.draw do
             post :read_all
           end
         end
-
-        get "/auth/cognito/logout", to: "auth/cognito_logouts#show"
       end
 
       post "/delete_account", to: "accounts#delete_account"

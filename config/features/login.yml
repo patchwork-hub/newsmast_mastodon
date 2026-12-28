@@ -380,70 +380,123 @@ scenarios:
         suite: host_spec
         file: spec/services/newsmast_mastodon/login_service_spec.rb
         name: "NewsmastMastodon::LoginService checks admin role on login"
-    gaps:
-      - suite: host_request
-        reason: The tests use stubs. None signs in on a channel server and on another one.
-        expires: 2027-03-31
+      - id: LOGIN-008.3
+        suite: host_request
+        file: spec/requests/channel_login_spec.rb
+        name: "Channel sign-in in an app on channel.org gives the account of an active channel a token"
+      - id: LOGIN-008.4
+        suite: host_request
+        file: spec/requests/channel_login_spec.rb
+        name: "Channel sign-in in an app on staging.patchwork.online gives the account of an active channel a token"
+      - id: LOGIN-008.5
+        suite: host_request
+        file: spec/requests/channel_login_spec.rb
+        name: "Channel sign-in in an app on a server without channels gives an account without a channel a token"
 
   - id: LOGIN-009
-    expected: An app that was signed out, or may only read, changes nothing.
+    expected: On a channel server, the account of an active channel can sign in, and one with a wrong role or a deleted channel can't.
     required_suites: [ host_request ]
     cases:
       - id: LOGIN-009.1
         suite: host_request
-        file: spec/requests/access_tokens_spec.rb
-        name: "Access tokens of the gem's API change nothing with a read-only token"
+        file: spec/requests/channel_login_spec.rb
+        name: "Channel sign-in in an app with the role OrganisationAdmin gives the account of an active channel a token"
       - id: LOGIN-009.2
         suite: host_request
-        file: spec/requests/access_tokens_spec.rb
-        name: "Access tokens of the gem's API are refused when they are revoked"
+        file: spec/requests/channel_login_spec.rb
+        name: "Channel sign-in in an app with the role HubAdmin gives the account of an active channel a token"
       - id: LOGIN-009.3
         suite: host_request
-        file: spec/requests/access_tokens_spec.rb
-        name: "Access tokens of the gem's API are refused when they are expired"
+        file: spec/requests/channel_login_spec.rb
+        name: "Channel sign-in in an app refuses a wrong password"
       - id: LOGIN-009.4
         suite: host_request
-        file: spec/requests/access_tokens_spec.rb
-        name: "Access tokens of the gem's API still read with a read-only token"
+        file: spec/requests/channel_login_spec.rb
+        name: "Channel sign-in in an app refuses an account whose role differs from its role in the channel"
       - id: LOGIN-009.5
         suite: host_request
-        file: spec/requests/access_tokens_spec.rb
-        name: "Access tokens of the gem's API still register a device with the push scope alone"
+        file: spec/requests/channel_login_spec.rb
+        name: "Channel sign-in in an app with a role that may not sign in refuses the account, also when the channel has the same role"
+      - id: LOGIN-009.6
+        suite: host_request
+        file: spec/requests/channel_login_spec.rb
+        name: "Channel sign-in in an app refuses the account of a deleted channel"
+      - id: LOGIN-009.7
+        suite: host_request
+        file: spec/requests/channel_login_spec.rb
+        name: "Channel sign-in in an app refuses an account without a channel"
+      - id: LOGIN-009.8
+        suite: host_request
+        file: spec/requests/channel_login_spec.rb
+        name: "Channel sign-in on the web gives the account of an active channel a token"
+      - id: LOGIN-009.9
+        suite: host_request
+        file: spec/requests/channel_login_spec.rb
+        name: "Channel sign-in on the web gives an account a token before it has a channel"
+      - id: LOGIN-009.10
+        suite: host_request
+        file: spec/requests/channel_login_spec.rb
+        name: "Channel sign-in on the web refuses the account of a deleted channel"
 
   - id: LOGIN-010
-    expected: Resetting a password never approves an account that waits for a moderator.
+    expected: An app that was signed out, or may only read, changes nothing.
     required_suites: [ host_request ]
     cases:
       - id: LOGIN-010.1
         suite: host_request
-        file: spec/requests/custom_passwords_spec.rb
-        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp leaves the approval of an account to the moderators when its password is reset"
+        file: spec/requests/access_tokens_spec.rb
+        name: "Access tokens of the gem's API change nothing with a read-only token"
       - id: LOGIN-010.2
         suite: host_request
-        file: spec/requests/custom_passwords_spec.rb
-        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp doesn't approve a confirmed account that is waiting for a moderator with an access token either"
+        file: spec/requests/access_tokens_spec.rb
+        name: "Access tokens of the gem's API are refused when they are revoked"
       - id: LOGIN-010.3
         suite: host_request
-        file: spec/requests/custom_passwords_spec.rb
-        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp leaves a confirmed user as they are when the password is reset"
+        file: spec/requests/access_tokens_spec.rb
+        name: "Access tokens of the gem's API are refused when they are expired"
       - id: LOGIN-010.4
         suite: host_request
-        file: spec/requests/custom_passwords_spec.rb
-        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp confirms an approved user who resets the password before entering the code of the sign-up"
+        file: spec/requests/access_tokens_spec.rb
+        name: "Access tokens of the gem's API still read with a read-only token"
+      - id: LOGIN-010.5
+        suite: host_request
+        file: spec/requests/access_tokens_spec.rb
+        name: "Access tokens of the gem's API still register a device with the push scope alone"
 
   - id: LOGIN-011
-    expected: The code of a sign-up in an app confirms the address. Where the server requires an approval, the account waits for a moderator.
+    expected: Resetting a password never approves an account that waits for a moderator.
     required_suites: [ host_request ]
     cases:
       - id: LOGIN-011.1
         suite: host_request
         file: spec/requests/custom_passwords_spec.rb
-        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp confirms a sign-up through the API with the code from the mail"
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp leaves the approval of an account to the moderators when its password is reset"
       - id: LOGIN-011.2
         suite: host_request
         file: spec/requests/custom_passwords_spec.rb
-        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp leaves a sign-up to the moderators when the server requires their approval"
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp doesn't approve a confirmed account that is waiting for a moderator with an access token either"
       - id: LOGIN-011.3
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp leaves a confirmed user as they are when the password is reset"
+      - id: LOGIN-011.4
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp confirms an approved user who resets the password before entering the code of the sign-up"
+
+  - id: LOGIN-012
+    expected: The code of a sign-up in an app confirms the address. Where the server requires an approval, the account waits for a moderator.
+    required_suites: [ host_request ]
+    cases:
+      - id: LOGIN-012.1
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp confirms a sign-up through the API with the code from the mail"
+      - id: LOGIN-012.2
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp leaves a sign-up to the moderators when the server requires their approval"
+      - id: LOGIN-012.3
         suite: host_request
         file: spec/requests/custom_passwords_spec.rb
         name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp leaves a sign-up to the moderators when a rule for its email domain requires their approval"

@@ -68,7 +68,7 @@ scenarios:
 
   - id: POST-008
     expected: Pictures get a description when that is turned on.
-    required_suites: [ host_request, host_spec ]
+    required_suites: [ host_request, host_spec, live_api ]
     cases:
       - id: POST-008.1
         suite: host_request
@@ -98,6 +98,9 @@ scenarios:
         suite: host_spec
         file: spec/services/newsmast_mastodon/alt_text_ai_api_service_spec.rb
         name: "NewsmastMastodon::AltTextAiApiService #create_image posts image and returns alt text (HTTParty stub)"
+      - id: POST-008.8
+        suite: live_api
+        name: api-alttext
     gaps:
       - suite: host_request
         reason: No test shows a post whose picture got a description.
@@ -135,7 +138,7 @@ scenarios:
 
   - id: POST-006
     expected: Posts come with their reactions, and a user can add and remove one.
-    required_suites: [ host_request, host_spec ]
+    required_suites: [ host_request, live_api ]
     cases:
       - id: POST-006.1
         suite: host_request
@@ -149,10 +152,9 @@ scenarios:
         suite: host_request
         file: spec/requests/overridden_api_spec.rb
         name: Mastodon's API with this gem's changes reactions come with the posts that a search finds
-    gaps:
-      - suite: host_spec
-        reason: Adding and removing a reaction is only covered by the routing test, and needs a request test.
-        expires: 2027-03-31
+      - id: POST-006.4
+        suite: live_api
+        name: api-reactions
 
   - id: POST-007
     expected: The composer can show a preview of a link.

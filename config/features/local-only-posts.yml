@@ -8,7 +8,7 @@ covers:
 scenarios:
   - id: LOCAL-001
     expected: Only people signed in on this server can read a local-only post. Visitors, other servers and remote accounts can't, on any of its addresses.
-    required_suites: [ host_request ]
+    required_suites: [ host_request, federation ]
     cases:
       - id: LOCAL-001.1
         suite: host_request
@@ -34,6 +34,13 @@ scenarios:
         suite: host_request
         file: spec/requests/local_only_visibility_spec.rb
         name: Who can read local-only posts the post itself is not embeddable
+      - id: LOCAL-001.7
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags local-only posts keeps the posts that are already there private after it is turned off"
+      - id: LOCAL-001.8
+        suite: federation
+        name: fed-local-only-fetch
 
   - id: LOCAL-002
     expected: Lists, feeds and collections that visitors or other servers can read leave local-only posts out.
@@ -70,7 +77,7 @@ scenarios:
 
   - id: LOCAL-003
     expected: A local-only post, its edits and its poll results are never sent to another server.
-    required_suites: [ host_request, host_spec, host_browser ]
+    required_suites: [ host_request, host_spec, host_browser, federation ]
     cases:
       - id: LOCAL-003.1
         suite: host_request
@@ -88,10 +95,32 @@ scenarios:
         suite: host_browser
         file: spec/browser/composer_spec.rb
         name: The composer sends a post to other servers unless the author keeps it local
+      - id: LOCAL-003.5
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags local-only posts never sends a post to other servers that an app asked to keep local while it is off"
+      - id: LOCAL-003.6
+        suite: federation
+        name: fed-local-only-post
+      - id: LOCAL-003.7
+        suite: federation
+        name: fed-local-only-media
+      - id: LOCAL-003.8
+        suite: federation
+        name: fed-local-only-reply
+      - id: LOCAL-003.9
+        suite: federation
+        name: fed-local-only-edit
+      - id: LOCAL-003.10
+        suite: federation
+        name: fed-local-only-boost
+      - id: LOCAL-003.11
+        suite: federation
+        name: fed-local-only-redraft
 
   - id: LOCAL-004
     expected: A post stays local-only when it is edited, redrafted, boosted or answered.
-    required_suites: [ host_browser, host_spec, staging_rehearsal ]
+    required_suites: [ host_browser, host_spec, host_request, staging_rehearsal ]
     cases:
       - id: LOCAL-004.1
         suite: host_browser
@@ -116,10 +145,14 @@ scenarios:
       - id: LOCAL-004.6
         suite: staging_rehearsal
         name: local-only
+      - id: LOCAL-004.7
+        suite: host_request
+        file: spec/requests/local_only_visibility_spec.rb
+        name: Who can read local-only posts keeps an answer and a boost local-only when the app says nothing about it
 
   - id: LOCAL-005
     expected: The composer offers the choice only while the server allows local-only posts, and sends what the author chose.
-    required_suites: [ host_browser, host_request, web_component ]
+    required_suites: [ host_browser, host_request, web_component, live_api ]
     cases:
       - id: LOCAL-005.1
         suite: host_browser
@@ -145,6 +178,13 @@ scenarios:
         suite: web_component
         file: spec/javascript/host/newsmast_local_only-test.jsx
         name: posting sends a federated post without local_only
+      - id: LOCAL-005.7
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags local-only posts tells apps whether the server allows them, and only people who are signed in"
+      - id: LOCAL-005.8
+        suite: live_api
+        name: api-local-only-setting
 
   - id: LOCAL-006
     expected: Apps and moderators can see whether a post, also a quoted one, is local-only.

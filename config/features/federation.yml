@@ -51,7 +51,7 @@ scenarios:
 
   - id: FED-003
     expected: Only an administrator can add and remove relays through the API.
-    required_suites: [ host_request ]
+    required_suites: [ host_request, live_api ]
     cases:
       - id: FED-003.1
         suite: host_request
@@ -65,6 +65,9 @@ scenarios:
         suite: host_request
         file: spec/requests/relays_spec.rb
         name: Patchwork Relays POST /patchwork/relays returns 403 for non-admin
+      - id: FED-003.4
+        suite: live_api
+        name: api-relays
 
   - id: FED-004
     expected: The relays in the server's settings are added and removed on their own.
@@ -114,3 +117,20 @@ scenarios:
         suite: host_spec
         file: spec/services/newsmast_mastodon/cross_instance_push_client_spec.rb
         name: "NewsmastMastodon::CrossInstancePushClient does nothing when target URL or secret is missing"
+
+  - id: FED-006
+    expected: Followers on another server get public posts with their pictures, replies, edits and deletions, and their server can fetch posts it wasn't sent.
+    required_suites: [ federation ]
+    cases:
+      - id: FED-006.1
+        suite: federation
+        name: fed-public
+      - id: FED-006.2
+        suite: federation
+        name: fed-edit
+      - id: FED-006.3
+        suite: federation
+        name: fed-delete
+      - id: FED-006.4
+        suite: federation
+        name: fed-fetch

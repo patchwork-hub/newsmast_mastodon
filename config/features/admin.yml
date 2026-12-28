@@ -25,7 +25,7 @@ scenarios:
 
   - id: ADMIN-002
     expected: An app whose owner may do so can suspend and unsuspend an account, and no other app can.
-    required_suites: [ host_request ]
+    required_suites: [ host_request, live_api ]
     cases:
       - id: ADMIN-002.1
         suite: host_request
@@ -63,6 +63,9 @@ scenarios:
         suite: host_request
         file: spec/requests/account_suspensions_spec.rb
         name: "Account suspensions POST /api/v1/patchwork/accounts/:id/unsuspend returns 422 when the account is not suspended"
+      - id: ADMIN-002.10
+        suite: live_api
+        name: api-suspension
 
   - id: ADMIN-003
     expected: Mails can have the server's own logos and color.

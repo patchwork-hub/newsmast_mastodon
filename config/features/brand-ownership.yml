@@ -51,6 +51,10 @@ scenarios:
         suite: host_request
         file: spec/requests/brand_account_ownership_spec.rb
         name: Brand account ownership PATCH /api/v1/accounts/update_credentials leaves the owner untouched when owner params are not sent
+      - id: BRAND-002.4
+        suite: host_request
+        file: spec/requests/brand_account_ownership_spec.rb
+        name: Brand account ownership PATCH /api/v1/accounts/update_credentials rolls back the owner when the profile is invalid
 
   - id: BRAND-003
     expected: Apps get the owner with every local account that has one, and never for a remote or suspended account.
@@ -84,6 +88,10 @@ scenarios:
         suite: host_request
         file: spec/requests/brand_account_ownership_spec.rb
         name: Brand account ownership account JSON omits the owner for accounts without one
+      - id: BRAND-003.8
+        suite: host_request
+        file: spec/requests/brand_account_ownership_spec.rb
+        name: Brand account ownership account JSON includes the new owner right after a change
 
   - id: BRAND-004
     expected: Without BRAND_ACCOUNT_OWNERSHIP_ENABLED, no owner is recorded or shown.
@@ -101,3 +109,15 @@ scenarios:
         suite: host_spec
         file: spec/services/newsmast_mastodon/account_ownership_service_spec.rb
         name: "NewsmastMastodon::AccountOwnershipService#call when the feature is disabled leaves the account unchanged"
+      - id: BRAND-004.4
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags brand account ownership changes the profile but not the owner while it is off"
+      - id: BRAND-004.5
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags brand account ownership hides the owner of an existing account while it is off, and shows the same one when it is on again"
+      - id: BRAND-004.6
+        suite: host_request
+        file: spec/requests/feature_flags_spec.rb
+        name: "Feature flags brand account ownership is off without a value, and for an empty one, 0 and off"

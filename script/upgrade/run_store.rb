@@ -86,6 +86,12 @@ module NewsmastUpgrade
       end
     end
 
+    # One line per command that used the run, for the trial's records
+    # (script/upgrade/trial_scorecard.rb).
+    def log_command(entry)
+      File.write(File.join(dir, "commands.jsonl"), "#{JSON.generate(entry)}\n", mode: "a", perm: 0o600)
+    end
+
     # Writes state.json so readers see either the old or the new content,
     # never a partial file.
     def write_state(state)

@@ -4,7 +4,9 @@ name: Staging smoke rehearsal
 # installed, set up as a deployed host is: production mode, the production
 # frontend, Sidekiq and a search server. It proves that the checks work before
 # an operator runs them on staging, and never contacts a deployed host. See
-# docs/internal/mastodon-upgrade/staging-checks.md.
+# docs/internal/mastodon-upgrade/staging-checks.md. At the same time, the same
+# checkout runs as two more servers, to check what one sends to the other
+# (script/federation).
 #
 # ci.yml calls this workflow, so ci-ok and the release check require its job.
 # script/ci/verification_scope.rb decides which pull requests may skip it.
@@ -75,12 +77,26 @@ jobs:
       ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY: ci-only-primary-key-0000000000000
       ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY: ci-only-deterministic-key-0000000
       ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT: ci-only-key-derivation-salt-00000
+      # Turns on what the live API checks need. Nothing outside knows these
+      # values, and .invalid names no server. Application 1 is Mastodon's own.
+      GHOST_WEBHOOK_SECRET: ci-only-ghost
+      WP_WEBHOOK_TOKEN: ci-only-wordpress
+      COMMUNITY_HMAC_SECRET: ci-only-members
+      COGNITO_REGION: ci-only
+      COGNITO_USER_POOL_ID: ci-only
+      COGNITO_APP_CLIENT_IDS: ci-only
+      CAMFED_OAUTH_APP_ID: "1"
+      CAMFED_PLACEHOLDER_EMAIL_DOMAIN: members.invalid
+      CAMFED_PENDING_ROLE: Newsmast smoke checks pending
+      VIDEO_LOCAL_TIMELINE_ENABLED: "true"
+      VIDEO_LOCAL_TIMELINE_URL_PREFIXES: https://video.invalid
       BUNDLE_PATH: ${{ github.workspace }}/bundle
       BUNDLE_FROZEN: "false"
       BUNDLE_DEPLOYMENT: "false"
       BUNDLE_WITHOUT: development:test
       LOGS: ${{ github.workspace }}/logs
       SCRIPTS: ${{ github.workspace }}/gem/script/staging
+      FEDERATION: ${{ github.workspace }}/gem/script/federation
 
     steps:
       - name: Checkout gem
@@ -119,7 +135,7 @@ jobs:
           ruby-version: .ruby-version
           working-directory: host
           bundler-cache: "false"
-          extra-packages: libicu-dev libpq-dev libvips42
+          extra-packages: libicu-dev libpq-dev libvips42 nginx
 
       - name: Setup Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -177,8 +193,25 @@ jobs:
         run: |
           {
             bin/rails runner "$SCRIPTS/deployed_revision.rb" "$RUNNER_TEMP/revision.json"
-            bin/rails runner "$SCRIPTS/smoke_accounts.rb" create "$RUNNER_TEMP/accounts.json" "$LOCAL_DOMAIN"
+            bin/rails runner "$SCRIPTS/smoke_accounts.rb" create "$RUNNER_TEMP/accounts.json" "$LOCAL_DOMAIN" live-api
           } 2>&1 | tee "$LOGS/accounts.log"
+
+      # Two more servers from the same checkout, each with its own database, Redis
+      # and Sidekiq. They need about as long as the next steps, which mostly wait
+      # for the search index, so both run at the same time.
+      - name: Start the federation checks
+        id: federation
+        env:
+          HOME_REDIS_URL: redis://localhost:6379/1
+          AWAY_REDIS_URL: redis://localhost:6379/2
+        run: |
+          # Servers find each other on port 443 only. Sometimes a program of the
+          # runner already uses it, so nginx gets an address where it is free.
+          # Only root sees which program that is.
+          echo "Uses port 443 already: $(sudo ss -Hltnp 'sport = :443' || true)"
+          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443
+          gem/script/ci/in_background.sh start "$RUNNER_TEMP/federation-checks" \
+            "$FEDERATION/rehearse.sh" --host host --dir "$RUNNER_TEMP/federation" --out "$RUNNER_TEMP/smoke" --logs "$LOGS" --address free
 
       - name: Refuse a deployment that doesn't match
         env:
@@ -194,6 +227,7 @@ jobs:
           fi
 
       - name: Run the smoke checks
+        id: smoke
         env:
           VERSION: ${{ steps.target.outputs.version }}
         run: |
@@ -203,6 +237,25 @@ jobs:
             --accounts "$RUNNER_TEMP/accounts.json" --out "$RUNNER_TEMP/smoke" | tee "$LOGS/smoke.log" || code=$?
           cat "$RUNNER_TEMP/smoke/smoke.md" >> "$GITHUB_STEP_SUMMARY"
           ruby gem/script/ci/revisions.rb gem host > "$RUNNER_TEMP/smoke/revisions.json"
+          exit "$code"
+
+      # Also after a failed smoke check: the two don't depend on each other.
+      - name: Run the live API checks
+        if: ${{ !cancelled() && steps.smoke.outcome != 'skipped' }}
+        run: |
+          code=0
+          ruby "$SCRIPTS/run_api_checks.rb" --deployment "$RUNNER_TEMP/deployment.json" --revision "$RUNNER_TEMP/revision.json" \
+            --accounts "$RUNNER_TEMP/accounts.json" --out "$RUNNER_TEMP/smoke" | tee "$LOGS/api.log" || code=$?
+          if [ -f "$RUNNER_TEMP/smoke/api.md" ]; then cat "$RUNNER_TEMP/smoke/api.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          exit "$code"
+
+      # Before anything looks at the first server's queues or removes accounts.
+      - name: Wait for the federation checks
+        if: ${{ !cancelled() && steps.federation.outcome == 'success' }}
+        run: |
+          code=0
+          gem/script/ci/in_background.sh wait "$RUNNER_TEMP/federation-checks" 900 | tee "$LOGS/federation.log" || code=$?
+          if [ -f "$RUNNER_TEMP/smoke/federation.md" ]; then cat "$RUNNER_TEMP/smoke/federation.md" >> "$GITHUB_STEP_SUMMARY"; fi
           exit "$code"
 
       # A healthy host must give a healthy sample, and a rehearsal's report must

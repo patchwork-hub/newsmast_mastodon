@@ -6,7 +6,20 @@ module NewsmastMastodon
     module TagConcern
       extend ActiveSupport::Concern
 
+      # Search servers refuse a record with a very long hashtag, and Mastodon's
+      # scheduler then indexes nothing that waits with it. Mastodon has this
+      # limit since 4.7.9 (mastodon/mastodon#42329 and #42332), so drop this,
+      # with the changed TagsIndex in config/initializers/prepend_concerns.rb,
+      # when upgrading.
+      LENGTH_LIMIT = 512
+
       def self.prepended(base)
+        unless base.const_defined?(:HASHTAG_LENGTH_LIMIT)
+          base.const_set(:HASHTAG_LENGTH_LIMIT, LENGTH_LIMIT)
+          base.scope :indexable, -> { where(Arel.sql("LENGTH(tags.name)").lteq(LENGTH_LIMIT)) }
+          base.validates :name, length: { maximum: LENGTH_LIMIT }
+        end
+
         base.singleton_class.class_eval do
           def normalize_tag_name(name)
             if respond_to?(:normalize_value_for, true)
@@ -35,7 +48,7 @@ module NewsmastMastodon
           def find_or_create_by_names(name_or_names)
             names = Array(name_or_names).map { |str| [ normalize_tag_name(str), str ] }.uniq(&:first)
 
-            names.map do |(normalized_name, display_name)|
+            names.filter_map do |(normalized_name, display_name)|
               # create!, like Mastodon: callers skip a hashtag that raises
               # RecordInvalid. An unsaved tag would fail their whole update.
               tag = begin
@@ -45,6 +58,10 @@ module NewsmastMastodon
                 )
               rescue ActiveRecord::RecordNotUnique
                 matching_name(normalized_name, false).first
+              rescue ActiveRecord::RecordInvalid
+                raise if normalized_name.length <= Tag::HASHTAG_LENGTH_LIMIT
+
+                next # The post is kept, without this hashtag.
               end
               yield tag if block_given?
               tag

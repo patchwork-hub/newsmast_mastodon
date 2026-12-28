@@ -118,6 +118,16 @@ RSpec.describe "Brand account ownership", type: :request do
       expect(user.account.patchwork_account_owner).to be_nil
     end
 
+    it "rolls back the owner when the profile is invalid" do
+      require_host!
+
+      patch "/api/v1/accounts/update_credentials",
+            params: { display_name: "a" * (Account::DISPLAY_NAME_LENGTH_LIMIT + 1), first_name: "Jane", last_name: "Doe", authenticated_owner: "true" }, headers: headers
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(NewsmastMastodon::AccountOwner.find_by(account_id: user.account.id)).to be_nil
+    end
+
     it "leaves the owner untouched when owner params are not sent" do
       require_host!
       NewsmastMastodon::AccountOwner.create!(account: user.account, first_name: "Jane", last_name: "Doe", authenticated_owner: true)
@@ -146,6 +156,18 @@ RSpec.describe "Brand account ownership", type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body["owner"]).to eq("first_name" => "Jane", "last_name" => "Doe", "authenticated" => true)
+    end
+
+    # The owner is cached for a day.
+    it "includes the new owner right after a change" do
+      owner = -> { get("/api/v1/accounts/#{brand.id}", headers: headers) && response.parsed_body["owner"] }
+      expect(owner.call).to include("first_name" => "Jane")
+
+      brand.patchwork_account_owner.update!(first_name: "John")
+      expect(owner.call).to include("first_name" => "John")
+
+      brand.patchwork_account_owner.destroy!
+      expect(owner.call).to be_nil
     end
 
     it "includes the owner in GET /api/v1/accounts/verify_credentials" do

@@ -57,7 +57,7 @@ module StagingSmoke
 
     def run
       publish_searchable_posts
-      ALL.map { |check| run_check(check) }
+      self.class::ALL.map { |check| run_check(check) }
     ensure
       clean_up
     end

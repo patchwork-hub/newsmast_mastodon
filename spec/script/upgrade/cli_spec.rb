@@ -192,7 +192,7 @@ RSpec.describe NewsmastUpgrade::CLI do
       allow(File).to receive(:rename).and_raise(Errno::ENOSPC)
       expect { run.write_state(state.merge("results" => { "x" => 1 })) }.to raise_error(Errno::ENOSPC)
       expect(File.read(run.state_path)).to eq(before)
-      expect(Dir.children(run.dir)).to contain_exactly("state.json", "lock")
+      expect(Dir.children(run.dir)).to contain_exactly("state.json", "lock", "commands.jsonl")
     end
 
     it "keeps the steps that finished when a phase is interrupted, and resumes from the rest" do
@@ -267,6 +267,24 @@ RSpec.describe NewsmastUpgrade::CLI do
       git(@gem, "commit", "-qm", "change")
       expect(upgrade("verify", "--to", "4.7.8", "--only", "host-install")).to eq(3)
       expect(state.dig("results", "host-install", "detail")).to eq("needs host-bundle (stale)")
+    end
+
+    # script/upgrade/trial_scorecard.rb counts them.
+    it "logs each command that used the run, with its exit status, also when it was interrupted" do
+      outcomes["fetch"] = { "status" => "failed", "detail" => "no network" }
+      upgrade("prepare", "--to", "4.7.8")
+      upgrade("prepare", "--to", "4.7.8", "--only", "fetch", env: { "DB_HOST" => "db.internal" })
+      upgrade("prepare", "--to", "4.7.8", "--dry-run")
+      upgrade("status", "--to", "4.7.8")
+      expect { upgrade("analyze", "--to", "4.7.8", runner: ->(*) { raise Interrupt }) }.to raise_error(Interrupt)
+      upgrade("report", "--to", "4.7.8")
+
+      log = File.readlines(File.join(@gem, "tmp/upgrade/4.7.8", run_id, "commands.jsonl")).map { |line| JSON.parse(line) }
+      expect(log.map { |entry| entry.values_at("command", "only", "exit_code") }).to eq([
+        [ "plan", nil, 0 ], [ "prepare", nil, 1 ], [ "prepare", %w[fetch], 3 ], [ "analyze", nil, nil ], [ "report", nil, 0 ]
+      ])
+      expect(log).to all(include("started_at" => "2026-12-14T12:00:00Z", "finished_at" => "2026-12-14T12:00:00Z"))
+      expect(log.to_s).not_to include("db.internal")
     end
 
     it "refuses inherited service endpoints" do

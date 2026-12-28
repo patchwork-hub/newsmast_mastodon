@@ -126,7 +126,7 @@ scenarios:
 
   - id: FEED-006
     expected: The For You feed shows a signed-in user the posts chosen for them.
-    required_suites: [ host_request ]
+    required_suites: [ host_request, live_api ]
     cases:
       - id: FEED-006.1
         suite: host_request
@@ -136,14 +136,13 @@ scenarios:
         suite: host_request
         file: spec/requests/for_you_custom_timeline_spec.rb
         name: ForYouCustomTimeline GET /api/v1/timelines/for_you_custom_timeline returns 401 when unauthenticated
-    gaps:
-      - suite: host_request
-        reason: The feed is empty in the tests. None shows which posts it has.
-        expires: 2027-03-31
+      - id: FEED-006.3
+        suite: live_api
+        name: api-for-you
 
   - id: FEED-007
     expected: With VIDEO_LOCAL_TIMELINE_ENABLED, the video feed shows local public posts that link to the video host, without filtered ones.
-    required_suites: [ host_request, host_spec ]
+    required_suites: [ host_request, host_spec, live_api ]
     cases:
       - id: FEED-007.1
         suite: host_request
@@ -189,11 +188,18 @@ scenarios:
         suite: host_spec
         file: spec/models/concerns/preview_cards_status_concern_spec.rb
         name: "NewsmastMastodon::Concerns::PreviewCardsStatusConcern does nothing while the video feed is turned off"
+      - id: FEED-007.12
+        suite: live_api
+        name: api-video-feed
 
   - id: FEED-008
     expected: The feed of several servers shows the posts of these servers.
-    required_suites: [ host_request ]
+    required_suites: [ host_request, live_api ]
+    cases:
+      - id: FEED-008.1
+        suite: live_api
+        name: api-servers-feed
     gaps:
       - suite: host_request
-        reason: No test calls this yet.
+        reason: The live check has only the reader's own posts and an unknown server. No test shows a post of another server.
         expires: 2027-03-31

@@ -61,3 +61,39 @@ scenarios:
         suite: host_spec
         file: spec/integration/search_spec.rb
         name: Account and hashtag search does not import banned accounts when the search indexes are deployed
+
+  - id: SEARCH-005
+    expected: Hashtags in other writing systems and of the longest accepted length are found with a search server, and posts by such a hashtag.
+    required_suites: [ search_index ]
+    cases:
+      - id: SEARCH-005.1
+        suite: search_index
+        name: search
+
+  - id: SEARCH-006
+    expected: A hashtag that is too long for a search server stops no other record from being indexed, and its post is found without it.
+    required_suites: [ search_index, host_spec ]
+    cases:
+      - id: SEARCH-006.1
+        suite: search_index
+        name: search
+      - id: SEARCH-006.2
+        suite: host_spec
+        file: spec/integration/search_index_spec.rb
+        name: Posts in the search indexes indexes a post without its too long hashtag in StatusesIndex
+      - id: SEARCH-006.3
+        suite: host_spec
+        file: spec/integration/search_index_spec.rb
+        name: Posts in the search indexes indexes a post without its too long hashtag in PublicStatusesIndex
+      - id: SEARCH-006.4
+        suite: host_spec
+        file: spec/integration/search_index_spec.rb
+        name: Posts in the search indexes leaves too long and unlisted hashtags out of TagsIndex
+      - id: SEARCH-006.5
+        suite: host_spec
+        file: spec/models/concerns/tag_concern_spec.rb
+        name: NewsmastMastodon::Concerns::TagConcern in Mastodon leaves out a new hashtag that is too long, and keeps the others
+      - id: SEARCH-006.6
+        suite: host_spec
+        file: spec/models/concerns/tag_concern_spec.rb
+        name: NewsmastMastodon::Concerns::TagConcern in Mastodon still finds a hashtag from before the limit

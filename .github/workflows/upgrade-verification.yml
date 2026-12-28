@@ -548,6 +548,14 @@ jobs:
         working-directory: host
         run: $RECORD --name search-query -- bin/rails runner ../gem/script/upgrade/search_smoke.rb query "$EVIDENCE"
 
+      # Everything again from the database, as after an upgrade that changes
+      # the indexes: old records are in it that Mastodon wouldn't accept now.
+      - name: Rebuild the search indexes
+        working-directory: host
+        run: |
+          $RECORD --name search-rebuild -- bin/tootctl search deploy --reset-chewy
+          $RECORD --name search-recheck -- bin/rails runner ../gem/script/upgrade/search_smoke.rb recheck "$EVIDENCE"
+
       # A step that failed or never ran shows up here as failed or blocked.
       - name: Check the search results
         if: ${{ !cancelled() }}
