@@ -22,7 +22,7 @@ Rails.application.config.to_prepare do
   User.include(NewsmastMastodon::Concerns::OverrideChangedPassword)
   User.include(NewsmastMastodon::Concerns::UserConcern)
   User.prepend(NewsmastMastodon::Concerns::OverridePrepareNewUser)
-  User::HasSettings.prepend(NewsmastMastodon::Concerns::UserSettingExtend)
+  User.prepend(NewsmastMastodon::Concerns::UserSettingExtend)
 
   if NewsmastMastodon::Camfed::Config.issuer.present?
     User.singleton_class.prepend(NewsmastMastodon::Camfed::OmniauthableExtension)

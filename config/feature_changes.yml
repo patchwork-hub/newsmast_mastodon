@@ -43,3 +43,9 @@ changes:
   - id: FEED-008
     change: gap
     reason: The live API check now calls the feed, so the reason says what is still missing. The end date is the same.
+  - id: CHAN-005
+    change: expected
+    reason: This server only hands the post to the other one. The boost there is CHAN-002, which now has tests with real posts.
+  - id: CHAN-006
+    change: expected
+    reason: It always applied to group channels only, and boosts use the same default. Now it says so.

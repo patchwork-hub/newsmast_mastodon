@@ -45,17 +45,11 @@ classes:
     tests:
       spec/browser/accounts_spec.rb:
         - "signs up, confirms the address and reaches the home feed"
-  - class: User::HasSettings
+  - class: User
     module: NewsmastMastodon::Concerns::UserSettingExtend
-    not_in_effect:
-      reason: It is added to User::HasSettings after User has included that (CHAN-006).
-      expires: 2027-03-31
     scenarios: [ CHAN-006 ]
     tests:
-      spec/browser/composer_spec.rb:
-        - "posts, edits and deletes"
-      spec/requests/overridden_api_spec.rb:
-        - "changes, and reports the settings of its owner"
+      spec/requests/channel_default_visibility_spec.rb: all
   - class: Status
     module: NewsmastMastodon::Concerns::StatusConcern
     scenarios: [ LOCAL-004, FILTER-001 ]
@@ -219,10 +213,12 @@ classes:
         - "POST /api/v1/drafted_statuses/:id/publish publishes the draft to a status"
   - class: ReblogService
     module: NewsmastMastodon::Overrides::ReblogServiceExtension
-    scenarios: [ FEED-001, LOCAL-004 ]
+    scenarios: [ CHAN-006, FEED-001, LOCAL-004 ]
     tests:
       spec/browser/feeds_spec.rb:
         - "shows a boost at home"
+      spec/requests/channel_default_visibility_spec.rb:
+        - "is used for the boosts of a group channel, and for its followers when that is direct"
       spec/services/newsmast_mastodon/reblog_service_extension_spec.rb:
         - "respects :local_only when reblogging"
   - class: UpdateStatusService
@@ -304,8 +300,10 @@ classes:
         - "enqueues role assignment for the newly created user"
   - class: Api::V1::Accounts::CredentialsController
     module: NewsmastMastodon::Concerns::AccountsUpdate
-    scenarios: [ ACCT-001 ]
+    scenarios: [ ACCT-001, CHAN-006 ]
     tests:
+      spec/requests/channel_default_visibility_spec.rb:
+        - "stays out of the channel account's own setting when it changes its profile"
       spec/requests/overridden_api_spec.rb:
         - "changes, and reports the settings of its owner"
   - class: Api::V1::StatusesController
