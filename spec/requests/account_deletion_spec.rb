@@ -42,4 +42,41 @@ RSpec.describe "AccountDeletion", type: :request do
 
     expect(response).to have_http_status(:unauthorized)
   end
+
+  it "DELETE /api/v1/patchwork/account_deletion/:id with another account's id returns 404 and deletes nothing" do
+    require_host!
+    other = Fabricate(:user).account
+
+    delete "/api/v1/patchwork/account_deletion/#{other.id}", headers: headers
+
+    expect(response).to have_http_status(:not_found)
+    expect(response.parsed_body).to have_key("error")
+    expect(Account.exists?(other.id)).to be(true)
+    expect(User.exists?(other.user.id)).to be(true)
+    expect(Account.exists?(user.account.id)).to be(true)
+  end
+
+  it "DELETE /api/v1/patchwork/account_deletion/:id with the own id really deletes only the own account" do
+    require_host!
+    other = Fabricate(:user).account
+
+    delete "/api/v1/patchwork/account_deletion/#{user.account.id}", headers: headers
+
+    expect(response).to have_http_status(:accepted)
+    expect(Account.exists?(user.account.id)).to be(false)
+    expect(Account.exists?(other.id)).to be(true)
+  end
+
+  context "with a read-only token" do
+    let(:token_scopes) { "read" }
+
+    it "DELETE /api/v1/patchwork/account_deletion/:id returns 403 and deletes nothing" do
+      require_host!
+
+      delete "/api/v1/patchwork/account_deletion/#{user.account.id}", headers: headers
+
+      expect(response).to have_http_status(:forbidden)
+      expect(Account.exists?(user.account.id)).to be(true)
+    end
+  end
 end

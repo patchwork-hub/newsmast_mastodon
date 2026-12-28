@@ -481,6 +481,25 @@ classes:
     tests:
       spec/requests/local_only_visibility_spec.rb:
         - "has no request to quote a remote post in it, which would carry its text"
+  - class: RemoveStatusService
+    module: NewsmastMastodon::Overrides::LocalOnly::RemoveStatusServiceExtension
+    scenarios: [ LOCAL-007 ]
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "has no notice that it was deleted, also when it was boosted"
+        - "has no notice that a boost of it was undone"
+  - class: RevokeQuoteService
+    module: NewsmastMastodon::Overrides::LocalOnly::RevokeQuoteServiceExtension
+    scenarios: [ LOCAL-007 ]
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "has no notice about a quote in it when it is deleted"
+  - class: Api::V1::Statuses::PinsController
+    module: NewsmastMastodon::Overrides::LocalOnly::PinsControllerExtension
+    scenarios: [ LOCAL-007 ]
+    tests:
+      spec/requests/local_only_visibility_spec.rb:
+        - "has no notice that it was pinned or unpinned"
   - class: AnnualReport::TopStatuses
     module: NewsmastMastodon::Overrides::LocalOnly::TopStatusesExtension
     scenarios: [ LOCAL-002 ]

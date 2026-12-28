@@ -37,7 +37,9 @@ module SmokeAccounts
     Chewy.strategy(:mastodon) do
       ApplicationRecord.transaction do
         # Only what the admin checks open: no setting can be changed with it.
-        permissions = %w[view_dashboard manage_users] + (live_api ? %w[delete_user_data] : [])
+        # The live API checks also delete an account's data and change the For You
+        # feed, which only an app whose owner may manage taxonomies can do.
+        permissions = %w[view_dashboard manage_users] + (live_api ? %w[delete_user_data manage_taxonomies] : [])
         role = UserRole.create!(name: "#{NAME} #{suffix}", position: 1, permissions_as_keys: permissions)
         app = Doorkeeper::Application.create!(name: NAME, redirect_uri: Doorkeeper.configuration.native_redirect_uri, scopes: SCOPES)
         roles = { "author" => nil, "viewer" => nil, "admin" => role }

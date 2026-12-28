@@ -79,6 +79,46 @@ module NewsmastMastodon
         end
       end
 
+      # RemoveStatusService. The notice about a deletion has the address and time
+      # of the post, so it goes only to servers that already have a copy, from
+      # before the post was kept here: somebody there reacted to it.
+      module RemoveStatusServiceExtension
+        private
+
+        def remove_from_remote_reach
+          return super unless @status.local_only?
+          return if @status.reblog?
+
+          reblogs = @status.reblogs.rewhere(deleted_at: [ nil, @status.deleted_at ])
+          account_ids = [ @status.favourites, reblogs, @status.quotes, @status.replies ].flat_map { |reactions| reactions.pluck(:account_id) }
+          ActivityPub::DeliveryWorker.push_bulk(Account.where(id: account_ids).inboxes, limit: 1_000) do |inbox_url|
+            [ signed_activity_json, @account.id, inbox_url ]
+          end
+        end
+      end
+
+      # RevokeQuoteService, which names the quoting post when that is deleted
+      module RevokeQuoteServiceExtension
+        private
+
+        def distribute_stamp_deletion!
+          super unless @quote.status&.local_only?
+        end
+      end
+
+      # Api::V1::Statuses::PinsController, which sends the address of the post
+      module PinsControllerExtension
+        private
+
+        def distribute_add_activity!
+          super unless @status.local_only?
+        end
+
+        def distribute_remove_activity!
+          super unless @status.local_only?
+        end
+      end
+
       # Extends the Trends::Statuses::Query of TrendsStatusesControllerExtension
       module TrendsQueryFilter
         def to_arel
