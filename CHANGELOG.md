@@ -8,6 +8,11 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ## [Unreleased]
 
+### Fixed
+
+- Push notifications use the sender's display name when available, and direct-message previews include that name. The app title uses `NOTIFICATION_SENDER_NAME` when set and defaults to `CAMFED` for standard Mastodon notifications.
+- New accounts interpret `DEFAULT_EMAIL_NOTIFICATIONS_ENABLED` as a boolean, so values such as `1` enable email notifications and an unset, empty or false value disables email notifications for new accounts, including moderator emails. Operators can use `rake newsmast_mastodon:backfill_email_notification_settings` to apply the default to existing users without saved preferences. The task skips Admin and Owner roles and runs in dry-run mode by default.
+
 ### Added
 
 - Added `GET /api/v1/timelines/image_local_timeline` for public, image-only posts by local accounts. The endpoint uses a separate Redis feed and shuffles each page while preserving pagination cursors. Enable it per instance with `IMAGE_LOCAL_TIMELINE_ENABLED=true` and use `rake newsmast_mastodon:image_local_timeline:backfill` to include existing posts.

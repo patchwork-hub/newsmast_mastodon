@@ -9,7 +9,23 @@ require "fileutils"
 require "json"
 require_relative "../ci/revisions"
 
+# These upstream specs start with email enabled to test delivery or opting out.
+# The gem's signup and settings specs separately verify the default-off policy.
+email_opt_in_specs = %r{
+  spec/(?:services/appeal_service|requests/api/v1/reports|
+          system/disputes/appeals|system/settings/preferences/notifications)_spec\.rb\z
+}x
+
 RSpec.configure do |config|
+  config.around(:each, file_path: email_opt_in_specs) do |example|
+    flag = "DEFAULT_EMAIL_NOTIFICATIONS_ENABLED"
+    original = ENV[flag]
+    ENV[flag] = "true"
+    example.run
+  ensure
+    ENV[flag] = original
+  end
+
   config.before(:suite) do
     path = ENV.fetch("NEWSMAST_SPEC_IDENTITY_PATH")
     FileUtils.mkdir_p(File.dirname(path))

@@ -512,3 +512,7 @@ scenarios:
         suite: host_request
         file: spec/requests/custom_passwords_spec.rb
         name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp leaves a sign-up to the moderators when a rule for its email domain requires their approval"
+      - id: LOGIN-012.4
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp leaves sign-ups pending without emailing moderators by default"
