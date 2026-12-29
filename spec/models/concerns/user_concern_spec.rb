@@ -57,21 +57,8 @@ RSpec.describe NewsmastMastodon::Concerns::UserConcern, type: :model do
     expect(NewsmastMastodon::Concerns::UserConcern::DOMAIN_FILTERS).to have_key(:Bluesky)
   end
 
-  it "keeps Mastodon's email notification defaults when the setting is unset" do
-    obj = Object.new
-    obj.extend(described_class)
-    obj.define_singleton_method(:settings) { {} }
-    obj.define_singleton_method(:settings_attributes=) { |_attributes| }
-    obj.define_singleton_method(:save) { |**_options| }
-    allow(ENV).to receive(:fetch).with("DEFAULT_EMAIL_NOTIFICATIONS_ENABLED", nil).and_return(nil)
-
-    expect(obj).not_to receive(:settings_attributes=)
-    expect(obj).not_to receive(:save)
-
-    obj.send(:create_user_settings)
-  end
-
   [
+    [ nil, false ],
     [ "", false ],
     [ "false", false ],
     [ "true", true ],
@@ -92,6 +79,9 @@ RSpec.describe NewsmastMastodon::Concerns::UserConcern, type: :model do
       obj.send(:create_user_settings)
 
       expect(assigned_settings["always_send_emails"]).to be expected
+      expect(assigned_settings.values_at(
+        "notification_emails.pending_account", "notification_emails.appeal", "notification_emails.report"
+      )).to eq([ expected, expected, expected ])
       expect(assigned_settings["notification_emails.software_updates"]).to eq(expected ? "critical" : "none")
       expect(save_options).to eq(validate: false)
     end

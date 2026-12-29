@@ -57,9 +57,6 @@ module NewsmastMastodon
         return if notification_emails.present?
 
         env_value = ENV.fetch("DEFAULT_EMAIL_NOTIFICATIONS_ENABLED", nil)
-        # Preserve Mastodon defaults, including moderator emails, unless configured.
-        return if env_value.nil?
-
         enabled_notification = ActiveModel::Type::Boolean.new.cast(env_value) == true
         new_notification_settings = email_notification_attributes(enabled: enabled_notification)
         # Use update_columns-style skip-validations path: assign settings via

@@ -120,7 +120,7 @@ This page lists runtime environment variables supported by newsmast_mastodon.
 | SKIP_SIGNUP_PUSH_NOTI | No | Skip sending push notifications on signup (set to true to skip). |
 | IOS_NOTIFICATION_BADGE_ENABLED | No | Set to `true` to show the unread notification count as the iOS app icon badge in push notifications. Disabled when unset or any other value; incoming cross-instance badges are also dropped. |
 | ARTICLE_NOTIFICATION_SENDER_NAME | No | Sender name for article-related notifications (default: Development Patchwork). |
-| DEFAULT_EMAIL_NOTIFICATIONS_ENABLED | No | Overrides email notification defaults for new users. Set `true` or `1` to enable, or `false`, `0` or an empty value to disable. Leave unset to keep Mastodon’s defaults, including moderator emails. The backfill task defaults to disabled when this variable is unset. |
+| DEFAULT_EMAIL_NOTIFICATIONS_ENABLED | No | Controls email notification defaults for new users and the backfill task. Set `true` or `1` to enable. Unset, empty or false values disable email notifications, including moderator emails for new staff accounts. Existing saved preferences are preserved. |
 
 ## Alt text AI
 

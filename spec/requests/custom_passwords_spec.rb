@@ -380,7 +380,9 @@ RSpec.describe "CustomPasswords", type: :request do
 
     it "leaves a sign-up to the moderators when the server requires their approval" do
       Setting.registrations_mode = "approved"
-      Fabricate(:moderator_user).update_columns(approved: true)
+      moderator = Fabricate(:moderator_user)
+      moderator.update_columns(approved: true)
+      moderator.update!(settings_attributes: { "notification_emails.pending_account" => true })
       created, access_token = sign_up
 
       expect { verify(access_token, mailed_code(created, "token"), is_reset_password: false) }
@@ -393,6 +395,19 @@ RSpec.describe "CustomPasswords", type: :request do
 
       expect { created.approve! }.to have_enqueued_mail(UserMailer, :welcome).once
       expect(own_account(given)).to have_http_status(:ok)
+    end
+
+    it "leaves sign-ups pending without emailing moderators by default" do
+      stub_const("ENV", ENV.to_hash.except("DEFAULT_EMAIL_NOTIFICATIONS_ENABLED"))
+      Setting.registrations_mode = "approved"
+      Fabricate(:moderator_user).update_columns(approved: true)
+      created, access_token = sign_up
+
+      expect { verify(access_token, mailed_code(created, "token"), is_reset_password: false) }
+        .not_to have_enqueued_mail(AdminMailer, :new_pending_account)
+      expect(response).to have_http_status(:ok)
+      expect(created.reload).to be_confirmed
+      expect(created).not_to be_approved
     end
 
     it "leaves a sign-up to the moderators when a rule for its email domain requires their approval" do

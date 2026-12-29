@@ -10,6 +10,16 @@ require "json"
 require_relative "../ci/revisions"
 
 RSpec.configure do |config|
+  # Upstream's moderator delivery examples assume their test admins opted in.
+  config.around(:each, :inline_jobs, file_path: %r{spec/(?:services/appeal_service|requests/api/v1/reports)_spec\.rb\z}) do |example|
+    flag = "DEFAULT_EMAIL_NOTIFICATIONS_ENABLED"
+    original = ENV[flag]
+    ENV[flag] = "true"
+    example.run
+  ensure
+    ENV[flag] = original
+  end
+
   config.before(:suite) do
     path = ENV.fetch("NEWSMAST_SPEC_IDENTITY_PATH")
     FileUtils.mkdir_p(File.dirname(path))
