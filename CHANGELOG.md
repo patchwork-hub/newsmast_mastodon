@@ -8,6 +8,11 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ## [Unreleased]
 
+### Fixed
+
+- Push notifications use the sender's display name when available, and direct-message previews include that name. The app title uses `NOTIFICATION_SENDER_NAME` when set and defaults to `CAMFED` for standard Mastodon notifications.
+- New accounts interpret `DEFAULT_EMAIL_NOTIFICATIONS_ENABLED` as a boolean, so values such as `1` enable email notifications and an unset or empty value leaves them disabled. Operators can use `rake newsmast_mastodon:backfill_email_notification_settings` to apply the default to existing users without saved preferences. The task skips Admin and Owner roles and runs in dry-run mode by default.
+
 ### Added
 
 - A scorecard for trying out `bin/upgrade` on three or four real upgrade releases (`script/upgrade/trial_scorecard.rb`, guide in `docs/internal/mastodon-upgrade/reports/trial/README.md`). Each release gets one record. The script fills in what the CLI knows about each run, names what is still missing, and asks for an explanation when the CLI and CI or staging disagree. After the third release it says that the review is due and what speaks for a fourth. For this, `bin/upgrade` now logs its commands, with times and exit codes, in the run's `commands.jsonl`.

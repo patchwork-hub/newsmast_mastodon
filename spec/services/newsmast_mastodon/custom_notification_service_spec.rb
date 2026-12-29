@@ -161,10 +161,10 @@ RSpec.describe NewsmastMastodon::CustomNotificationService, type: :service do
 
     expect(NewsmastMastodon::UnreadNotificationCountService).to have_received(:call).with(recipient)
     expect(NewsmastMastodon::FirebaseNotificationService).to have_received(:send_notification).with(
-      "device-1", "CAMFED", "Bob followed you", hash_including(badge: "7")
+      "device-1", "Patchwork App", "Bob followed you", hash_including(badge: "7")
     )
     expect(NewsmastMastodon::CrossInstancePushDeliveryWorker).to have_received(:perform_async).with(
-      "recipient", "CAMFED", "Bob followed you", hash_including("badge" => "7")
+      "recipient", "Patchwork App", "Bob followed you", hash_including("badge" => "7")
     )
   end
 
@@ -273,7 +273,7 @@ RSpec.describe NewsmastMastodon::CustomNotificationService, type: :service do
 
     expect(NewsmastMastodon::FirebaseNotificationService).to have_received(:send_notification).with(
       "admin-tok",
-      "CAMFED",
+      "Patchwork",
       "New user signed up",
       hash_including(noti_type: :'admin.sign_up')
     )
@@ -304,7 +304,7 @@ RSpec.describe NewsmastMastodon::CustomNotificationService, type: :service do
 
     expect(NewsmastMastodon::FirebaseNotificationService).to have_received(:send_notification).with(
       "admin-tok-2",
-      "CAMFED",
+      "Patchwork",
       "New report filed",
       hash_including(noti_type: :'admin.report', destination_id: "99")
     )
@@ -341,7 +341,7 @@ RSpec.describe NewsmastMastodon::CustomNotificationService, type: :service do
     allow(NotificationRequest).to receive(:find_by).with(account_id: 2).and_return(nil)
 
     allow(ENV).to receive(:[]).and_call_original
-    allow(ENV).to receive(:[]).with("NOTIFICATION_SENDER_NAME").and_return("Development Patchwork")
+    allow(ENV).to receive(:[]).with("NOTIFICATION_SENDER_NAME").and_return(nil)
     allow(NewsmastMastodon::FirebaseNotificationService).to receive(:send_notification)
 
     recipient = instance_double("Recipient", id: 2)
