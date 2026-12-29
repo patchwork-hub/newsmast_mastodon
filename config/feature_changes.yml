@@ -43,3 +43,30 @@ changes:
   - id: FEED-008
     change: gap
     reason: The live API check now calls the feed, so the reason says what is still missing. The end date is the same.
+  - id: CHAN-005
+    change: expected
+    reason: This server only hands the post to the other one. The boost there is CHAN-002, which now has tests with real posts.
+  - id: CHAN-006
+    change: expected
+    reason: It always applied to group channels only, and boosts use the same default. Now it says so.
+  - id: ACCT-002
+    change: expected
+    reason: It asks for more. The API deleted whichever account it was given, and now only that of the person who asks.
+  - id: LOGIN-002
+    change: expected
+    reason: It asks for more. The code of a password reset no longer goes around two-factor authentication either.
+  - id: LOGIN-004
+    change: expected
+    reason: It asks for more. The tries for a code are limited now.
+  - id: LOGIN-004.9
+    change: evidence
+    reason: The same test under a new name, because it also shows that a second try works.
+  - id: LOGIN-006
+    change: expected
+    reason: It asks for more. The code goes to the new address, which counts only once the code was entered.
+  - id: LOGIN-007
+    change: expected
+    reason: It asks for more. Only members get in now, and only on the server of the Bristol Cable.
+  - id: NOTE-008
+    change: expected
+    reason: It asks for more. Users can no longer change the subscription of somebody else's address.

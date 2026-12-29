@@ -34,7 +34,7 @@ class FakeApiHost
     in [ "GET", "/api/v2/instance" ] then [ 200, { "version" => "4.7.7", "domain" => "localhost:3000" } ]
     in [ "POST", "/api/v1/ghost_webhooks" ] then ghost(data, headers)
     in [ "POST", "/api/v1/wordpress_webhooks" ] then data["auth_token"] == "wordpress" ? [ 200, { "message" => "Webhook received" } ] : [ 401, {} ]
-    in [ _, _ ] if !known && @broken != :open then [ path.match?(%r{/v1/(?:notification_tokens|user_locales|channels|local_only_posts)}) ? 422 : 401, {} ]
+    in [ _, _ ] if !known && @broken != :open then [ path.match?(%r{/v1/(?:notification_tokens|user_locales|channels)}) ? 422 : 401, {} ]
     in [ "GET", %r{/(email|alttext)_settings\z} ] then [ 200, { "data" => @choices[Regexp.last_match(1)] } ]
     in [ "POST", %r{/(email|alttext)_settings/} ] then choose(Regexp.last_match(1), data.values.first)
     in [ "GET", "/api/v1/local_only_posts/getLocalOnlySetting" ] then setting

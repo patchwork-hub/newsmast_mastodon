@@ -28,6 +28,12 @@ This page lists runtime environment variables supported by newsmast_mastodon.
 | --- | --- | --- |
 | ACCOUNT_SIGNUP_PENDING_STATUS_FIELD_ENABLED | No | Add the account profile metadata field `Status: Pending` for newly created accounts (`true`/`false`; default: false). |
 
+## Mailed codes
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| OTP_CODE_LENGTH | No | Digits of the codes that are mailed for a password reset, a sign-up and an email change in the apps (4 to 8; default: 4). Set it to 6 only when every app that people still use accepts 6 digits: the published ones send the code as soon as 4 are entered. |
+
 ## CAMA Cognito SSO and token exchange
 
 | Variable | Required | Description |
@@ -94,7 +100,7 @@ This page lists runtime environment variables supported by newsmast_mastodon.
 | Variable | Required | Description |
 | --- | --- | --- |
 | {USERNAME}_INSTANCE_URL | No | Mastodon instance URL for custom boost bot (replace {USERNAME} with bot username in uppercase). |
-| {USERNAME}_CLIENT_ID | No | OAuth client ID for custom boost bot instance. |
+| {USERNAME}_CLIENT_ID | No | OAuth client ID for custom boost bot instance. Create the application on that instance under **Preferences > Development**, as an active user whose role has the **Manage Taxonomies** permission (administrators do). Applications of other users, and those registered through the API, are refused with 403. |
 | {USERNAME}_CLIENT_SECRET | No | OAuth client secret for custom boost bot instance. |
 
 ## Mail and branding
@@ -190,6 +196,24 @@ RedisConnection.with do |redis|
   puts redis.zcard(key)
   puts redis.zrevrange(key, 0, 10)
 end
+```
+
+## Image local timeline
+
+Set `IMAGE_LOCAL_TIMELINE_ENABLED=true` on the instance's web and worker processes to enable
+`GET /api/v1/timelines/image_local_timeline` and updates to `feed:image_local_timeline`.
+The default is off (HTTP 404). The video timeline settings are independent.
+`IMAGE_LOCAL_TIMELINE_MAX_ITEMS` limits the Redis feed to the newest 400 posts by default.
+
+Authenticated readers with `read` or `read:statuses` receive public local posts with one or more
+images and no other media, excluding boosts. Each request shuffles the selected page.
+Use the Link headers for pagination with `limit`, `max_id`, `since_id`, `min_id` and `exclude_replies`.
+
+To include existing posts after enabling or re-enabling the feed, preview and then run the rebuild.
+
+```bash
+DRY_RUN=true  bundle exec rake newsmast_mastodon:image_local_timeline:backfill
+DRY_RUN=false bundle exec rake newsmast_mastodon:image_local_timeline:backfill
 ```
 
 ## Video local timeline

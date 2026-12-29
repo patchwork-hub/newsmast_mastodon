@@ -83,6 +83,7 @@ module StagingSmoke
       "POST /api/v1/delete_account" => "Deletes an account that other checks need. ACCT-003 has the open gap.",
       "POST /api/v1/accounts/subscribe_leicester" => "Needs the newsroom's own service. NOTE-008 has the open gap.",
       "GET /api/v1/utilities/link_preview" => "Reads a page of another server. POST-007 has the open gap.",
+      "GET /api/v1/timelines/image_local_timeline" => "The rehearsal does not upload images. #{REQUEST_TESTS}.",
       "GET /api/v1/timelines/@:username/feed" => "Needs the channel dashboard, which the rehearsal doesn't have. #{REQUEST_TESTS}.",
       "POST /api/v1/patchwork/relays" => "Would contact a relay. api-relays checks who may not.",
       "DELETE /api/v1/patchwork/relays/:id" => "Would contact a relay. api-relays checks who may not.",
@@ -92,7 +93,7 @@ module StagingSmoke
     # The host must have the same values, and FOR_YOU_TIMELINE_ENABLED unset.
     SETTINGS = %w[GHOST_WEBHOOK_SECRET WP_WEBHOOK_TOKEN COMMUNITY_HMAC_SECRET VIDEO_LOCAL_TIMELINE_URL_PREFIXES].freeze
     # A user's requests answer 401 without a token, or 422 where the gem asks for the user first.
-    REFUSED_WITH_422 = %w[notification_tokens user_locales channels local_only_posts].freeze
+    REFUSED_WITH_422 = %w[notification_tokens user_locales channels].freeze
     # These know the caller by something else than a user's token.
     OTHER_CALLERS = %w[api-suspension api-webhooks api-members].freeze
     OTHER_CALLER = %r{ /api/v1/custom_statuses/}

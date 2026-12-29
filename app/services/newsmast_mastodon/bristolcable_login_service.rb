@@ -8,6 +8,10 @@ module NewsmastMastodon
     include HTTParty
     BASE_URL = "https://membership.thebristolcable.org"
 
+    def self.available?
+      ENV.fetch("LOCAL_DOMAIN", nil) == "thebristolcable.social"
+    end
+
     def initialize(params)
       @params = params
     end
@@ -32,6 +36,12 @@ module NewsmastMastodon
       else
         nil
       end
+    end
+
+    # Whether the Bristol Cable accepts this email address and password. A failed
+    # connection gives a message instead of a Hash.
+    def member?
+      authenticate_with_membership_service.is_a?(Hash)
     end
 
     private

@@ -38,8 +38,9 @@ posts are covered by the request specs, and relays aren't part of these checks.
 ## Run it on your computer
 
 You need PostgreSQL, Redis, nginx, OpenSSL, and a Mastodon checkout with the gem
-installed. Port 443 must be free on every address; on
-Linux, `--address 127.0.0.2` needs it free only there. Give `servers.sh` the environment that this
+installed. Port 443 must be free on every address. On Linux, `--address free`
+picks an address where it is, as CI does, because GitHub's runners sometimes use
+the port themselves. Give `servers.sh` the environment that this
 Mastodon runs with, and two Redis databases that nothing else uses:
 
 ```bash

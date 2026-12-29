@@ -16,7 +16,8 @@ module NewsmastMastodon
         visibility = if reblogged_status.hidden?
                        reblogged_status.visibility
         else
-                       options[:visibility] || account.user&.setting_default_privacy
+                       # Mastodon refuses "direct" for a boost, which a channel can have as its default.
+                       options[:visibility] || account.user&.setting_default_privacy&.sub("direct", "private")
         end
 
         reblog = account.statuses.create!(reblog: reblogged_status, text: "", visibility: visibility, rate_limit: options[:with_rate_limit])

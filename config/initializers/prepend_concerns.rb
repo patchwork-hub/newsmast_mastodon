@@ -22,7 +22,7 @@ Rails.application.config.to_prepare do
   User.include(NewsmastMastodon::Concerns::OverrideChangedPassword)
   User.include(NewsmastMastodon::Concerns::UserConcern)
   User.prepend(NewsmastMastodon::Concerns::OverridePrepareNewUser)
-  User::HasSettings.prepend(NewsmastMastodon::Concerns::UserSettingExtend)
+  User.prepend(NewsmastMastodon::Concerns::UserSettingExtend)
 
   if NewsmastMastodon::Camfed::Config.issuer.present?
     User.singleton_class.prepend(NewsmastMastodon::Camfed::OmniauthableExtension)
@@ -57,6 +57,9 @@ Rails.application.config.to_prepare do
   ActivityPub::StatusUpdateDistributionWorker.prepend(NewsmastMastodon::Overrides::LocalOnly::DistributionWorkerExtension)
   ActivityPub::DistributePollUpdateWorker.prepend(NewsmastMastodon::Overrides::LocalOnly::DistributionWorkerExtension)
   ActivityPub::QuoteRequestWorker.prepend(NewsmastMastodon::Overrides::LocalOnly::QuoteRequestWorkerExtension)
+  RemoveStatusService.prepend(NewsmastMastodon::Overrides::LocalOnly::RemoveStatusServiceExtension)
+  RevokeQuoteService.prepend(NewsmastMastodon::Overrides::LocalOnly::RevokeQuoteServiceExtension)
+  Api::V1::Statuses::PinsController.prepend(NewsmastMastodon::Overrides::LocalOnly::PinsControllerExtension)
   AnnualReport::TopStatuses.prepend(NewsmastMastodon::Overrides::LocalOnly::TopStatusesExtension)
   AnnualReportsPresenter.prepend(NewsmastMastodon::Overrides::LocalOnly::AnnualReportsPresenterExtension)
 

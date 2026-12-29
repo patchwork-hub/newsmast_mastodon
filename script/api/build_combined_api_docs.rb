@@ -108,7 +108,7 @@ def query_for(path)
       { "key" => "since_id", "value" => "{{since_id}}" },
       { "key" => "min_id", "value" => "{{min_id}}" }
     ]
-  when "/api/v1/timelines/video_local_timeline"
+  when "/api/v1/timelines/video_local_timeline", "/api/v1/timelines/image_local_timeline"
     [
       { "key" => "exclude_replies", "value" => "false" },
       { "key" => "limit", "value" => "20" },

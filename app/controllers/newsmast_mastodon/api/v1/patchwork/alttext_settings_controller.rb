@@ -4,7 +4,8 @@ module NewsmastMastodon::Api::V1::Patchwork
   class AlttextSettingsController < ::Api::BaseController
     include ::NewsmastMastodon::Concerns::ApiResponseHelper
 
-    before_action -> { doorkeeper_authorize! :read, :write }
+    before_action -> { doorkeeper_authorize! :read, :write }, only: :index
+    before_action -> { doorkeeper_authorize! :write, :"write:accounts" }, except: :index
     before_action :require_user!
 
     def index

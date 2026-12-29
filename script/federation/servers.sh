@@ -13,7 +13,8 @@
 # which must differ. The databases federation_home and federation_away are
 # created, and must not exist yet. nginx listens on port 443 and answers this
 # machine only. It takes the port on every address, so nothing else may use it
-# on any. With --address it takes only that one, such as 127.0.0.2 on Linux.
+# on any. With --address it takes only that one. On Linux, `--address free`
+# picks one where nothing uses the port.
 #
 # Writes DIR/servers.json for script/federation/run_federation_checks.rb.
 
@@ -49,13 +50,18 @@ case "$command" in
   cut) touch "$dir/cut"; exit 0 ;;
   mend) rm -f "$dir/cut"; exit 0 ;;
   start) ;;
-  *) sed -n '2,21p' "${BASH_SOURCE[0]}" >&2; exit 2 ;;
+  *) sed -n '2,19p' "${BASH_SOURCE[0]}" >&2; exit 2 ;;
 esac
 
 [ -f "$host/config/puma.rb" ] || { echo "error: --host is not a Mastodon checkout" >&2; exit 2; }
 : "${RAILS_ENV:?}" "${DB_HOST:?}" "${HOME_REDIS_URL:?}" "${AWAY_REDIS_URL:?}"
 [ "$HOME_REDIS_URL" != "$AWAY_REDIS_URL" ] || { echo "error: the servers must not share a Redis" >&2; exit 2; }
 if [ -e "$dir/servers.json" ]; then echo "error: $dir was used before" >&2; exit 2; fi
+if [ "$address" = free ]; then
+  address="$(ruby "$here/free_address.rb")"
+  listen="$address:443"
+  echo "nginx will listen on $listen"
+fi
 host="$(cd "$host" && pwd)"
 mkdir -p "$dir/logs" "$dir/tmp"
 dir="$(cd "$dir" && pwd)"
