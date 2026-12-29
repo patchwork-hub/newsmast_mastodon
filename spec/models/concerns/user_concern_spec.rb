@@ -87,6 +87,20 @@ RSpec.describe NewsmastMastodon::Concerns::UserConcern, type: :model do
     end
   end
 
+  it "keeps explicit email preferences when the default is disabled" do
+    obj = Object.new
+    obj.extend(described_class)
+    obj.define_singleton_method(:settings) { { "notification_emails.report" => true } }
+    obj.define_singleton_method(:settings_attributes=) { |_attributes| }
+    obj.define_singleton_method(:save) { |**_options| }
+    allow(ENV).to receive(:fetch).with("DEFAULT_EMAIL_NOTIFICATIONS_ENABLED", nil).and_return("false")
+
+    expect(obj).not_to receive(:settings_attributes=)
+    expect(obj).not_to receive(:save)
+
+    obj.send(:create_user_settings)
+  end
+
   it "accepts signup email when domain is allowed" do
     obj = Object.new
     obj.extend(described_class)
