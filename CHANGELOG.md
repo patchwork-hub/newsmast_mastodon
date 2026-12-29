@@ -11,7 +11,7 @@ tracks the target Mastodon version and `N` is the gem patch level).
 ### Fixed
 
 - Push notifications use the sender's display name when available, and direct-message previews include that name. The app title uses `NOTIFICATION_SENDER_NAME` when set and defaults to `CAMFED` for standard Mastodon notifications.
-- New accounts interpret `DEFAULT_EMAIL_NOTIFICATIONS_ENABLED` as a boolean, so values such as `1` enable email notifications and an unset or empty value leaves them disabled. Operators can use `rake newsmast_mastodon:backfill_email_notification_settings` to apply the default to existing users without saved preferences. The task skips Admin and Owner roles and runs in dry-run mode by default.
+- New accounts interpret `DEFAULT_EMAIL_NOTIFICATIONS_ENABLED` as a boolean, so values such as `1` enable email notifications and an empty value disables them. If the variable is unset, new accounts retain Mastodon’s defaults, including moderator emails. Operators can use `rake newsmast_mastodon:backfill_email_notification_settings` to apply the default to existing users without saved preferences. The task skips Admin and Owner roles and runs in dry-run mode by default.
 
 ### Added
 
