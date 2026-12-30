@@ -266,6 +266,14 @@ module NewsmastUpgrade
       md << "- Upstream changes: #{report.dig('upstream', 'compare')}\n" if report.dig("upstream", "compare")
       md << "- Gem commit: `#{report.dig('inputs', 'gem', 'commit')}`#{' (uncommitted changes)' if report.dig('inputs', 'gem', 'dirty')}\n"
       md << "- Host commit: `#{report.dig('inputs', 'host', 'commit')}`\n" if report.dig("inputs", "host")
+      if (pin = report["host_pin"])
+        md << "- Host gem: `#{pin['tag']}` locked at `#{pin['revision']}` (commit `#{pin['commit']}`)\n"
+      else
+        md << "- Tenant baseline unverified.\n"
+      end
+      if (candidate = report["candidate_check"])
+        md << "- Candidate `#{candidate['sha']}`: #{candidate['passed'] ? 'verified locally' : candidate['problem']}\n"
+      end
       md << "- Results as of: #{report['as_of'] || 'none yet'}\n\n"
       md << "## Gates\n\n| Gate | Status | Detail |\n| --- | --- | --- |\n"
       report["gates"].each { |g| md << "| #{g['title']} | #{g['status']} | #{cell(g['detail'])} |\n" }

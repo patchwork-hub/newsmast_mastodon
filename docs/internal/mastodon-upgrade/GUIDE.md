@@ -105,13 +105,16 @@ git fetch origin && git switch --no-track -c feat/mastodon-4.7.10 origin/mastodo
 ### 3. Find and make the changes (developer)
 
 [Prepare your machine](./ai-upgrade-guide.md#1-prepare-your-machine-once-per-mastodon-version)
-first. If `plan` says that Elasticsearch can't start, set `ES_JAVA_HOME` to an
+first. For tenant work append `--host PATH` to both plan commands and verify
+the tenant's actual checkout and locked pin. Without it the examples below
+are gem rehearsals. Replace placeholders with the ID printed by each plan
+and the full SHA of the clean candidate. If `plan` says that Elasticsearch can't start, set `ES_JAVA_HOME` to an
 installed Java. Then:
 
 ```bash
 bin/upgrade plan --from 4.7.7 --to 4.7.10
-bin/upgrade prepare --to 4.7.10
-bin/upgrade analyze --to 4.7.10
+bin/upgrade prepare --to 4.7.10 --run <run-id>
+bin/upgrade analyze --to 4.7.10 --run <run-id>
 ```
 
 `analyze` fails when Mastodon changed code that the gem replaces or copies. That is
@@ -140,12 +143,13 @@ bin/upgrade plan --from 4.7.7 --to 4.7.10
 bin/upgrade prepare --to 4.7.10 --run <run-id>
 bin/upgrade analyze --to 4.7.10 --run <run-id>
 bin/upgrade verify --to 4.7.10 --run <run-id>
-bin/upgrade report --to 4.7.10 --run <run-id>
+bin/upgrade report --to 4.7.10 --run <run-id> --require-publishable <candidate-sha>
 ```
 
 `verify` takes about 15 minutes.
 
-- [ ] The verdict is `passed`.
+- [ ] The strict report exits zero. Check the full SHA, run ID, `candidate_check.passed`,
+      `publishable`, suite counts and pending reasons. The verdict is `passed`.
 - [ ] Let an AI assistant [explore the app in a browser](./ai-exploration.md), or do it by
       hand. Decide about every open finding.
 - [ ] Write `reports/report-4.7.10.md` from the [template](./reports/report-template.md)

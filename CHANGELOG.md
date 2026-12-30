@@ -15,6 +15,10 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ### Added
 
+- Shared development and upgrade instructions for Codex, Claude and Copilot.
+  Upgrade planning checks the tenant's locked gem against the release tag.
+  `bin/upgrade report --require-publishable SHA` checks a named run against a clean candidate.
+
 - Added `GET /api/v1/timelines/image_local_timeline` for public, image-only posts by local accounts. The endpoint uses a separate Redis feed and shuffles each page while preserving pagination cursors. Enable it per instance with `IMAGE_LOCAL_TIMELINE_ENABLED=true` and use `rake newsmast_mastodon:image_local_timeline:backfill` to include existing posts.
 
 ### Security

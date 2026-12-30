@@ -1,5 +1,7 @@
 # Branching and release policy
 
+> **This repository** follows [release flow](../../docs/release-flow.md). Branch from and open PRs into the intended `mastodon-X.Y.Z` line. Only the release workflow updates main. The generic examples below apply to other projects.
+
 How code branches, versions, and ships. This sits **above** WORKFLOW.md: WORKFLOW.md is how you build one ticket; this is how tickets become branches, versions, and releases. Daily ticket work (feature branch, PR, review) is unchanged either way.
 
 ---

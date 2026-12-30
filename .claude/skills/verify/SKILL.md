@@ -13,7 +13,7 @@ story, because CI also runs jobs this machine can't:
 | CI job | What it covers | Locally |
 | --- | --- | --- |
 | `test-postgres-subset` | Specs that need real Postgres behaviour | Only with a Postgres server and `DATABASE_URL` set |
-| `host-integration` | The gem's specs inside a real Mastodon host | Needs a Mastodon checkout; leave to CI |
+| `host-integration` | The gem's specs inside a real Mastodon host | Use the shared upgrade procedure for local strict host checks and confirm CI separately |
 | `override-drift` | Vendored overrides and replaced methods against upstream Mastodon | `bin/check-override-drift` and `bin/check-method-drift` with an upstream checkout |
 | `compatibility` | Migration idempotency and version sync | `bundle exec rspec spec/compatibility` |
 | `changelog-policy` | A `CHANGELOG.md` entry for changes under `app/`, `lib/`, `bin/`, `db/`, `spec/`, the Gemfile, gemspec, Rakefile or workflows | Read the diff |

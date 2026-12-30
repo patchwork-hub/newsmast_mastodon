@@ -5,9 +5,18 @@
 > Developers: start with the [AI upgrade guide](./ai-upgrade-guide.md), which
 > says how to run this with your tool and how to check the result.
 
-Inputs: `FROM` and `TO` Mastodon versions (for example `4.7.7` and `4.7.10`).
-If FROM is missing, read `mastodon_version_requirement` from
-`newsmast_mastodon.gemspec`. If TO is missing, ask.
+Confirm the issue, mode (plan, implement or verify), FROM, TO and intended
+host. Check status in both repositories. Verify tenant, remote, branch, HEAD,
+host version and Gemfile.lock revision. Resolve any disagreement before work.
+If no host is supplied, require an explicit FROM and label the run a gem
+rehearsal. Never infer a deployed version from the gemspec. Ask for missing
+inputs. During the [trial](reports/trial/README.md) the developer operates
+the CLI and shares redacted results. Never count a rehearsal as a release.
+
+**Plan only** permits only ignored run state and temporary files. No tracked
+edits, service startup, commits or remote writes. Preserve existing changes.
+Stop at each approval separately. A request to verify an existing candidate
+starts at Stage 3 only after confirming earlier approvals and scope.
 
 [`RUNBOOK.md`](./RUNBOOK.md) is the source of truth. This procedure is the
 order to work in, where to stop for the developer, and what evidence to
@@ -15,9 +24,9 @@ collect. When the two disagree, follow the runbook and say so in the report.
 
 ## Rules for the whole run
 
-- Work locally. Never push, tag, sign, publish, deploy or merge unless the
-  developer says so at STOP 3. Never migrate, reset or drop a database the
-  script did not create (`newsmast_upgrade_*`).
+- Work locally. Only a specific yes at STOP 3 authorizes pushing the work
+  branch and opening its PR. Maintainers own merge, tagging and release.
+  Never reset or migrate a database outside the run's isolated services.
 - Report what commands did, not what you expect. Quote counts from
   `summary.json` and the logs. A pending or skipped example is not a pass,
   and a gate nobody ran is "not run", never "passed".
@@ -46,10 +55,11 @@ collect. When the two disagree, follow the runbook and say so in the report.
    the gem origin (`git ls-remote --tags origin 'vFROM*'`) and the previous
    report's "Outstanding gates" are ticked. Anything open is a **blocker** in
    the new report, not an assumption.
-4. Create `reports/report-TO.md` from
-   [`reports/report-template.md`](./reports/report-template.md), add it to the
-   [reports README](./reports/README.md) table, and update the Release intake
-   block in the RUNBOOK. Fill in "Prepared with" (tool and model).
+4. Run `bin/check-upstream-releases`. Reconcile intermediate releases with the
+   official notes. Treat incomplete results as unresolved. Run
+   `bin/upgrade plan --from FROM --to TO [--host PATH]` and record the run ID.
+   Omit the optional host argument only for a rehearsal. Exit 3 is blocked.
+   Keep intake notes temporary until implementation is authorized.
 
 **STOP 1.** Show the versions, the security entries, any blockers, and that a
 throwaway database will be used. Ask the developer to confirm before
@@ -57,32 +67,44 @@ continuing.
 
 ## Stage 1: Impact analysis
 
-1. Run the checks that need no host:
+1. For plan mode use an existing pristine checkout with both tags. If absent,
+   report the missing evidence. Otherwise, for an authorized local upgrade,
+   use the plan's ID and run sequentially:
 
    ```bash
-   script/upgrade/local_host_check.sh --from FROM --to TO --only preflight,fetch,intake,method-drift,override-drift
+   bin/upgrade prepare --to TO --run ID --dry-run
+   bin/upgrade prepare --to TO --run ID
+   bin/upgrade analyze --to TO --run ID
    ```
 
-   It prints the workdir (default `~/.cache/newsmast-upgrade/TO`). Read
-   `<workdir>/intake.md` and `<workdir>/logs/*.log`.
-2. For every row of intake.md's hooked-files table and every drift finding,
+   The workdir is `tmp/upgrade/TO/ID/work`. Inspect intake.md and logs there.
+   Drift or compatibility failures can identify planned work. Report
+   environment blockers separately. On the pristine checkout run
+   `bin/check-upgrade-impact CHECKOUT --from FROM --to TO`. Exit 1 means
+   unresolved rows. Without reviewed decisions expect unknown advisory coverage.
+2. For every impact row, available intake hook and drift finding,
    diff upstream (`git -C <workdir>/pristine diff vFROM vTO -- <file>`) and
    read the gem's module beside it. Also cover what the drift check cannot
    (RUNBOOK Phase B.5, step 4, "Limits"): `include`d concerns, `class_eval`,
    callbacks, Chewy, Devise/Doorkeeper.
 3. Map each security entry to the gem code it touches (or "no gem code on
    this path", with the files you checked).
-4. Fill in the report's impact table: Compatible / Needs fix / Unknown, with
+4. Draft a temporary impact table: Compatible / Needs fix / Unknown, with
    the evidence for each.
 
 **STOP 2.** Show only the Needs fix and Unknown rows and the plan for each.
-Ask the developer to approve the plan.
+Ask the developer to approve the plan. In plan mode compare status against
+the initial snapshots and end here. Require explicit implementation scope
+before editing anything tracked.
 
 ## Stage 2: Gem changes
 
 1. Work on a `feat/mastodon-TO` branch, cut from the release line `mastodon-TO`,
    or from `mastodon-FROM` while a maintainer hasn't created it yet (RUNBOOK
    Phase C). Never commit to a `mastodon-…` branch, and never create one on GitHub.
+   Create `reports/report-TO.md` from [the template](reports/report-template.md),
+   update the reports index and runbook intake, and transfer the reviewed notes.
+   Record the assistant and model in the report.
 2. Bump the contract to `TO.0`: `lib/newsmast_mastodon/version.rb`, the
    gemspec's `mastodon_version_requirement`, the README compatibility section
    and a `CHANGELOG.md` section. Check with
@@ -98,47 +120,48 @@ Ask the developer to approve the plan.
    and the tests for each row that `bin/check-upgrade-impact` reports. CI's
    `regressions` job needs it. The verdict of a `needs-fix` row is the
    developer's: ask for it, and record their name only after they approved it.
-5. Commit in small steps on the branch. Do not push.
+5. Run focused tests and `script/check.sh`. Review staged and unstaged
+   changes. When authorized, commit and verify signatures. Otherwise wait
+   for the developer's clean candidate. Do not push.
 
 ## Stage 3: Local host test
 
-Run everything, with a development host prepared for Stage 4:
+Start a fresh plan after committing. Record the full candidate SHA, upstream
+tag SHA and new run ID. Substitute actual values for the placeholders below.
+Use the same host as intake. Run sequentially, never alongside standalone
+specs using the same SQLite file.
 
 ```bash
-script/upgrade/local_host_check.sh --from FROM --to TO --prepare-dev
+bin/upgrade plan --from FROM --to TO [--host PATH]
+bin/upgrade prepare --to TO --run ID
+bin/upgrade analyze --to TO --run ID
+bin/upgrade verify --to TO --run ID
+bin/upgrade status --to TO --run ID
+bin/upgrade report --to TO --run ID --require-publishable SHA
 ```
 
-This installs this gem checkout (`path:`) into a Mastodon `vTO` host, runs
-`newsmast_mastodon:install`, prepares a test database, runs the gem's
-migrations twice, boots the host, runs the gem's specs in strict host mode,
-and sets up a development database, JS dependencies and an admin account with
-an access token. Services are a throwaway PostgreSQL and Redis on Unix
-sockets. It takes a few minutes; run it in the foreground and wait for the
-verdict.
-
-- Do not run `bundle exec rspec` in the gem at the same time: both use the
-  same SQLite test database and fail with disk I/O errors.
-- Read `<workdir>/summary.md`. Copy the table into the report.
-- For each FAIL, read `logs/<step>.log` and classify it (RUNBOOK Phase E.9):
-  environment, upstream regression, gem regression or override drift. Fix gem
-  regressions (back to Stage 2) and re-run only what is needed with
-  `--only <steps>`.
-- Environment failures you cannot fix (Ruby or Node not installed, a sandbox
-  that blocks PostgreSQL shared memory or local sockets) go to the developer
-  with the exact command to run in their own terminal. Don't work around
-  them.
-- List every pending example in `host-specs` (`logs/host-specs.json`) with
-  its reason. Each one is either justified in the report or a task.
-- Also run the upstream specs for each security fix with the gem loaded, from
-  `<workdir>/host`:
-  `source <workdir>/env.sh && RAILS_ENV=test DB_NAME=newsmast_upgrade_<TO with _ for .> bundle exec rspec <upstream spec files>`.
+- Resume an interrupted run only for unchanged inputs using status and its
+  suggested command. After a candidate change start a new plan. Record
+  failures, stale or skipped steps, blockers and the logs under
+  `tmp/upgrade/TO/ID/work/logs`. Exit 3 is blocked.
+- Inspect report.json for matching run ID, target, gem commit, host pin,
+  candidate_check.passed, passed verdict, publishable true and both computed
+  gates ready. Plain report generation can succeed with unresolved checks.
+  Record counts and every pending reason from the suite JSON files.
+- Recheck the impact matrix using `--decisions` with the reviewed file and
+  `--evidence engine=PATH` and `--evidence upstream=PATH` with matching
+  RSpec JSON. Run upstream regressions in the isolated host per RUNBOOK.
+  Record missing coverage and what still needs CI. Never substitute local
+  results for required CI jobs.
 
 ## Stage 4: Feature confirmation
 
-The developer starts the server, since it runs until stopped:
+Use the candidate run's workdir. The developer starts the local test server
+with [the exploration instructions](ai-exploration.md), including synthetic
+accounts. Keep each run's output separate.
 
 ```bash
-<workdir>/start-dev.sh
+script/explore/start.sh --to TO --workdir tmp/upgrade/TO/ID/work --out tmp/explore/TO/ID
 ```
 
 Wait until `http://localhost:3000` answers. Then:
@@ -157,15 +180,18 @@ Wait until `http://localhost:3000` answers. Then:
    banned-keyword search, admin dashboard and the disabled-moderator denial,
    deep links, and one check per security entry.
    - With a browser tool, follow [Exploring an upgrade](./ai-exploration.md)
-     instead: the developer starts `script/explore/start.sh` in place of
-     `start-dev.sh`, and you work through its missions and the checklist items
+     and work through its missions and the checklist items
      they leave out. The password in `dev-credentials.env` is test data on
      localhost, so it may be typed into the local login form.
      `script/explore/exploration.rb check` must have no `MISSING` line.
    - Without one, give the developer the checklist and record their results.
    Record pass, fail or "not testable locally" (LDAP/SSO, ES-backed search)
    with the reason.
-3. Fill in the report's feature table and set its status line.
+3. Record feature results and perform a separate read-only review against
+   the release line. Check each baseline change, regression and approval.
+   Recheck status after exploration. If anything went stale, rerun before
+   claiming readiness. Keep evidence tied to the tested SHA and distinguish
+   any subsequent documentation commit. Require CI for the final PR head.
 
 **STOP 3.** Give the developer the verdict, the counts, every fail or not-run
 item and the report path. Ask whether to open the pull request into
@@ -184,4 +210,4 @@ Do not do any of this; list it for the developer at the end:
   staging and production follow RUNBOOK Phases F and G.
 
 When finished, stop the services:
-`script/upgrade/local_host_check.sh --to TO --stop-services`.
+`script/upgrade/local_host_check.sh --to TO --workdir tmp/upgrade/TO/ID/work --stop-services`.
