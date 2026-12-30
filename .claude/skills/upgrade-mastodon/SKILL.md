@@ -15,9 +15,10 @@ uses, so change the procedure there, not here.
 
 Notes for Claude Code:
 
+- Follow the shared `bin/upgrade` run ID and approval rules. Plan mode never edits tracked files.
 - Keep the user's task list current: one item per stage.
 - Commands that need the user's own environment (`gpg` signing, `gh`, a
-  PostgreSQL the sandbox can't start, `start-dev.sh`) run in the user's
+  PostgreSQL the sandbox can't start, `script/explore/start.sh`) run in the user's
   Terminal panel, not in the sandbox. Show the exact command first.
 - For Stage 4, use the built-in browser for the UI smoke checks.
 - At each STOP, end the turn with the one question the procedure names.

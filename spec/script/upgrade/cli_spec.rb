@@ -156,10 +156,96 @@ RSpec.describe NewsmastUpgrade::CLI do
 
         expect(upgrade("plan", "--from", "4.7.7", "--to", "4.7.8", "--host", host)).to eq(3)
         expect(out.string).to include("BLOCKER: The host runs Mastodon 4.7.6, not --from 4.7.7",
-                                      %(The host pins gem "newsmast_mastodon", git: "x", tag: "v4.7.6.1"))
+                                      "Gemfile must pin")
         expect([ git(@gem, "status", "--porcelain"), git(host, "status", "--porcelain") ]).to eq(before)
         expect(state.dig("inputs", "host", "commit")).to eq(git(host, "rev-parse", "HEAD").strip)
       end
+    end
+  end
+
+  describe "tenant baseline" do
+    let(:repo) { "https://github.com/patchwork-hub/newsmast_mastodon.git" }
+    let(:revision) { git(@gem, "rev-parse", "HEAD").strip }
+
+    def plan_host
+      upgrade("plan", "--from", "4.7.7", "--to", "4.7.8", "--host", @host)
+    end
+
+    before do
+      @host = File.join(@gem, "tmp/tenant")
+      FileUtils.mkdir_p(File.join(@host, "lib/mastodon"))
+      git(@host, "init", "-q")
+      File.write(File.join(@host, "lib/mastodon/version.rb"), "def major\n4\nend\ndef minor\n7\nend\ndef patch\n7\nend\n")
+      File.write(File.join(@host, "Gemfile"), %(gem "newsmast_mastodon",\n  git: "#{repo}", tag: "v4.7.7.1"\n))
+      File.write(File.join(@host, "Gemfile.lock"), <<~LOCK)
+        GIT
+          remote: #{repo}
+          revision: #{revision}
+          tag: v4.7.7.1
+          specs:
+            newsmast_mastodon (4.7.7.1)
+      LOCK
+      git(@host, "add", "-A")
+      git(@host, "commit", "-qm", "host")
+    end
+
+    it "checks a multiline declaration and records the resolved pin" do
+      expect(plan_host).to eq(0)
+      expect(state.fetch("host_pin")).to include("version" => "4.7.7.1", "revision" => revision, "repository" => repo)
+      File.delete(File.join(@host, "Gemfile.lock"))
+      upgrade("report", "--to", "4.7.8")
+      expect(report.fetch("blockers").join).to include("Gemfile.lock")
+    end
+
+    it "blocks missing locks and branch pins" do
+      File.delete(File.join(@host, "Gemfile.lock"))
+      expect(plan_host).to eq(3)
+      File.write(File.join(@host, "Gemfile"), %(gem "newsmast_mastodon", git: "#{repo}", branch: "main"))
+      expect(plan_host).to eq(3)
+      expect(out.string).to include("Gemfile must pin")
+    end
+
+    it "rejects stale revisions, mismatched versions and other forks without logging their URLs" do
+      path = File.join(@host, "Gemfile.lock")
+      original = File.read(path)
+      { revision => "a" * 40, "(4.7.7.1)" => "(4.7.7.0)", repo => "https://example.org/private-source" }.each do |from, to|
+        File.write(path, original.sub(from, to))
+        expect(plan_host).to eq(3)
+      end
+      expect(out.string).not_to include("private-source")
+    end
+  end
+
+  describe "strict candidate report" do
+    before do
+      %w[compat-specs gem-specs host-specs].each do |step|
+        outcomes[step] = { "status" => "passed", "counts" => { "examples" => 2, "failures" => 0, "pending" => 1 } }
+      end
+    end
+
+    it "rejects a pending-only host suite even if a runner reports success" do
+      upgrade("plan", "--from", "4.7.7", "--to", "4.7.8")
+      outcomes["host-specs"]["counts"]["pending"] = 2
+      pass_everything
+      sha = git(@gem, "rev-parse", "HEAD").strip
+      expect(upgrade("report", "--to", "4.7.8", "--run", run_id, "--require-publishable", sha)).to eq(3)
+      expect(report.fetch("candidate_check")).to include("passed" => false, "problem" => /host-specs/)
+    end
+
+    it "requires a named run and the verified candidate, preserving normal report generation" do
+      upgrade("plan", "--from", "4.7.7", "--to", "4.7.8")
+      sha = git(@gem, "rev-parse", "HEAD").strip
+      args = [ "report", "--to", "4.7.8", "--require-publishable", sha ]
+      expect(upgrade(*args)).to eq(2)
+      args += [ "--run", run_id ]
+      expect(upgrade(*args)).to eq(3)
+      expect(report.fetch("publishable")).to be(false)
+      pass_everything
+      expect(upgrade(*args)).to eq(0)
+      expect(upgrade(*args.map { |arg| arg == sha ? "a" * 40 : arg })).to eq(3)
+      git(@gem, "commit", "--allow-empty", "-qm", "new candidate")
+      pass_everything
+      expect(upgrade(*args.map { |arg| arg == sha ? git(@gem, "rev-parse", "HEAD").strip : arg })).to eq(3)
     end
   end
 
@@ -412,7 +498,7 @@ RSpec.describe NewsmastUpgrade::CLI do
         git(host, "add", "-A")
         git(host, "commit", "-qm", "host")
         upgrade("plan", "--to", "4.7.8", "--host", host)
-        expect(out.string).to include("https://[REDACTED]@github.com/x/y.git")
+        expect(out.string).to include("Gemfile must pin")
         expect(out.string + File.read(File.join(@gem, "tmp/upgrade/4.7.8", run_id, "state.json"))).not_to include("ghp_s3cret")
       end
     end
