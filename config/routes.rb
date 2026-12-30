@@ -11,8 +11,20 @@ NewsmastMastodon::Engine.routes.draw do
         as: :asset_links
   end
 
+  # Mastodon's sign-out sends the browser here (Concerns::CamfedCognitoLogout).
+  get "/auth/cognito/logout", to: "auth/cognito_logouts#show"
+
   namespace :api, defaults: { format: "json" } do
     namespace :v1 do
+      namespace :camfed do
+        post "session", to: "sessions#create"
+        post "provision", to: "provisions#create"
+        get "usernames/:username/availability", to: "usernames#availability"
+        post "members/:sub/role", to: "members#role"
+        post "members/:sub/suspend", to: "members#suspend"
+        delete "members/:sub", to: "members#destroy"
+      end
+
       # --- accounts ---
       resources :custom_passwords, only: %i[create update] do
         collection do
@@ -109,6 +121,10 @@ NewsmastMastodon::Engine.routes.draw do
         #   /api/v1/timelines/instances_timeline?domain=mastodon.social
         #   /api/v1/timelines/instances_timeline?domain=mastodon.social,mastodon.beer
         get "instances_timeline", to: "instances_timeline#show", as: :instances_timeline
+
+        # Independently enabled local video and image timelines
+        get "video_local_timeline", to: "video_local_timeline#show", as: :video_local_timeline
+        get "image_local_timeline", to: "image_local_timeline#show", as: :image_local_timeline
       end
 
       namespace :custom_statuses do

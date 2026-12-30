@@ -74,6 +74,8 @@ sw:
         password_updated: Nenosiri limesasishwa
         pending_badge_removed: 'Beji ya "Hali: Inasubiri" imeondolewa'
         pending_badge_not_found: 'Mtumiaji huyu hana beji ya "Hali: Inasubiri"'
+        pending_role_removed: Jukumu la Inasubiri limeondolewa
+        pending_role_not_found: Mtumiaji huyu hana jukumu la Inasubiri
     domain:
       messages:
         dns_verified: DNS imesanidiwa ipasavyo

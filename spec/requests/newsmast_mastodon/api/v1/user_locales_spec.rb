@@ -16,8 +16,20 @@ RSpec.describe "NewsmastMastodon Api V1 UserLocales", type: :request do
     require_host!
     post "/api/v1/user_locales",
       headers: headers,
-      params: { locale: "en" }
+      params: { lang: "cy" }
 
-    expect(response.status).to be_between(200, 422)
+    expect(response).to have_http_status(:ok)
+    expect(user.reload.locale).to eq("cy")
+  end
+
+  it "POST /api/v1/user_locales keeps the preference when the locale is unknown" do
+    require_host!
+    user.update!(locale: "cy")
+    post "/api/v1/user_locales",
+      headers: headers,
+      params: { lang: "xx-unknown" }
+
+    expect(response).to have_http_status(:bad_request)
+    expect(user.reload.locale).to eq("cy")
   end
 end

@@ -1,0 +1,117 @@
+# What was found when exploring Mastodon 4.7.9 with the gem in a browser.
+# How to fill it in: docs/internal/mastodon-upgrade/ai-exploration.md
+mastodon: "4.7.9"
+explored_on: "2026-12-16"
+explored_by: "Claude, on a local development server"
+
+findings:
+  - title: A reply to a local only post was sent to other servers, unless the author changed the choice by hand
+    mission: local-only
+    cause: gem
+    status: fixed
+    test: spec/browser/composer_spec.rb
+  - title: A local only post that was deleted and redrafted was sent to other servers
+    mission: local-only
+    cause: gem
+    status: fixed
+    test: spec/browser/composer_spec.rb
+  - title: The form to edit a local only post called it "Federated"
+    mission: local-only
+    cause: gem
+    status: fixed
+    test: spec/browser/composer_spec.rb
+  - title: A filtered word was not found next to punctuation, such as "casino!" or "(casino)"
+    mission: filters
+    cause: gem
+    status: fixed
+    test: spec/models/concerns/status_concern_spec.rb
+  - title: A filtered word that is added by editing a post is not filtered
+    mission: filters
+    cause: gem
+    status: open
+  - title: Other servers and visitors can read a local only post by its address, in the author's outbox and in the RSS feed. It is only never sent to them
+    mission: visitor
+    cause: gem
+    status: open
+  - title: The sign-in page answers with an error (500) to a visitor who was sent there from /sidekiq or /pghero. Mastodon's own code, which the gem does not change
+    mission: administration
+    cause: mastodon
+    status: open
+  - title: The admin account that the upgrade tools create on a new database waited for approval, and could do nothing
+    mission: administration
+    cause: tools
+    status: fixed
+    test: script/upgrade/local_host_check.sh # The dev-admin step now stops unless the account can be used.
+
+known_log_problems:
+  - pattern: undefined method 'authenticate!' for nil
+    reason: The finding about the sign-in page after /sidekiq
+  - pattern: Completed 500 Internal Server Error
+    reason: The same finding. Both are requests for the sign-in page after /sidekiq and /pghero
+
+missions:
+  - id: composer
+    verdict: passed
+    tried: Public and local only posts, a text with an emoji code, an edit, a redraft, the limit of 2000 characters in the counter
+    not_tried: A poll, a picture, a content warning, autocomplete and the edit history. spec/browser covers pictures, the limit and edits
+    screenshots: [composer-post.jpg]
+  - id: local-only
+    verdict: problem
+    tried: Posted, looked for the mark on the post's page, replied, redrafted and edited. After the fix, replied again; the next post was "Federated" again
+    not_tried: Boosting and quoting a local only post
+    screenshots: [local-only-reply-before.jpg, local-only-redraft-before.jpg, local-only-reply-fixed.jpg]
+  - id: threads
+    verdict: passed
+    tried: Replies in a thread, favourite and undo, bookmark, the boost menu, redraft
+    not_tried: Quoting (the test posts did not allow it; they do now), and deleting in the middle of a thread
+    screenshots: [threads.jpg, threads-actions.jpg]
+  - id: feeds
+    verdict: passed
+    tried: Home, public, local, a list, a hashtag, a profile and the empty trending page. New posts of one's own arrive at once
+    not_tried: Posts of another account arriving live, and loading older posts. spec/browser covers a live post
+    screenshots: [feeds-home.jpg]
+  - id: filters
+    verdict: problem
+    tried: The filtered word in capitals, in a longer word, as a hashtag, next to punctuation and added by an edit, in the public feed as a user and as a visitor. A hashtag that is turned off
+    not_tried: A filter of one's own in the preferences
+    screenshots: [filters-hashtag-refused.jpg, filters-punctuation-before.jpg]
+  - id: search
+    verdict: not_explored
+    tried: Only a search for odd characters, which found nothing and broke nothing. The page for a name had not loaded when it was read
+    not_tried: Accounts, hashtags and addresses. spec/browser covers the search for accounts
+    screenshots: []
+  - id: notifications
+    verdict: passed
+    tried: A reply, a private mention, a follow and a favourite in the list, and the private mentions page
+    not_tried: The filters, boosts and finished polls
+    screenshots: [notifications.jpg]
+  - id: account
+    verdict: passed
+    tried: Signed up, confirmed with the mail, reached the welcome page, asked for a password mail
+    not_tried: Setting the new password, two-factor authentication and changing the profile. spec/browser covers changing the password
+    screenshots: [account-signup.jpg, account-mail.jpg]
+  - id: moderation
+    verdict: passed
+    tried: The open report with its post, and every page of the menu. Roles and server settings refuse a moderator (403), /sidekiq is hidden (404)
+    not_tried: Acting on a report, hiding an account and turning off a hashtag
+    screenshots: [moderation-report.jpg]
+  - id: administration
+    verdict: problem
+    tried: The dashboard and the 35 pages of the menu as the owner, with /sidekiq and /pghero. All open, and no text is missing
+    not_tried: Changing a setting
+    screenshots: [administration-dashboard.jpg]
+  - id: visitor
+    verdict: problem
+    tried: A profile, a local only post and its machine-readable forms, the about and explore pages. The admin pages ask to sign in
+    not_tried: A private post
+    screenshots: [visitor-phone-light.jpg]
+  - id: appearance
+    verdict: passed
+    tried: A phone's width in light mode, the desktop in dark mode, the sign-in page in Burmese
+    not_tried: The advanced interface with columns, and the composer in another language
+    screenshots: [visitor-phone-light.jpg, appearance-burmese.jpg]
+  - id: this-release
+    verdict: passed
+    tried: "A post with a hashtag of 630 characters (Mastodon #42329) is published, and the hashtag is left out"
+    not_tried: The redirect fix and the checks for disabled users, which have their own tests in CI
+    screenshots: [release-long-hashtag.jpg]

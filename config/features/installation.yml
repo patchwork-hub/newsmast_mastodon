@@ -1,0 +1,53 @@
+id: installation
+title: Installation and app links
+owner: "@TheNewsmastFoundation/newsmast"
+criticality: high
+covers:
+  routes:
+    well_known/deep_links: [ apple_app_site_association, asset_links ]
+  modules:
+    - "ActiveRecord::Migration::Current < NewsmastMastodon::MigrationCompatibility"
+    - "ActiveRecord::Tasks::DatabaseTasks.singleton_class < NewsmastMastodon::SchemaLoadMigrations"
+scenarios:
+  - id: INST-001
+    expected: Mastodon starts only when the gem's files are installed.
+    required_suites: [ standalone_spec ]
+    cases:
+      - id: INST-001.1
+        suite: standalone_spec
+        file: spec/lib/newsmast_mastodon/installation_guard_spec.rb
+        name: "NewsmastMastodon::InstallationGuard allows boot when the marker and required files are present"
+      - id: INST-001.2
+        suite: standalone_spec
+        file: spec/lib/newsmast_mastodon/installation_guard_spec.rb
+        name: "NewsmastMastodon::InstallationGuard raises when the host app has not completed installation"
+
+  - id: INST-002
+    expected: A new Mastodon gets all of the gem's migrations.
+    required_suites: [ host_spec ]
+    cases:
+      - id: INST-002.1
+        suite: host_spec
+        file: spec/integration/migrations_spec.rb
+        name: "Engine migrations ActiveRecord::Migration.check_all_pending! passes after maintain_test_schema!"
+
+  - id: INST-003
+    expected: The gem's changes are added to methods that Mastodon still has.
+    required_suites: [ host_spec ]
+    cases:
+      - id: INST-003.1
+        suite: host_spec
+        file: spec/integration/prepend_concerns_spec.rb
+        name: Concern prepends adds only to methods that Mastodon still has
+      - id: INST-003.2
+        suite: host_spec
+        file: spec/integration/prepend_concerns_spec.rb
+        name: Concern prepends loads the host Chewy index classes from the files installed by the engine
+
+  - id: INST-004
+    expected: Phones open the server's links in the mobile apps.
+    required_suites: [ host_request ]
+    gaps:
+      - suite: host_request
+        reason: No test calls this yet.
+        expires: 2027-03-31

@@ -26,6 +26,32 @@ RSpec.describe "script/ci/use_local_gem_in_host.rb" do
     expect(result.errors.map(&:message)).to be_empty
   end
 
+  describe "--release" do
+    def pin(tag)
+      Dir.mktmpdir do |host_root|
+        path = File.join(host_root, "Gemfile")
+        File.write(path, %(source "https://rubygems.org"\ngem "rails"\n))
+        _out, _err, status = Open3.capture3(RbConfig.ruby, script, host_root, "--release", *tag)
+        [ status.success?, File.read(path) ]
+      end
+    end
+
+    it "pins the released tag from the official repository" do
+      ok, gemfile = pin("v4.7.6.0")
+
+      expect(ok).to be(true)
+      expect(gemfile).to end_with(%(gem "newsmast_mastodon", git: "https://github.com/patchwork-hub/newsmast_mastodon.git", tag: "v4.7.6.0"\n))
+    end
+
+    it "refuses anything but a release tag and leaves the Gemfile alone" do
+      [ nil, "main", "v4.7.6", %(v4.7.6.0", branch: "x) ].each do |tag|
+        ok, gemfile = pin(tag)
+        expect(ok).to be(false)
+        expect(gemfile).not_to include("newsmast_mastodon")
+      end
+    end
+  end
+
   it "replaces a single-line entry" do
     output = rewrite(<<~RUBY)
       source "https://rubygems.org"

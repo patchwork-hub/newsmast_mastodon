@@ -39,6 +39,17 @@ RSpec.describe NewsmastMastodon::Concerns::StatusConcern, type: :model do
     expect(obj.search_word_in_status("missing")).to be false
   end
 
+  it "#search_word_in_status finds the word next to punctuation, and only as a word of its own" do
+    found = lambda do |text|
+      Struct.new(:text).new(text).extend(described_class).search_word_in_status("casino")
+    end
+
+    [ "Casino", "the casino.", "Come to the CASINO! Now", "a casino?", "(casino)", '"casino"', "“casino”", "casino: win",
+      "my casino’s open", "<p>casino</p><p>more</p>" ].each { |text| expect(found.call(text)).to(be(true), text) }
+    [ "casinos", "mycasino", "#casino", "@casino", "https://example.com/casino", "casino-royale" ]
+      .each { |text| expect(found.call(text)).to(be(false), text) }
+  end
+
   it "#boost_posts_enabled? is false when env var unset" do
     obj = Object.new
     obj.extend(described_class)

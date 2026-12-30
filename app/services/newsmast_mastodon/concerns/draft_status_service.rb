@@ -17,6 +17,11 @@ module NewsmastMastodon
     # A draft takes the `process_status!` branch (scheduling wins if both are
     # given), is persisted as a NewsmastMastodon::DraftedStatus, and skips all
     # post-processing (no distribution, notifications, trends, etc.).
+    #
+    # `options[:replaced_draft]` is the draft that the new record takes the place
+    # of, when a draft is edited or published. It is removed in the transaction
+    # that saves the new record, so a rejected edit or post leaves it as it was.
+    # Upstream queues the delivery jobs after that, once the post is committed.
     module DraftStatusService
       extend ActiveSupport::Concern
 
@@ -25,6 +30,8 @@ module NewsmastMastodon
       def preprocess_attributes!
         super
         @drafted = @options[:drafted]
+        # Removed from the options because `scheduled_options` saves them.
+        @replaced_draft = @options.delete(:replaced_draft)
       end
 
       def drafted?
@@ -32,9 +39,39 @@ module NewsmastMastodon
       end
 
       def process_status!
-        return draft_status! if drafted?
+        return replacing_draft { draft_status! } if drafted?
 
         super
+      rescue Antispam::SilentlyDrop
+        # A draft that stays behind would tell the author that the post was dropped.
+        @replaced_draft&.destroy!
+        raise
+      end
+
+      def schedule_status!
+        replacing_draft { super }
+      end
+
+      # A post removes the draft itself when it is saved (StatusConcern). A
+      # transaction around all of `process_status!` would also undo what Mastodon
+      # did before it rejected the post, such as saving a remote account that
+      # is mentioned for the first time.
+      def status_attributes
+        return super if drafted? || scheduled? || @replaced_draft.nil?
+
+        super.merge(replaced_draft: @replaced_draft)
+      end
+
+      # For a new draft or a scheduled post. The old draft goes first, so that it
+      # doesn't count towards the draft limits. `lock!` raises RecordNotFound when
+      # another request already replaced it.
+      def replacing_draft
+        return yield if @replaced_draft.nil?
+
+        ApplicationRecord.transaction do
+          @replaced_draft.lock!.destroy!
+          yield
+        end
       end
 
       def postprocess_status!

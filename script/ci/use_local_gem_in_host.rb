@@ -4,6 +4,10 @@
 # code in this repository instead of whatever version the host Gemfile pins.
 #
 # Usage: ruby script/ci/use_local_gem_in_host.rb <host_root> <gem_root>
+#        ruby script/ci/use_local_gem_in_host.rb <host_root> --release vX.Y.Z.N
+#
+# With --release the host pins that released tag instead, as a deployed host
+# does. The upgrade job builds the previous version this way.
 #
 # Replaces the `gem "newsmast_mastodon", ...` entry in <host_root>/Gemfile with
 # a `path:` entry, or appends one if the host doesn't list the gem. Run
@@ -19,14 +23,24 @@
 
 require "prism"
 
-host_root, gem_root = ARGV
-abort("Usage: #{$PROGRAM_NAME} <host_root> <gem_root>") if host_root.to_s.empty? || gem_root.to_s.empty?
+require_relative "../../lib/newsmast_mastodon/install_instructions"
+
+host_root, gem_root, release = ARGV
+pin_release = gem_root == "--release"
+if host_root.to_s.empty? || gem_root.to_s.empty? || (pin_release && !release.to_s.match?(/\Av\d+(\.\d+){3}\z/))
+  abort("Usage: #{$PROGRAM_NAME} <host_root> (<gem_root> | --release vX.Y.Z.N)")
+end
 
 gemfile = File.join(host_root, "Gemfile")
 abort("Host Gemfile not found: #{gemfile}") unless File.file?(gemfile)
 
-gem_path = File.expand_path(gem_root)
-replacement = "gem \"newsmast_mastodon\", path: #{gem_path.inspect}"
+origin = pin_release ? "release #{release}" : File.expand_path(gem_root)
+replacement =
+  if pin_release
+    NewsmastMastodon::InstallInstructions.gemfile_pin(release.delete_prefix("v"))
+  else
+    "gem \"newsmast_mastodon\", path: #{origin.inspect}"
+  end
 
 source = File.binread(gemfile)
 result = Prism.parse(source)
@@ -119,4 +133,4 @@ rewritten = Prism.parse(output)
 abort("Rewritten Gemfile does not parse: #{rewritten.errors.map(&:message).join("; ")}") unless rewritten.success?
 
 File.binwrite(gemfile, output)
-puts "Host Gemfile now uses newsmast_mastodon from #{gem_path}#{in_place ? "" : " (added at the top level)"}"
+puts "Host Gemfile now uses newsmast_mastodon from #{origin}#{in_place ? "" : " (added at the top level)"}"

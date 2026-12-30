@@ -1,7 +1,8 @@
 module NewsmastMastodon::Api::V1::Accounts
   class PatchworkSettingsController < ::Api::BaseController
     include ::NewsmastMastodon::Concerns::ApiResponseHelper
-    before_action -> { doorkeeper_authorize! :read, :write }
+    before_action -> { doorkeeper_authorize! :read, :write }, only: [ :leicester_news_notification, :article_notifications ]
+    before_action -> { doorkeeper_authorize! :write, :"write:accounts" }, except: [ :leicester_news_notification, :article_notifications ]
     before_action :require_user!
     before_action :set_account
     before_action :validate_or_set_app_name

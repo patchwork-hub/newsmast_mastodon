@@ -1,0 +1,193 @@
+# Mistakes that the tests of critical features have to notice.
+# script/ci/deliberate_faults.rb makes one at a time in a checkout of its own,
+# and runs `cases` in Mastodon: each of them has to fail. See
+# docs/testing/deliberate-faults.md.
+#
+#   change      what goes wrong for people
+#   file        a Ruby file of the gem
+#   from, to    the text to replace, which is in the file exactly once
+#   cases       cases of config/features, in the suites standalone_spec, host_spec or host_request
+faults:
+  # --- Local-only posts ---
+  - id: local-read-by-everyone
+    change: Visitors and other servers can read a local-only post.
+    file: app/lib/newsmast_mastodon/overrides/local_only.rb
+    from: return false if record.local_only? && !current_account&.local?
+    to: return false if record.local_only? && current_account&.suspended?
+    cases: [ LOCAL-001.1, LOCAL-001.3, LOCAL-001.7 ]
+  - id: local-read-by-remote-accounts
+    change: Accounts of other servers can read a local-only post, visitors can't.
+    file: app/lib/newsmast_mastodon/overrides/local_only.rb
+    from: return false if record.local_only? && !current_account&.local?
+    to: return false if record.local_only? && current_account.nil?
+    cases: [ LOCAL-001.3 ]
+  - id: local-hidden-from-everyone
+    change: Nobody can read a local-only post, not even on this server.
+    file: app/lib/newsmast_mastodon/overrides/local_only.rb
+    from: return false if record.local_only? && !current_account&.local?
+    to: return false if record.local_only?
+    cases: [ LOCAL-001.2, LOCAL-001.3 ]
+  - id: local-in-profiles
+    change: The posts of a profile show local-only posts to visitors and other servers.
+    file: app/lib/newsmast_mastodon/overrides/extended_account_statuses_filter.rb
+    from: scope.merge!(Status.without_local_only) unless current_account&.local?
+    to: scope
+    cases: [ LOCAL-002.1, LOCAL-002.3 ]
+  - id: local-in-public-feeds
+    change: The public feeds show local-only posts to visitors.
+    file: app/models/newsmast_mastodon/concerns/public_feed_concern.rb
+    from: "account&.local? ? scope : scope.without_local_only"
+    to: scope
+    cases: [ LOCAL-002.1 ]
+  - id: local-in-pinned-posts
+    change: Other servers get pinned local-only posts in full.
+    file: app/lib/newsmast_mastodon/overrides/local_only.rb
+    from: item.is_a?(Status) && item.local_only?
+    to: item.is_a?(Status) && item.nil?
+    cases: [ LOCAL-002.4 ]
+  - id: local-in-replies
+    change: Other servers get local-only replies to a federated post.
+    file: app/lib/newsmast_mastodon/overrides/local_only.rb
+    from: "@replies = @replies.without_local_only"
+    to: "@replies = @replies"
+    cases: [ LOCAL-002.5 ]
+  - id: local-edit-is-sent
+    change: The edit of a local-only post, and the results of its poll, are sent to other servers.
+    file: app/lib/newsmast_mastodon/overrides/local_only.rb
+    from: "return if Status.exists?(id: status_id, local_only: true)"
+    to: "return if Status.exists?(id: status_id, local_only: nil)"
+    cases: [ LOCAL-003.1 ]
+  - id: local-post-is-queued
+    change: A new local-only post is queued for other servers.
+    file: app/services/newsmast_mastodon/overrides/post_status_service_extension.rb
+    from: ActivityPub::DistributionWorker.perform_async(@status.id) unless @status.local_only?
+    to: ActivityPub::DistributionWorker.perform_async(@status.id)
+    cases: [ LOCAL-003.3 ]
+  - id: local-reply-is-public
+    change: A reply to a local-only post is sent to other servers when the app says nothing about it.
+    file: app/services/newsmast_mastodon/overrides/post_status_service_extension.rb
+    from: return true if in_reply_to&.local_only
+    to: return false if in_reply_to&.local_only
+    cases: [ LOCAL-004.7 ]
+  - id: local-boost-is-public
+    change: The boost of a local-only post isn't local-only itself.
+    file: app/models/newsmast_mastodon/concerns/status_concern.rb
+    from: self.local_only = reblog.local_only if reblog?
+    to: self.local_only = false if reblog?
+    cases: [ LOCAL-004.7 ]
+
+  # --- Brand accounts ---
+  - id: brand-always-on
+    change: Owners are recorded and shown although the setting is off.
+    file: lib/newsmast_mastodon/brand_account_ownership_config.rb
+    from: ActiveModel::Type::Boolean.new.cast(ENV.fetch("BRAND_ACCOUNT_OWNERSHIP_ENABLED", "false")) == true
+    to: ENV.fetch("BRAND_ACCOUNT_OWNERSHIP_ENABLED", "false").present?
+    cases: [ BRAND-004.1, BRAND-004.2, BRAND-004.4, BRAND-004.5 ]
+  - id: brand-owner-without-name
+    change: Someone can vouch for an account without giving a name.
+    file: app/models/newsmast_mastodon/account_owner.rb
+    from: "validates :first_name, :last_name, presence: true, if: :authenticated_owner?"
+    to: "validates :first_name, :last_name, presence: true, if: :frozen?"
+    cases: [ BRAND-001.2, BRAND-002.2 ]
+  - id: brand-profile-half-saved
+    change: A profile change that is rejected still changes the owner.
+    file: app/controllers/newsmast_mastodon/concerns/accounts_update.rb
+    from: ApplicationRecord.transaction do
+    to: ApplicationRecord.then do
+    cases: [ BRAND-002.4 ]
+  - id: brand-owner-shown-when-suspended
+    change: The owner of a suspended account is still shown.
+    file: app/serializers/overrides/account_owner_serializer_extension.rb
+    from: " && !object.unavailable?"
+    to: ""
+    cases: [ BRAND-003.6 ]
+  - id: brand-owner-is-stale
+    change: Apps keep getting the old owner after a change.
+    file: app/models/newsmast_mastodon/account_owner.rb
+    from: "after_commit :expire_cache"
+    to: "after_commit :account_id"
+    cases: [ BRAND-003.8 ]
+
+  # --- Content filters ---
+  - id: filter-hides-nothing
+    change: Posts with a filtered word stay in the public feeds.
+    file: app/models/newsmast_mastodon/concerns/public_feed_concern.rb
+    from: "scope = scope.where.not(id: banned_ids) if banned_ids.any?"
+    to: "scope = scope.where.not(id: []) if banned_ids.any?"
+    cases: [ FILTER-005.1, FILTER-005.2, FILTER-005.3 ]
+  - id: filter-off-still-hides
+    change: Turning the filters off doesn't show the hidden posts again.
+    file: app/services/newsmast_mastodon/feed_service.rb
+    from: |2-
+            else
+              []
+    to: |2-
+            else
+              redis.zrange("excluded_status_ids", 0, -1)
+    cases: [ FILTER-005.6 ]
+  - id: filter-hides-older-posts
+    change: Turning a filter on hides posts from the time when it was off.
+    file: app/services/newsmast_mastodon/ban_status_service.rb
+    from: next unless server_setting&.value
+    to: next unless server_setting
+    cases: [ FILTER-005.6 ]
+  - id: filter-paused-keyword
+    change: A keyword that is turned off still hides posts.
+    file: app/services/newsmast_mastodon/ban_status_service.rb
+    from: select { |f| f["is_active"] }
+    to: select { |f| f.key?("is_active") }
+    cases: [ FILTER-005.7 ]
+  - id: filter-ignores-edits
+    change: A filtered word that is added by an edit stays visible.
+    file: app/services/newsmast_mastodon/overrides/update_status_service_extension.rb
+    from: "NewsmastMastodon::BanStatusWorker.perform_async(@status.id, { \"update\" => true })"
+    to: "@status.id"
+    cases: [ FILTER-002.1, FILTER-002.2 ]
+  - id: filter-ignores-hashtags
+    change: A filtered hashtag doesn't hide a post.
+    file: app/services/newsmast_mastodon/ban_status_service.rb
+    from: "if tag_ids.present?"
+    to: "if tag_ids.nil?"
+    cases: [ FILTER-002.2, FILTER-002.3 ]
+  - id: filter-inside-words
+    change: A keyword also matches inside another word.
+    file: app/models/newsmast_mastodon/concerns/status_concern.rb
+    from: "regex = /(?:^|"
+    to: "regex = /(?:^||"
+    cases: [ FILTER-004.1 ]
+
+  # --- Drafts ---
+  - id: draft-lost-when-rejected
+    change: The draft is gone when publishing or editing it is rejected.
+    file: app/services/newsmast_mastodon/concerns/draft_status_service.rb
+    from: "@replaced_draft = @options.delete(:replaced_draft)"
+    to: "@replaced_draft = @options.delete(:replaced_draft)&.then { |draft| draft.dup.tap { draft.destroy! } }"
+    cases: [ DRAFT-002.1, DRAFT-002.2, DRAFT-004.1 ]
+  - id: draft-stays-after-publishing
+    change: The draft is still there after it was published.
+    file: app/models/newsmast_mastodon/concerns/status_concern.rb
+    from: "before_create -> { replaced_draft.lock!.destroy! }, if: :replaced_draft"
+    to: "before_create -> { replaced_draft.lock! }, if: :replaced_draft"
+    cases: [ DRAFT-001.1 ]
+  - id: draft-published-twice
+    change: Two requests at the same time publish a draft twice.
+    file: app/models/newsmast_mastodon/concerns/status_concern.rb
+    from: "replaced_draft.lock!.destroy!"
+    to: "replaced_draft.destroy!"
+    cases: [ DRAFT-001.2 ]
+  - id: draft-edit-half-saved
+    change: The old draft is gone when saving its new version fails.
+    file: app/services/newsmast_mastodon/concerns/draft_status_service.rb
+    from: |2-
+              ApplicationRecord.transaction do
+                @replaced_draft.lock!.destroy!
+    to: |2-
+              ApplicationRecord.then do
+                @replaced_draft.lock!.destroy!
+    cases: [ DRAFT-004.1 ]
+  - id: draft-of-somebody-else
+    change: Someone can publish the draft of another account.
+    file: app/controllers/newsmast_mastodon/api/v1/drafted_statuses_controller.rb
+    from: "@status = current_account.patchwork_drafted_statuses.includes(:media_attachments).find(params[:id])"
+    to: "@status = NewsmastMastodon::DraftedStatus.includes(:media_attachments).find(params[:id])"
+    cases: [ DRAFT-007.1 ]

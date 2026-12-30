@@ -21,6 +21,11 @@ module NewsmastMastodon
                  dependent: :destroy,
                  class_name: "NewsmastMastodon::DraftedStatus"
 
+        has_one :patchwork_account_owner,
+                inverse_of: :account,
+                dependent: :destroy,
+                class_name: "NewsmastMastodon::AccountOwner"
+
         # Tag follows (via TagFollow model) — followed tags convenience association.
         has_many :followed_tags, through: :tag_follows, source: :tag
 

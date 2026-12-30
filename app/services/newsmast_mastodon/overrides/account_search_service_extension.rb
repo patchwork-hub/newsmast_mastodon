@@ -40,12 +40,12 @@ module NewsmastMastodon
         tsquery = Account.send(:generate_query_for_search, terms_for_query)
 
         if options[:following]
-          sql = local_only_sql(Account::Search::ADVANCED_SEARCH_WITH_FOLLOWING)
+          sql = local_only_sql(NewsmastMastodon::Concerns::AccountSearchConcern::ADVANCED_SEARCH_WITH_FOLLOWING)
           Account.find_by_sql([ sql, { id: account.id, limit: limit_for_non_exact_results, offset: offset, tsquery: tsquery } ]).tap do |records|
             ActiveRecord::Associations::Preloader.new(records: records, associations: [ :account_stat, { user: :role } ]).call
           end
         else
-          sql = local_only_sql(Account::Search::ADVANCED_SEARCH_WITHOUT_FOLLOWING)
+          sql = local_only_sql(NewsmastMastodon::Concerns::AccountSearchConcern::ADVANCED_SEARCH_WITHOUT_FOLLOWING)
           Account.find_by_sql([ sql, { id: account.id, limit: limit_for_non_exact_results, offset: offset, tsquery: tsquery } ]).tap do |records|
             ActiveRecord::Associations::Preloader.new(records: records, associations: [ :account_stat, { user: :role } ]).call
           end
@@ -56,7 +56,7 @@ module NewsmastMastodon
         return super unless @local_only
 
         tsquery = Account.send(:generate_query_for_search, terms_for_query)
-        sql = local_only_sql(Account::Search::BASIC_SEARCH_SQL)
+        sql = local_only_sql(NewsmastMastodon::Concerns::AccountSearchConcern::BASIC_SEARCH_SQL)
 
         Account.find_by_sql([ sql, { limit: limit_for_non_exact_results, offset: offset, tsquery: tsquery } ]).tap do |records|
           ActiveRecord::Associations::Preloader.new(records: records, associations: [ :account_stat, { user: :role } ]).call

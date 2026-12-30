@@ -1,0 +1,10 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# One command for a Mastodon upgrade cycle: plan, prepare, analyze, verify,
+# status and report. Run `bin/upgrade --help`, and see
+# docs/internal/mastodon-upgrade/RUNBOOK.md ("bin/upgrade").
+
+require_relative "../script/upgrade/cli"
+
+exit NewsmastUpgrade::CLI.start(ARGV)

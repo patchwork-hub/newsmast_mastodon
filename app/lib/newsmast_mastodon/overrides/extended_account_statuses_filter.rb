@@ -29,6 +29,7 @@ module NewsmastMastodon
         scope.merge!(hashtag_scope) if tagged?
         scope.merge!(only_reblogs_scope) if only_reblogs?
         scope.merge!(no_direct_statuses_scope) if exclude_direct_statuses?
+        scope.merge!(Status.without_local_only) unless current_account&.local?
 
         scope
       end

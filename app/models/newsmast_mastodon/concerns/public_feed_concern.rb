@@ -72,7 +72,8 @@ module NewsmastMastodon
       end
 
       def public_scope
-        Status.public_visibility.joins(:account).merge(Account.without_suspended.without_silenced)
+        scope = Status.public_visibility.joins(:account).merge(Account.without_suspended.without_silenced)
+        account&.local? ? scope : scope.without_local_only
       end
 
       def local_only_scope

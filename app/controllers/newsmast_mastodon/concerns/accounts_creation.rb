@@ -64,9 +64,8 @@ module NewsmastMastodon::Concerns::AccountsCreation
     user = User.find_by(email: account_params[:email])
     return unless user && defined?(CustomPasswordsMailer)
 
-    user.otp_secret = SecureRandom.random_number(10_000).to_s.rjust(4, "0")
-    user.save!
-    CustomPasswordsMailer.with(user: user).reset_password_confirmation.deliver_later
+    NewsmastMastodon::OtpGuard.new(user).new_code!(:token)
+    CustomPasswordsMailer.with(user: user, purpose: :token).reset_password_confirmation.deliver_later
   end
 
   def create_community_admin
@@ -81,6 +80,6 @@ module NewsmastMastodon::Concerns::AccountsCreation
   end
 
   def account_params
-    params.permit(:username, :email, :password, :agreement, :locale, :reason, :time_zone, :invite_code, :date_of_birth).merge(invitation_code: params[:invitation_code], skip_waitlist: params[:skip_waitlist])
+    params.permit(:username, :email, :password, :agreement, :locale, :reason, :time_zone, :invite_code, :date_of_birth, :brand_name, *NewsmastMastodon::AccountOwnershipService::PARAM_KEYS).merge(invitation_code: params[:invitation_code], skip_waitlist: params[:skip_waitlist])
   end
 end

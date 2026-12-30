@@ -25,9 +25,9 @@ Examples:
 - `4.7.6.0` is the first gem release for Mastodon `4.7.6`.
 - `4.7.7` is for Mastodon `4.7.7`.
 - `4.7.7.0` is the first gem release for Mastodon `4.7.7`.
+- `4.7.7.1` is a gem-only patch release, still for Mastodon `4.7.7`.
 
-The `4.7.7.0` compatibility line is in development; verify publication before
-pinning it in a host.
+Check that the GitHub Release of a version exists before pinning it in a host.
 
 ## Prerequisites
 
@@ -64,6 +64,12 @@ created either way.
 See [https://github.com/TheNewsmastFoundation/documentation/blob/main/newsmast-mastodon/configuration.md](https://github.com/TheNewsmastFoundation/documentation/blob/main/newsmast-mastodon/configuration.md)
 
 ## Contributing
+
+To change, upgrade or release the gem:
+
+* [Development setup and pull requests](CONTRIBUTING.md)
+* [Branch, version and release rules](docs/release-flow.md)
+* [Upgrade and release guide](docs/internal/mastodon-upgrade/GUIDE.md): from a new Mastodon version to production, step by step
 
 Our governance policies and contributor guides are located in our main documentation repo:
 

@@ -1,0 +1,14 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Reports what upstream Mastodon has released since the version this gem
+# targets (config/upstream_releases.yml). Report-only: reads the upstream
+# repository through the gh CLI and writes nothing remote.
+#
+# Exit status: 0 report complete, 1 a tag moved since the last snapshot
+# (review it), 2 invalid invocation or config, 3 the feed was incomplete
+# (never an all-clear).
+
+require_relative "../script/upstream/check_upstream_releases"
+
+exit CheckUpstreamReleases.run(ARGV.dup)

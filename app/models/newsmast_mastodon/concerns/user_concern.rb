@@ -33,12 +33,20 @@ module NewsmastMastodon
       private
 
       def validate_email_domain
+        return if camfed_signup?
+
         allowed_domains = ENV["ALLOWED_SIGNUP_EMAIL_DOMAIN"].split(",").map(&:strip).map(&:downcase)
         email_domain = email.to_s.split("@").last&.downcase
 
         return if allowed_domains.any? { |domain| email_domain == domain }
 
         errors.add(:email, "must be from an allowed domain: #{allowed_domains.join(', ')}")
+      end
+
+      def camfed_signup?
+        external? &&
+          created_by_application_id.present? &&
+          created_by_application_id.to_s == NewsmastMastodon::Camfed::Config.oauth_application_id
       end
 
       def create_user_settings
@@ -48,15 +56,8 @@ module NewsmastMastodon
 
         return if notification_emails.present?
 
-        # Only override host defaults when the env var is explicitly set.
-        # Without this guard, every newly created user would get all
-        # `notification_emails.*` flags forced to false, masking host defaults
-        # (e.g. `report: true`) and breaking specs/admin workflows that rely
-        # on them.
         env_value = ENV.fetch("DEFAULT_EMAIL_NOTIFICATIONS_ENABLED", nil)
-        return if env_value.nil?
-
-        enabled_notification  = env_value == "true"
+        enabled_notification = ActiveModel::Type::Boolean.new.cast(env_value) == true
         new_notification_settings = email_notification_attributes(enabled: enabled_notification)
         # Use update_columns-style skip-validations path: assign settings via
         # the virtual accessor and persist with validation disabled so this

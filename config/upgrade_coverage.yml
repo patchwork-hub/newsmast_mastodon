@@ -1,0 +1,127 @@
+# Which tests cover each area of behaviour, and which upstream files belong to
+# it. Read by bin/check-upgrade-impact and script/ci/check_coverage.rb.
+#
+# When an upgrade changes a file under an area's paths, the impact matrix gets
+# an `area:<name>` row that only these tests can resolve. CI's `regressions`
+# job runs the tests of every area on each upgrade, with the engine installed.
+#
+# A path entry is an engine spec. `suite: upstream` is one of Mastodon's own
+# specs (`host-core` runs all of them). A test that must fail on the previous
+# Mastodon can't render pages or mails: the frontend is built only for the
+# target version.
+# `scenarios` are the scenarios in config/features that show the area works.
+# What one release fixed belongs in
+# docs/internal/mastodon-upgrade/reports/impact-<version>.yml instead.
+areas:
+  auth:
+    scenarios: [ LOGIN-001, LOGIN-002, LOGIN-003, LOGIN-004, LOGIN-006, COG-006 ]
+    paths:
+      - app/controllers/auth/**/*
+      - app/controllers/oauth/**/*
+      - app/controllers/concerns/**/*{auth,session,challenge,two_factor}*
+      - app/models/{user,session_activation,login_activity,web_session}.rb
+      - app/models/concerns/user/**/*
+      - app/lib/access_*
+      - config/initializers/{devise,doorkeeper,omniauth,session_store,rack_attack*}.rb
+    tests:
+      - spec/controllers/newsmast_mastodon/concerns/client_credentials_authentication_spec.rb
+      - spec/requests/custom_passwords_spec.rb
+      - { suite: upstream, file: spec/requests/oauth/token_spec.rb }
+      - { suite: upstream, file: spec/requests/api/v1/apps_spec.rb }
+
+  registration:
+    scenarios: [ REG-001, REG-002, REG-004, BRAND-001, BRAND-002, ACCT-001 ]
+    paths:
+      - app/controllers/auth/{registrations,confirmations,setup}_controller.rb
+      - app/controllers/api/v1/{accounts_controller.rb,emails/**/*}
+      - app/services/app_sign_up_service.rb
+      - app/services/bootstrap_timeline_service.rb
+      - app/models/{invite,user}.rb
+      - app/validators/{email,blacklisted_email,unreserved_username,registration}*
+      - app/controllers/api/v1/accounts/credentials_controller.rb
+      - app/serializers/rest/{account,muted_account,partial_account}_serializer.rb
+    tests:
+      - spec/controllers/newsmast_mastodon/concerns/accounts_creation_spec.rb
+      - spec/services/newsmast_mastodon/overrides/app_sign_up_service_extension_spec.rb
+      - spec/services/newsmast_mastodon/account_ownership_service_spec.rb
+      - spec/requests/brand_account_ownership_spec.rb
+      - { suite: upstream, file: spec/services/app_sign_up_service_spec.rb }
+      - { suite: upstream, file: spec/requests/api/v1/accounts_spec.rb }
+
+  posting:
+    scenarios: [ POST-001, POST-002, POST-003, POST-005, LOCAL-003, LOCAL-004, DRAFT-001, DRAFT-002 ]
+    paths:
+      - app/controllers/api/v1/{statuses_controller.rb,statuses/**/*,media_controller.rb,scheduled_statuses_controller.rb}
+      - app/services/{post_status,update_status,remove_status,reblog,process_mentions,process_hashtags}_service.rb
+      - app/models/{status,media_attachment,scheduled_status}.rb
+      - app/models/concerns/status/**/*
+      - app/validators/status_*
+      - app/serializers/rest/{status,credential_account,instance}*
+    tests:
+      - spec/services/newsmast_mastodon/post_status_service_extension_spec.rb
+      - spec/services/newsmast_mastodon/update_status_service_extension_spec.rb
+      - spec/requests/drafted_statuses_spec.rb
+      - spec/requests/local_only_posts_spec.rb
+      - { suite: upstream, file: spec/services/post_status_service_spec.rb }
+      - { suite: upstream, file: spec/services/update_status_service_spec.rb }
+      - { suite: upstream, file: spec/requests/api/v1/statuses_spec.rb }
+
+  feeds:
+    scenarios: [ FEED-001, FEED-002, FEED-003, FEED-004, FEED-005, FILTER-001 ]
+    paths:
+      - app/controllers/api/v1/timelines/**/*
+      - app/lib/feed_manager.rb
+      - app/models/{feed,home_feed,list_feed,public_feed,tag_feed,link_feed}.rb
+      - app/models/trends/**/*
+      - app/services/{fan_out_on_write,precompute_feed}_service.rb
+      - app/workers/{feed_insert,regeneration,push_update}_worker.rb
+      - app/workers/fasp/**/*
+    tests:
+      - spec/models/concerns/feed_manager_concern_spec.rb
+      - spec/models/concerns/public_feed_concern_spec.rb
+      - spec/requests/feeds_spec.rb
+      - { suite: upstream, file: spec/lib/feed_manager_spec.rb }
+      - { suite: upstream, file: spec/models/public_feed_spec.rb }
+      - { suite: upstream, file: spec/models/tag_feed_spec.rb }
+      - { suite: upstream, file: spec/services/fan_out_on_write_service_spec.rb }
+
+  federation:
+    scenarios: [ FED-001, FED-002, LOCAL-002, LOCAL-003, FILTER-002 ]
+    paths:
+      - app/controllers/activitypub/**/*
+      - app/controllers/concerns/signature*
+      - app/helpers/json_ld_helper.rb
+      - app/lib/{activitypub,fasp}/**/*
+      - app/lib/{request,signed_request,signature_parser,webfinger}.rb
+      - app/lib/http_signature*
+      - app/models/{keypair,relay}.rb
+      - app/serializers/activitypub/**/*
+      - app/services/activitypub/**/*
+      - app/workers/activitypub/**/*
+      - lib/{json-ld,json-canonicalization}/**/*
+    tests:
+      - spec/integration/upstream_security_spec.rb
+      - spec/services/newsmast_mastodon/overrides/activity_create_relay_extension_spec.rb
+      - { suite: upstream, file: spec/lib/activitypub/linked_data_signature_spec.rb }
+      - { suite: upstream, file: spec/helpers/json_ld_helper_spec.rb }
+      - { suite: upstream, file: spec/requests/activitypub/inboxes_spec.rb }
+      - { suite: upstream, file: spec/services/activitypub/process_account_service_spec.rb }
+
+  moderation:
+    scenarios: [ ADMIN-001, ADMIN-002, FILTER-001, FILTER-003 ]
+    paths:
+      - app/controllers/{admin,api/v1/admin}/**/*
+      - app/controllers/api/v1/{collections,collection_items,reports}_controller.rb
+      - app/models/admin/**/*
+      - app/models/{account_warning,domain_block,report,user_role}.rb
+      - app/models/concerns/account/{suspensions,silences,sensitizes}.rb
+      - app/policies/**/*
+      - app/services/{suspend,unsuspend,delete}_account_service.rb
+      - app/workers/admin/**/*
+    tests:
+      - spec/requests/account_suspensions_spec.rb
+      - spec/services/newsmast_mastodon/ban_status_service_spec.rb
+      - { suite: upstream, file: spec/policies/account_policy_spec.rb }
+      - { suite: upstream, file: spec/policies/collection_policy_spec.rb }
+      - { suite: upstream, file: spec/requests/api/v1/collections_spec.rb }
+      - { suite: upstream, file: spec/requests/api/v1/admin/account_actions_spec.rb }

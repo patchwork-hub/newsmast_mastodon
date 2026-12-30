@@ -1,0 +1,20 @@
+# Which upstream Mastodon releases the release monitor
+# (.github/workflows/mastodon-release-monitor.yml, bin/check-upstream-releases)
+# reports on. Changing this file is a maintainer decision: review it like code.
+version: 1
+
+# The official upstream repository. Releases and tags are read from it only.
+repository: mastodon/mastodon
+
+# Release lines this gem follows (MAJOR.MINOR). A stable release on one of
+# them newer than the gemspec's mastodon_version_requirement is an upgrade
+# target. A newer line that is not listed is reported for review, never
+# treated as a target.
+tracked_lines:
+  - "4.7"
+
+# Older lines upstream still patches. Their releases (often backported
+# security fixes) are reported separately and are never upgrade targets.
+maintenance_lines:
+  - "4.6"
+  - "4.5"

@@ -129,3 +129,6 @@ published to RubyGems. Follow section 3 of
 [`docs/release-flow.md`](docs/release-flow.md) for the release pull request and
 tag, and [`docs/internal/mastodon-upgrade/release.md`](docs/internal/mastodon-upgrade/release.md)
 for verification and incident handling.
+
+To support a new Mastodon version, start with the
+[upgrade and release guide](docs/internal/mastodon-upgrade/GUIDE.md).

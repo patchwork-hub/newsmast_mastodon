@@ -1,0 +1,23 @@
+{
+  "name": "Release branches: security checks",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": { "include": ["refs/heads/mastodon-*"], "exclude": [] }
+  },
+  "bypass_actors": [],
+  "rules": [
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": false,
+        "do_not_enforce_on_create": true,
+        "required_status_checks": [
+          { "context": "CodeQL", "integration_id": 57789 },
+          { "context": "dependency-review", "integration_id": 15368 },
+          { "context": "lint-workflows", "integration_id": 15368 }
+        ]
+      }
+    }
+  ]
+}

@@ -17,20 +17,41 @@ inputs:
     description: Additional apt packages to install (space-separated)
     required: false
     default: ""
+  package-cache:
+    description: Name for a separate package cache, for a job that adds packages to it in a later step
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
+    # Without extra packages the download is tiny, so only the others are cached.
+    # A new runner image has other package versions and starts a new cache.
+    - name: Name the package cache
+      id: packages
+      if: ${{ inputs.extra-packages != '' }}
+      shell: bash
+      env:
+        EXTRA_PACKAGES: ${{ inputs.extra-packages }}
+        PACKAGE_CACHE_NAME: ${{ inputs.package-cache }}
+      run: |
+        list="$(sha256sum <<< "$PACKAGE_CACHE_NAME $EXTRA_PACKAGES" | cut -c1-16)"
+        echo "key=apt-${ImageOS}-${ImageVersion}-${list}" >> "$GITHUB_OUTPUT"
+
+    - name: Cache native dependencies
+      if: ${{ inputs.extra-packages != '' }}
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ${{ runner.temp }}/apt-packages
+        key: ${{ steps.packages.outputs.key }}
+
     - name: Install native dependencies
       shell: bash
       env:
         EXTRA_PACKAGES: ${{ inputs.extra-packages }}
+        PACKAGE_CACHE: ${{ inputs.extra-packages != '' && format('{0}/apt-packages', runner.temp) || '' }}
       run: |
-        sudo apt-get update
-        sudo apt-get install -y pkg-config libidn11-dev || sudo apt-get install -y pkg-config libidn-dev
-        if [ -n "$EXTRA_PACKAGES" ]; then
-          # shellcheck disable=SC2086
-          sudo apt-get install -y $EXTRA_PACKAGES
-        fi
+        # shellcheck disable=SC2086
+        "$GITHUB_ACTION_PATH/install_packages.sh" pkg-config libidn-dev $EXTRA_PACKAGES
 
     - name: Set up Ruby
       uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0

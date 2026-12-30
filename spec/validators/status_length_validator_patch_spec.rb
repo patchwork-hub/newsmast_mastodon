@@ -59,6 +59,13 @@ RSpec.describe LongPost::StatusLengthValidatorPatch, type: :validator do
     validator.validate(status)
   end
 
+  it "falls back to Mastodon's own limit when the validator has one" do
+    validator.class.const_set(:MAX_CHARS, 700)
+
+    expect(status.errors).to receive(:add).with(:text, I18n.t("statuses.over_character_limit", max: 700))
+    validator.validate(status)
+  end
+
   it "does not validate remote posts or boosts" do
     allow(status).to receive(:local?).and_return(false)
     expect(status.errors).not_to receive(:add)

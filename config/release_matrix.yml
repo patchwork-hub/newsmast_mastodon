@@ -1,0 +1,21 @@
+# What a release needs from CI, apart from the jobs that have no matrix (those
+# are in script/ci/required_jobs.rb and script/release/ci_evidence.rb). The
+# release check (script/release/check_ci_evidence.rb) compares this plan with
+# the jobs that ran: a run can't show by itself that something is missing.
+#
+# spec/script/release/release_matrix_spec.rb fails when a workflow has another
+# matrix, so to test less, both have to change. Review that like code.
+version: 1
+
+# Job => the values of its matrix.
+matrices:
+  lint: ["3.3", "3.4", "4.0"]
+  test: ["3.3", "3.4", "4.0"]
+  # The releases that script/upgrade/starting_points.rb picks for the commit.
+  upgrade-verification / database-upgrade: starting_points
+  upgrade-verification / search: [elasticsearch, opensearch]
+  upgrade-verification / host-core-part: [specs-1, specs-2, browser, gem-browser]
+
+# The jobs of .github/workflows/security.yml. All of them run on a push, except
+# dependency-review on the push that creates the branch.
+security_jobs: [dependency-review, bundler-audit, lint-workflows, codeql]

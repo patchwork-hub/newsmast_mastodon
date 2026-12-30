@@ -1,6 +1,7 @@
 module NewsmastMastodon::Api::V1
   class LocalOnlyPostsController < ::Api::BaseController
     include Authorization if defined?(Authorization)
+    before_action -> { doorkeeper_authorize! :read }, only: [ :getLocalOnlySetting ]
     before_action :require_user!, only: [ :getLocalOnlySetting ]
 
     def getLocalOnlySetting

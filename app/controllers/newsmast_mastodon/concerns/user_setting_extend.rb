@@ -1,16 +1,9 @@
 # frozen_string_literal: true
 
+# The account of a group channel posts and boosts with the visibility that is
+# set for the channel in the dashboard. Everybody else keeps their own setting.
 module NewsmastMastodon::Concerns::UserSettingExtend
-  extend ActiveSupport::Concern
-  include NonChannelHelper
-
   def setting_default_privacy
-    return false unless defined?(NewsmastMastodon::Community) && NewsmastMastodon::Community.respond_to?(:find_by)
-
-    # Default visibility setting
-    community_privacy = NewsmastMastodon::Community.default_privacy(self)
-    return community_privacy if community_privacy.present?
-
-    settings["default_privacy"] || (account.locked? ? "private" : "public")
+    NewsmastMastodon::Community.default_privacy(self) || super
   end
 end

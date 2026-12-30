@@ -54,11 +54,14 @@ jobs:
           gem install bundler-audit
           # Temporary ignores for advisories inherited from upstream host stack.
           # Keep this list minimal and remove entries once dependencies are upgraded.
+          # GHSA-gp6v-qjfx-hrxc (jwt nbf): fixed only in jwt >= 3.3.1, but Mastodon 4.7.7's
+          # webpush pins jwt ~> 2.0. CognitoTokenVerifier rejects non-numeric nbf itself.
           bundle-audit check --update \
             --ignore \
               CVE-2025-68696 GHSA-hm5p-x4rq-38w4 \
               CVE-2026-47736 GHSA-qpgp-93vx-g8v8 \
-              CVE-2026-47737 GHSA-2vqw-3mp8-cgmx
+              CVE-2026-47737 GHSA-2vqw-3mp8-cgmx \
+              GHSA-gp6v-qjfx-hrxc
 
   lint-workflows:
     runs-on: ubuntu-latest

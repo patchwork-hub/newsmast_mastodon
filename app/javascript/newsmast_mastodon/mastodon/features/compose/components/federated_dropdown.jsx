@@ -13,10 +13,10 @@ import { DropdownSelector } from 'mastodon/components/dropdown_selector';
 import { Icon } from 'mastodon/components/icon';
 
 const messages = defineMessages({
-  federated: { id: 'compose.federated', defaultMessage: 'Federated' },
-  federated_long: { id: 'compose.federated', defaultMessage: 'Allow post to reach other instances' },
-  local_only: { id: 'compose.local_only_long', defaultMessage: 'Local Only' },
-  local_only_long: { id: 'compose.local_only_long', defaultMessage: 'Restrict this post only to my instance' },
+  federated: { id: 'compose.federation.federated', defaultMessage: 'Federated' },
+  federated_long: { id: 'compose.federation.federated_long', defaultMessage: 'Allow post to reach other instances' },
+  local_only: { id: 'compose.federation.local_only', defaultMessage: 'Local Only' },
+  local_only_long: { id: 'compose.federation.local_only_long', defaultMessage: 'Restrict this post only to my instance' },
 });
 
 class FederatedDropdown extends PureComponent {

@@ -85,28 +85,30 @@ Maintainers only.
    Release. Confirm it on the
    [Releases page](https://github.com/patchwork-hub/newsmast_mastodon/releases),
    then re-pin the hosts.
-5. If the tag is the newest release, the workflow also merges it into `main`.
+5. If the tag is the newest release, the workflow also merges it into `main` by pull request.
    A patch on an older line (say `v4.6.10.1` while `v4.7.7.0` exists) is not
    merged into `main`.
 
 ## 4. Supporting a new Mastodon version
 
-A maintainer cuts `mastodon-X.Y.Z` (the new version) from the head of the
-previous line and follows the upgrade guide
+A maintainer cuts `mastodon-X.Y.Z` (the new version) from the head of the line of
+the version that the hosts run now. An upgrade can skip Mastodon versions, and the
+skipped ones need no line. The upgrade is made on a `feat/…` branch and merged into the new line
+by pull request, following the upgrade guide
 ([`docs/internal/mastodon-upgrade/GUIDE.md`](internal/mastodon-upgrade/GUIDE.md)).
 The first release on the new line is `X.Y.Z.0`. The old line stays open for
 patch releases while hosts still run that Mastodon version.
 
 ## Never
 
-- Push directly to a `mastodon-X.Y.Z` branch, force-push it or delete it.
+- Push directly to `main` or a `mastodon-X.Y.Z` branch, force-push it or delete it.
 - Create a branch for a patch level (`mastodon-4.7.7.1`) or with a `v`
   (`mastodon-v4.7.7`), or a work branch starting with `mastodon-`.
 - Change `VERSION` outside a release pull request, skip a patch level, or reuse
   a released one.
 - Edit the CHANGELOG entry of a released version.
 - Push a lightweight or unsigned tag, or move, re-point or delete a released
-  tag. Hosts lock the tag's commit in `Gemfile.lock`; a moved tag gives the
+  tag. Hosts lock the tag's object ID in `Gemfile.lock`; a moved tag gives the
   same version different code. Fix forward with the next patch level.
 - Merge one release line into another.
 - Open feature pull requests against `main`. It only receives releases.
@@ -123,12 +125,14 @@ patch releases while hosts still run that Mastodon version.
 | Released CHANGELOG entries are not edited | CI `release-flow` | Fails, unless a maintainer adds the `release-history-edit` label for a deliberate correction |
 | Code changes come with a CHANGELOG entry | CI `changelog-policy` | Fails, unless a maintainer adds the `no-changelog` label |
 | `VERSION`, gemspec Mastodon requirement, README and latest CHANGELOG entry agree | spec `version_sync_spec.rb` | CI `test` fails |
-| Release branches: no direct pushes, no force-push, no deletion, signed commits, `ci-ok` green, review threads resolved | Ruleset `Release branches: protection` | GitHub refuses the push or the merge |
-| One maintainer approval (maintainers merge their own release pull requests) | Ruleset `Release branches: maintainer review` | GitHub refuses the merge |
-| `main` carries the newest release | `Verify release tag` workflow, `sync-main` job | The job fails and says why (missing `MAIN_SYNC_TOKEN`, or a merge conflict to resolve by pull request) |
+| Release branches: no direct pushes, no force-push, no deletion, signed commits, `ci-ok` green (reported by GitHub Actions, not posted by hand), review threads resolved | Ruleset `Release branches: protection` | GitHub refuses the push or the merge |
+| Pull requests into a release branch have no new CodeQL alerts, no risky new dependency and clean workflows (`CodeQL`, `dependency-review`, `lint-workflows`) | Ruleset `Release branches: security checks` | GitHub refuses the merge |
+| `main` carries the newest release | `Verify release tag` workflow, `sync-main` job | The job fails and says why (a missing permission of `MAIN_SYNC_TOKEN`, or a merge conflict), and leaves its pull request open |
+| `main` changes only by pull request, with `ci-ok` green and a merge commit; no direct push, force-push or deletion, for admins too | Ruleset `Main: releases only, by pull request` | GitHub refuses the push or the merge |
 | No `mastodon-*.*.*.*` or `mastodon-v*` branches | Ruleset `Release branches: no patch-level or v-prefixed branches` | GitHub refuses to create the branch |
 | Release tags can't be moved or deleted (repository admins can, for a same-day mistake before anyone pins it) | Ruleset `Release tags: immutable` | GitHub refuses the push |
 | The tag matches `VERSION`, is on `mastodon-X.Y.Z`, is annotated and signed with a key GitHub verifies, follows the previous patch level, and the specs, RuboCop and gem build pass | `Verify release tag` workflow | No GitHub Release is created; the run fails |
+| The tag's commit passed CI and the Security workflow on `mastodon-X.Y.Z`: the newest push run of each for that exact commit, every job planned by `config/release_matrix.yml` and the release tags, and valid evidence of each from that run | `Verify release tag` workflow, `ci-evidence` job (`script/release/check_ci_evidence.rb`) | No GitHub Release is created; the run fails. It waits up to 90 minutes for runs still in progress |
 
 After a maintainer adds or removes a label, re-run the `release-flow` or
 `changelog-policy` job on the pull request: labels don't start a new CI run.

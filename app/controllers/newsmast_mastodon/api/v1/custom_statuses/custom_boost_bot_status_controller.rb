@@ -1,8 +1,10 @@
 module NewsmastMastodon::Api::V1::CustomStatuses
   class CustomBoostBotStatusController < ::Api::BaseController
     include Redisable if defined?(Redisable)
+    include ::NewsmastMastodon::Concerns::ApiResponseHelper
+    include ::NewsmastMastodon::Concerns::ClientCredentialsAuthentication
 
-    before_action :require_auth!
+    before_action :require_curator!
 
     RESULTS_LIMIT = 20
 
@@ -54,16 +56,15 @@ module NewsmastMastodon::Api::V1::CustomStatuses
       params.permit(:type, :offset, :min_id, :max_id, :account_id, :following)
     end
 
-    def require_auth!
-      return render json: { error: "Client ID and client secret are required" }, status: :bad_request unless params[:client_id].present? && params[:client_secret].present?
+    # Anyone can register an app, and any user can own one. So the owner also has
+    # to be somebody who may decide what people see in Mastodon's trends.
+    def require_curator!
+      authenticate_client_owner!
+      render_forbidden unless performed? || @client_owner_account.user.can?(:manage_taxonomies)
+      return unless response.forbidden?
 
-      app = Doorkeeper::Application.find_by_uid(params[:client_id])
-      return render json: { error: "Invalid client ID or client secret" }, status: :unauthorized unless app.present?
-
-      client_id = app&.uid
-      client_secret = app&.secret
-
-      render json: { error: "Invalid client ID or client secret" }, status: :unauthorized unless client_id == params[:client_id] && client_secret == params[:client_secret]
+      # The server that calls (CustomBoostBotService) ignores the answer.
+      Rails.logger.warn("Custom boost bot: refused the app #{params[:client_id].to_s.inspect}. Its owner has to be an active user with the permission \"Manage Taxonomies\".")
     end
   end
 end

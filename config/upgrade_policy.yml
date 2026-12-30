@@ -1,0 +1,93 @@
+# Which pending examples a spec run may contain and still count as evidence.
+# Read by script/ci/check_spec_results.rb in CI (`test` and `host-integration`
+# jobs) and by the upgrade runbook (docs/internal/mastodon-upgrade/RUNBOOK.md,
+# Phase E). Any pending example not listed here fails the run.
+#
+# Changing this file is a maintainer decision: review it like code.
+version: 1
+
+suites:
+  # The gem's own bundle and dummy app, without Mastodon. Most host-dependent
+  # examples are pending here, so reasons are listed by message. These reasons
+  # never apply to the host suite.
+  standalone:
+    allowed_pending_messages:
+      - message: Mastodon host integration required
+        reason: Needs Mastodon's models, Fabricators and routes; runs in the host suite.
+      - message: requires PostgreSQL
+        reason: Migration specs that need PostgreSQL; the standalone suite uses SQLite and they run in the host suite.
+      - message: the database has no advisory locks
+        reason: SQLite has no advisory locks; runs in the host suite on PostgreSQL.
+      - message: the database adapter has no current_database
+        reason: SQLite has no current_database; runs in the host suite on PostgreSQL.
+
+  # The gem's specs inside a Mastodon host with NEWSMAST_STRICT_HOST_BOOT=1.
+  # Each pending example is listed by file and full description (stable when
+  # lines move), with an owner and an expiry date that forces a new review.
+  # The maintainers accepted the two below on 2026-12-16.
+  host:
+    pending_exceptions:
+      - file: spec/lib/newsmast_mastodon/schema_load_migrations_spec.rb
+        description: NewsmastMastodon::SchemaLoadMigrations.migration_paths is empty when the app is not Mastodon, even though the engine appends its paths
+        reason: Checks the dummy app (no Mastodon), so it skips itself in a host. It runs in the standalone suite.
+        owner: "@TheNewsmastFoundation/newsmast"
+        expires: 2027-06-30
+      - file: spec/lib/newsmast_mastodon/schema_load_migrations_spec.rb
+        description: NewsmastMastodon::SchemaLoadMigrations ActiveRecord::Tasks::DatabaseTasks.load_schema runs the gem's migrations in the database the schema was loaded into
+        reason: Loads a schema into a second SQLite database, and Mastodon's bundle has no sqlite3. It runs in the standalone suite.
+        owner: "@TheNewsmastFoundation/newsmast"
+        expires: 2027-06-30
+
+    # Regressions that must pass in the host suite. They can't be excused.
+    required:
+      - file: spec/integration/upstream_security_spec.rb
+        reason: Mastodon 4.7.7 LD-signature fix (signed ambiguous JSON-LD documents are rejected).
+
+# Changes to existing data or to the database's shape that an upgrade from an
+# earlier release may make (script/ci/check_database_upgrade.rb). Each entry
+# needs the key the check printed, a reason, an owner and an expiry date. Only
+# rows, record, relation, column, index and foreign_key keys are accepted:
+# pending migrations, wrong owners and orphaned rows can't be excused.
+#
+#   - key: rows:example_table
+#     reason: Mastodon X.Y.Z removes duplicate rows (link to the migration).
+#     owner: "@TheNewsmastFoundation/newsmast"
+#     expires: 2027-06-30
+database_upgrade:
+  allowed_changes: []
+
+# What the production frontend build may add or print
+# (script/ci/check_verification.rb frontend).
+frontend:
+  # Every translation the gem adds to Mastodon's en.json. Any other added,
+  # changed or lost message fails as drift.
+  added_messages:
+    compose.federation.federated: Federated
+    compose.federation.federated_long: Allow post to reach other instances
+    compose.federation.local_only: Local Only
+    compose.federation.local_only_long: Restrict this post only to my instance
+
+  # Reviewed warnings from message extraction and the build. Any other warning
+  # fails. Each entry matches log lines that contain its text.
+  known_warnings:
+    - contains: "Your Vite config uses features that are unsupported by `configLoader: 'native'`"
+      reason: Mastodon's own vite.config.mts; an unmodified v4.7.7 prints it too.
+      owner: "@TheNewsmastFoundation/newsmast"
+      expires: 2027-06-30
+    - contains: Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning
+      reason: The last line of the warning above.
+      owner: "@TheNewsmastFoundation/newsmast"
+      expires: 2027-06-30
+    - contains: "[PLUGIN_TIMINGS]"
+      reason: Rolldown's note on how long plugins took. It depends on the machine, not on the code.
+      owner: "@TheNewsmastFoundation/newsmast"
+      expires: 2027-06-30
+
+# Mastodon's own specs, run with the engine installed (the `host-core` and
+# `regressions` jobs, script/ci/check_coverage.rb).
+host_core:
+  # Examples that fail because the engine deliberately changes what they test.
+  # Any other failure fails the job. Each needs the file, the full description,
+  # a reason, an owner and an expiry date. An example that covers a fix or an
+  # advisory by name (reports/impact-<version>.yml) can't be listed.
+  known_failures: []

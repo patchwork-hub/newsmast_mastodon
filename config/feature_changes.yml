@@ -1,0 +1,72 @@
+# Why the features in config/features require less than before.
+#
+# script/ci/feature_report.rb compares a pull request with the commit it starts
+# from, and lists each of these changes that has no new entry here:
+#
+#   removed       a feature, scenario or case is gone. Its ID must not be reused.
+#   expected      a scenario expects something else
+#   suites        a scenario needs fewer suites
+#   gap           a suite of a scenario got a gap, or a gap got more time or
+#                 another reason. The same for not_in_effect of a change in
+#                 config/override_tests.yml.
+#   environments  a case or a suite runs in fewer environments
+#   evidence      a case is shown by another test, or the results of a suite come
+#                 from somewhere else or are checked in another way
+#   flags         a case runs with other settings, or a change of Mastodon now
+#                 depends on one
+#   criticality   a feature is less important, or a scenario moved to one that is
+#   covers        a feature covers less, or an area of config/upgrade_coverage.yml
+#                 or a change in config/override_tests.yml has fewer scenarios
+#   tests         config/override_tests.yml names fewer tests for a change
+#
+# Add one entry for each, at the end, and keep the old ones:
+#
+#   - id: DRAFT-002
+#     change: expected
+#     reason: Why this is right, for the reviewer.
+changes:
+  - id: User::HasSettings < NewsmastMastodon::Concerns::UserSettingExtend
+    change: gap
+    reason: It was never in effect. The gap of CHAN-006 said so already, and the check now needs it here.
+  - id: Auth::TokensController < NewsmastMastodon::Concerns::CustomAuthenticationBehavior
+    change: flags
+    reason: Mastodon 4.7 has no such class, and prepend_concerns.rb only changes it where it exists. OAuth::TokensController has the same change and its own tests.
+  - id: cognito
+    change: covers
+    reason: The route of cognito_logouts moved from /api/v1/patchwork to /auth/cognito/logout, where Mastodon sends the browser. It is still covered, under its new name.
+  - id: NOTE-003
+    change: suites
+    reason: The live API check removes the phones of one kind on a running Mastodon. No request test had ever done that.
+  - id: POST-006
+    change: suites
+    reason: host_spec only had a gap, which asked for a test that adds and removes a reaction. The live API check does that on a running Mastodon.
+  - id: FEED-008
+    change: gap
+    reason: The live API check now calls the feed, so the reason says what is still missing. The end date is the same.
+  - id: CHAN-005
+    change: expected
+    reason: This server only hands the post to the other one. The boost there is CHAN-002, which now has tests with real posts.
+  - id: CHAN-006
+    change: expected
+    reason: It always applied to group channels only, and boosts use the same default. Now it says so.
+  - id: ACCT-002
+    change: expected
+    reason: It asks for more. The API deleted whichever account it was given, and now only that of the person who asks.
+  - id: LOGIN-002
+    change: expected
+    reason: It asks for more. The code of a password reset no longer goes around two-factor authentication either.
+  - id: LOGIN-004
+    change: expected
+    reason: It asks for more. The tries for a code are limited now.
+  - id: LOGIN-004.9
+    change: evidence
+    reason: The same test under a new name, because it also shows that a second try works.
+  - id: LOGIN-006
+    change: expected
+    reason: It asks for more. The code goes to the new address, which counts only once the code was entered.
+  - id: LOGIN-007
+    change: expected
+    reason: It asks for more. Only members get in now, and only on the server of the Bristol Cable.
+  - id: NOTE-008
+    change: expected
+    reason: It asks for more. Users can no longer change the subscription of somebody else's address.
