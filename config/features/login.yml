@@ -497,7 +497,7 @@ scenarios:
         name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp confirms an approved user who resets the password before entering the code of the sign-up"
 
   - id: LOGIN-012
-    expected: The code of a sign-up in an app confirms the address. Where the server requires an approval, the account waits for a moderator.
+    expected: Signup OTP approves API registrations unless individual moderation rules apply. Web confirmation still requires approval on moderated servers.
     required_suites: [ host_request ]
     cases:
       - id: LOGIN-012.1
@@ -507,7 +507,7 @@ scenarios:
       - id: LOGIN-012.2
         suite: host_request
         file: spec/requests/custom_passwords_spec.rb
-        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp leaves a sign-up to the moderators when the server requires their approval"
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp approves an API sign-up after OTP when web registrations require approval"
       - id: LOGIN-012.3
         suite: host_request
         file: spec/requests/custom_passwords_spec.rb
@@ -515,4 +515,8 @@ scenarios:
       - id: LOGIN-012.4
         suite: host_request
         file: spec/requests/custom_passwords_spec.rb
-        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp leaves sign-ups pending without emailing moderators by default"
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp keeps a web registration pending after email confirmation"
+      - id: LOGIN-012.5
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp keeps a sign-up pending when the token belongs to another application"

@@ -10,6 +10,8 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ### Fixed
 
+- Restore immediate access after signup OTP verification for API registrations on approval-required servers. This applies to all API clients using the registering application’s token. Web registrations and individual IP, email domain and username moderation rules still require approval. Previously confirmed accounts awaiting review stay pending.
+
 - Push notifications use the sender's display name when available, and direct-message previews include that name. The app title uses `NOTIFICATION_SENDER_NAME` when set and defaults to `CAMFED` for standard Mastodon notifications.
 - New accounts interpret `DEFAULT_EMAIL_NOTIFICATIONS_ENABLED` as a boolean, so values such as `1` enable email notifications and an unset, empty or false value disables email notifications for new accounts, including moderator emails. Operators can use `rake newsmast_mastodon:backfill_email_notification_settings` to apply the default to existing users without saved preferences. The task skips Admin and Owner roles and runs in dry-run mode by default.
 
