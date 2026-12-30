@@ -104,7 +104,7 @@ classes:
       spec/browser/filters_and_search_spec.rb:
         - "hides posts with a filtered hashtag, and no longer suggests the hashtag"
       spec/models/concerns/tag_concern_spec.rb:
-        - "raises on a name that is not a hashtag instead of returning an unsaved tag"
+        - "skips invalid hashtags without losing the other tags"
         - "leaves out a new hashtag that is too long, and keeps the others"
   - class: PreviewCardsStatus
     module: NewsmastMastodon::Concerns::PreviewCardsStatusConcern

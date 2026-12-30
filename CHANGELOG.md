@@ -8,6 +8,13 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ## [Unreleased]
 
+## [4.7.10.0] - Unreleased
+
+### Changed
+
+- Target Mastodon 4.7.10. Use its native hashtag validation and search scope.
+  Skip invalid hashtags while preserving valid tags and existing moderation filters.
+
 ### Fixed
 
 - Push notifications use the sender's display name when available, and direct-message previews include that name. The app title uses `NOTIFICATION_SENDER_NAME` when set and defaults to `CAMFED` for standard Mastodon notifications.

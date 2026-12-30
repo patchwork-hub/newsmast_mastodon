@@ -1,0 +1,99 @@
+# NM-2158. Approved port decisions. Host test evidence remains outstanding.
+# The previous host lacks the new tag scope and proof semantics. No previous
+# failure signatures are claimed before running the paired host suites.
+advisories:
+  - id: GHSA-38fc-4fgh-83hr
+    summary: Open redirect on legacy deck paths
+    url: https://github.com/mastodon/mastodon/security/advisories/GHSA-38fc-4fgh-83hr
+    fixed_in: [4.7.8]
+    commits: [4990c02b2]
+    tests:
+      - spec/requests/mastodon_4_7_10_spec.rb
+      - { suite: upstream, file: spec/lib/permalink_redirector_spec.rb }
+      - { suite: upstream, file: spec/controllers/concerns/web_app_controller_concern_spec.rb }
+  - id: GHSA-g9cx-w6x4-9hmq
+    summary: FEP-8b32 proof verification and document processing
+    url: https://github.com/mastodon/mastodon/security/advisories/GHSA-g9cx-w6x4-9hmq
+    fixed_in: [4.7.10]
+    commits: [838f73381]
+    tests:
+      - { suite: upstream, file: spec/lib/activitypub/object_integrity_proof_spec.rb }
+      - { suite: upstream, file: spec/services/activitypub/process_activity_service_spec.rb }
+      - { suite: upstream, file: spec/lib/activitypub/forwarder_spec.rb }
+      - { suite: upstream, file: spec/lib/activitypub/activity/update_spec.rb }
+      - { suite: upstream, file: spec/lib/activitypub/activity/delete_spec.rb }
+  - id: GHSA-32f6-v6fv-7vfh
+    summary: LDAP and PAM authentication scope and second factor enforcement
+    url: https://github.com/mastodon/mastodon/security/advisories/GHSA-32f6-v6fv-7vfh
+    fixed_in: [4.7.10]
+    commits: [d7196bd5b, b23fce342]
+    tests: [spec/requests/mastodon_4_7_10_spec.rb]
+  - id: GHSA-w3cq-4mh9-vh4c
+    summary: Normalize domains for canonical email blocks
+    url: https://github.com/mastodon/mastodon/security/advisories/GHSA-w3cq-4mh9-vh4c
+    fixed_in: [4.7.10]
+    commits: [71e5e8e1c]
+    tests:
+      - spec/requests/mastodon_4_7_10_spec.rb
+      - { suite: upstream, file: spec/models/canonical_email_block_spec.rb }
+
+releases_without_advisories: [4.7.9]
+
+fixes:
+  - id: "42215"
+    summary: Non-functional users cannot change quote policy or revoke quotes
+    url: https://github.com/mastodon/mastodon/pull/42215
+    tests:
+      - { suite: upstream, file: spec/requests/api/v1/statuses/interaction_policies_spec.rb }
+      - { suite: upstream, file: spec/requests/api/v1/statuses/quotes_spec.rb }
+  - id: "42329"
+    summary: Limit hashtag length for search ingestion
+    url: https://github.com/mastodon/mastodon/pull/42329
+    tests: [spec/models/concerns/tag_concern_spec.rb, spec/integration/search_index_spec.rb]
+  - id: "42332"
+    summary: Keep status documents with legacy oversized hashtags indexable
+    url: https://github.com/mastodon/mastodon/pull/42332
+    tests: [spec/integration/search_index_spec.rb]
+  - id: "42393"
+    summary: Apply the hashtag limit only on creation
+    url: https://github.com/mastodon/mastodon/pull/42393
+    tests:
+      - spec/models/concerns/tag_concern_spec.rb
+      - { suite: upstream, file: spec/models/tag_spec.rb }
+  - id: "42374"
+    summary: Disabled profile directory returns 404
+    url: https://github.com/mastodon/mastodon/pull/42374
+    tests: [spec/requests/mastodon_4_7_10_spec.rb]
+
+decisions:
+  - row: method:Tag.find_or_create_by_names
+    verdict: compatible
+    by: Aung Kyaw Phyo
+    reason: Skip invalid names while retaining banned-tag lookup and uniqueness retries.
+    tests: [spec/models/concerns/tag_concern_spec.rb]
+  - row: callback:Tag
+    tests: [spec/models/concerns/tag_concern_spec.rb]
+  - row: override:app/chewy/public_statuses_index.rb
+    verdict: compatible
+    by: Aung Kyaw Phyo
+    reason: The installed override already filters oversized tags and preserves banned-status exclusion.
+    tests: [spec/integration/search_index_spec.rb]
+  - row: override:app/chewy/statuses_index.rb
+    verdict: compatible
+    by: Aung Kyaw Phyo
+    reason: The installed override already filters oversized tags and preserves banned-status exclusion.
+    tests: [spec/integration/search_index_spec.rb]
+  - row: chewy:app/chewy/public_statuses_index.rb
+    tests: [spec/integration/search_index_spec.rb]
+  - row: chewy:app/chewy/statuses_index.rb
+    tests: [spec/integration/search_index_spec.rb]
+  - row: chewy:app/chewy/tags_index.rb
+    tests: [spec/integration/search_index_spec.rb]
+  - row: initializer:config/initializers/3_omniauth.rb
+    tests:
+      - spec/services/newsmast_mastodon/camfed/omniauthable_extension_spec.rb
+      - { suite: upstream, file: spec/requests/omniauth_callbacks_spec.rb }
+  - row: initializer:config/initializers/json_ld_vcdi2.rb
+    tests:
+      - spec/integration/upstream_security_spec.rb
+      - { suite: upstream, file: spec/helpers/json_ld_helper_spec.rb }
