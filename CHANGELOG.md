@@ -8,6 +8,8 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ## [Unreleased]
 
+## [4.7.7.2] - 2026-12-30
+
 ### Fixed
 
 - Restore immediate access after signup OTP verification for API registrations on approval-required servers. This applies to all API clients using the registering application’s token. Web registrations and individual IP, email domain and username moderation rules still require approval. Previously confirmed accounts awaiting review stay pending.
