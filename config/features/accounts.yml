@@ -53,10 +53,15 @@ scenarios:
   - id: ACCT-003
     expected: A user can ask for the own account to be deleted.
     required_suites: [ host_request ]
-    gaps:
-      - suite: host_request
-        reason: No test calls this yet.
-        expires: 2027-03-31
+    cases:
+      - id: ACCT-003.1
+        suite: host_request
+        file: spec/requests/account_deletion_spec.rb
+        name: AccountDeletion POST /api/v1/delete_account suspends the caller and queues deletion with the correct password
+      - id: ACCT-003.2
+        suite: host_request
+        file: spec/requests/account_deletion_spec.rb
+        name: AccountDeletion POST /api/v1/delete_account leaves the account active with an incorrect password
 
   - id: ACCT-004
     expected: A user can choose the language of notifications.

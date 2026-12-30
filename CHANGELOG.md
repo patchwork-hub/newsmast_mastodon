@@ -8,6 +8,8 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ## [Unreleased]
 
+- Configure the long-post limit before browser login and allow for slower local-only post delivery in the composer test.
+- Cover both account deletion outcomes and password updates through PUT in host request tests.
 - Keep grouped feeds available without the optional dashboard tables and reject unconfigured WordPress webhooks with 401.
 - Distinguish SECURITY.md-only commits in upgrade reports. Scope Chewy to each concurrent tag test worker and support running upstream ML-DSA examples with `NEWSMAST_TEST_ML_DSA=true` on capable hosts.
 

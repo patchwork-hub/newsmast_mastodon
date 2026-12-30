@@ -3,7 +3,11 @@
 require_relative "support/browser_helper"
 
 RSpec.describe "The composer" do
-  before { as_a_logged_in_user }
+  before do |example|
+    # Login opens the app and can cache /api/v2/instance before the example starts.
+    server_setting("Long posts", true, optional_value: "1200") if example.metadata[:long_posts]
+    as_a_logged_in_user
+  end
 
   def choose_local_only
     within(".compose-form") { click_on "Federated" }
@@ -44,7 +48,8 @@ RSpec.describe "The composer" do
     within(".compose-form") { expect(page).to have_button("Local Only") }
     compose "Only for us"
     publish
-    expect(page).to have_post("Only for us")
+    # The publish request can outlast Capybara's local default. Match Mastodon's CI wait.
+    expect(page).to have_css(".status__content__text", text: "Only for us", wait: 8)
     kept = Status.find_by!(text: "Only for us")
     expect(kept).to be_local_only
     expect(ActivityPub::DistributionWorker).to_not have_received(:perform_async).with(kept.id)
@@ -101,8 +106,7 @@ RSpec.describe "The composer" do
     end
   end
 
-  it "accepts posts up to the length that the server allows" do
-    server_setting("Long posts", true, optional_value: "1200")
+  it "accepts posts up to the length that the server allows", :long_posts do
     open_page root_path
     within(".compose-form") { expect(page).to have_css(".character-counter", text: /\A1200\z/) }
     text = "long " * 200

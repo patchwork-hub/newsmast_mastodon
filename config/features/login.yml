@@ -248,6 +248,10 @@ scenarios:
         suite: host_spec
         file: spec/services/newsmast_mastodon/otp_guard_spec.rb
         name: "NewsmastMastodon::OtpGuard mails and stores a code of that length, zeros included"
+      - id: LOGIN-004.47
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords PUT /api/v1/custom_passwords/:id updates the password after verification"
 
   - id: LOGIN-005
     expected: Asking for a code doesn't mail anyone for an unknown address or token.

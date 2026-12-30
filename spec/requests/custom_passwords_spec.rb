@@ -428,6 +428,15 @@ RSpec.describe "CustomPasswords", type: :request do
     end
   end
 
+  it "PUT /api/v1/custom_passwords/:id updates the password after verification" do
+    id = request_reset
+    verify(id, is_reset_password: true)
+    put "/api/v1/custom_passwords/#{id}", params: { password: "newpassword1", password_confirmation: "newpassword1" }
+
+    expect(response).to have_http_status(:ok)
+    expect_password("newpassword1")
+  end
+
   describe "PATCH /api/v1/custom_passwords/:id" do
     def change(id, password: "newpassword1", confirmation: "newpassword1")
       patch "/api/v1/custom_passwords/#{id}", params: { password: password, password_confirmation: confirmation }
