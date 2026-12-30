@@ -179,6 +179,9 @@ def build_from_routes
       },
       "description" => "Controller: #{controller}##{action}"
     }
+    if path == "/api/v1/custom_passwords/verify_otp"
+      req["description"] += "\n\nUse the access token from POST /api/v1/accounts as id. A valid signup code approves the new account on approval-required servers unless an individual moderation rule applies. This applies to all API clients. Web signups still require review."
+    end
     req["url"]["query"] = query unless query.empty?
 
     body = request_body_for(path)

@@ -378,40 +378,45 @@ RSpec.describe "CustomPasswords", type: :request do
       expect(own_account(response.parsed_body.dig("message", "access_token"))).to have_http_status(:ok)
     end
 
-    it "leaves a sign-up to the moderators when the server requires their approval" do
+    it "approves an API sign-up after OTP when web registrations require approval" do
       Setting.registrations_mode = "approved"
       moderator = Fabricate(:moderator_user)
       moderator.update_columns(approved: true)
       moderator.update!(settings_attributes: { "notification_emails.pending_account" => true })
       created, access_token = sign_up
+      expect(created).not_to be_approved
+      expect(own_account(access_token)).to have_http_status(:forbidden)
 
       expect { verify(access_token, mailed_code(created, "token"), is_reset_password: false) }
-        .to have_enqueued_mail(AdminMailer, :new_pending_account).once.and not_have_enqueued_mail(UserMailer, :welcome)
+        .to have_enqueued_mail(UserMailer, :welcome).once.and not_have_enqueued_mail(AdminMailer, :new_pending_account)
       expect(response).to have_http_status(:ok)
-      given = response.parsed_body.dig("message", "access_token")
-      expect(created.reload).to be_confirmed
-      expect(created).not_to be_approved
-      expect(own_account(given)).to have_http_status(:forbidden)
-
-      expect { created.approve! }.to have_enqueued_mail(UserMailer, :welcome).once
-      expect(own_account(given)).to have_http_status(:ok)
+      expect(created.reload).to be_confirmed.and be_approved
+      expect(own_account(response.parsed_body.dig("message", "access_token"))).to have_http_status(:ok)
     end
 
-    it "leaves sign-ups pending without emailing moderators by default" do
-      stub_const("ENV", ENV.to_hash.except("DEFAULT_EMAIL_NOTIFICATIONS_ENABLED"))
+    it "keeps a sign-up pending when the token belongs to another application" do
       Setting.registrations_mode = "approved"
-      Fabricate(:moderator_user).update_columns(approved: true)
-      created, access_token = sign_up
+      created, = sign_up
+      other = Fabricate(:accessible_access_token, resource_owner_id: created.id, application: Fabricate(:application))
 
-      expect { verify(access_token, mailed_code(created, "token"), is_reset_password: false) }
-        .not_to have_enqueued_mail(AdminMailer, :new_pending_account)
+      verify(other.token, mailed_code(created, "token"), is_reset_password: false)
       expect(response).to have_http_status(:ok)
       expect(created.reload).to be_confirmed
       expect(created).not_to be_approved
+    end
+
+    it "keeps a web registration pending after email confirmation" do
+      Setting.registrations_mode = "approved"
+      stub_const("ENV", ENV.to_hash.except("DEFAULT_EMAIL_NOTIFICATIONS_ENABLED"))
+      Fabricate(:moderator_user).update_columns(approved: true)
+      user.update_columns(confirmed_at: nil, approved: false, created_by_application_id: nil)
+      expect { user.confirm }.not_to have_enqueued_mail(AdminMailer, :new_pending_account)
+      expect(user.reload).to be_confirmed
+      expect(user).not_to be_approved
     end
 
     it "leaves a sign-up to the moderators when a rule for its email domain requires their approval" do
-      Setting.registrations_mode = "open"
+      Setting.registrations_mode = "approved"
       EmailDomainBlock.create!(domain: "example.com", allow_with_approval: true)
       created, access_token = sign_up
 

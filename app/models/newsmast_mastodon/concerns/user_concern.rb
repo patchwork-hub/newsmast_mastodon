@@ -17,6 +17,13 @@ module NewsmastMastodon
         validate :validate_email_domain, on: :create, if: -> { ENV["ALLOWED_SIGNUP_EMAIL_DOMAIN"].present? }
       end
 
+      # Only the general registration queue is skipped. Keep Mastodon's
+      # individual IP, email domain and username moderation rules.
+      def auto_approve_api_signup?(application_id)
+        application_id.present? && application_id == created_by_application_id &&
+          Setting.registrations_mode == "approved" && !requires_approval?
+      end
+
       def get_server_setting_exclude_domains
         filter_domains = []
 
