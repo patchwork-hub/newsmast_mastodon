@@ -70,3 +70,12 @@ changes:
   - id: NOTE-008
     change: expected
     reason: It asks for more. Users can no longer change the subscription of somebody else's address.
+  - id: LOGIN-012
+    change: expected
+    reason: Restore immediate access for API signups after OTP verification. Web signups still wait for approval and individual moderation rules still apply.
+  - id: LOGIN-012.2
+    change: evidence
+    reason: Check that credentials return 403 before signup verification and 200 afterward, with one welcome email and no pending account email.
+  - id: LOGIN-012.4
+    change: evidence
+    reason: Check the default moderator email setting on a web confirmation because that account still waits for approval.
