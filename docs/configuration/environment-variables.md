@@ -248,4 +248,5 @@ DRY_RUN=false bundle exec rake newsmast_mastodon:video_local_timeline:backfill
 
 | Variable | Required | Description |
 | --- | --- | --- |
+| WP_WEBHOOK_TOKEN | For WordPress notifications | Shared secret for POST /api/v1/wordpress_webhooks. Missing configuration or invalid auth_token returns 401. Authenticated requests require post_id and a string post.post_title or return 422. |
 | WORDPRESS_URL | No | WordPress instance URL (auto-added to config.hosts if set). |

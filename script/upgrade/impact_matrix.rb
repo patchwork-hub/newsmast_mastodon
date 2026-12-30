@@ -73,6 +73,12 @@ module ImpactMatrix
     # The files at one tag, as MethodDrift reads them.
     def at(tag) = Tree.new(self, tag)
 
+    # With no -m, diff-tree returns no paths for merges. Never treat a
+    # rename from a runtime path as a documentation-only addition.
+    def security_policy_only?(sha)
+      git("diff-tree", "--no-commit-id", "--no-renames", "--name-only", "-r", "-z", sha) == "SECURITY.md\0"
+    end
+
     def log(from, to) = git("log", "--format=%H %s", "#{from}..#{to}").lines.map(&:strip)
 
     private
@@ -377,9 +383,12 @@ module ImpactMatrix
       next unless subject.to_s.match?(SECURITY_COMMIT)
       next if mapped_commits.any? { |c| sha.start_with?(c.to_s) && !c.to_s.empty? }
 
+      policy_only = upstream.security_policy_only?(sha)
       rows << Row.new(id: "security:commit:#{sha[0, 12]}", kind: "security", source: "https://github.com/mastodon/mastodon/commit/#{sha}",
-                      gem_ref: "no advisory mapped", evidence: "commit mentions security: #{subject}", verdict: "unknown",
-                      test: "map it to an advisory, or decide it does not apply")
+                      gem_ref: policy_only ? "no runtime changes" : "no advisory mapped",
+                      evidence: policy_only ? "only SECURITY.md changed: #{subject}" : "commit mentions security: #{subject}",
+                      verdict: policy_only ? "compatible" : "unknown",
+                      test: policy_only ? "git diff-tree (renames disabled)" : "map it to an advisory, or decide it does not apply")
     end
     rows
   end

@@ -1807,7 +1807,7 @@
           }
         ],
         "url": {
-          "raw": "{{base_url}}/api/v1/wordpress_webhooks?auth_token={{wordpress_auth_token}}",
+          "raw": "{{base_url}}/api/v1/wordpress_webhooks",
           "host": [
             "{{base_url}}"
           ],
@@ -1815,18 +1815,12 @@
             "api",
             "v1",
             "wordpress_webhooks"
-          ],
-          "query": [
-            {
-              "key": "auth_token",
-              "value": "{{wordpress_auth_token}}"
-            }
           ]
         },
         "description": "Controller: webhooks#handle_wordpress",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"id\": \"1\",\n  \"title\": \"Example\"\n}",
+          "raw": "{\n  \"auth_token\": \"{{wordpress_auth_token}}\",\n  \"post_id\": \"1\",\n  \"post\": {\n    \"post_title\": \"Example\"\n  }\n}",
           "options": {
             "raw": {
               "language": "json"

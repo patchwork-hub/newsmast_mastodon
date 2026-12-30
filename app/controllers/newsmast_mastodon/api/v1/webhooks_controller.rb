@@ -22,17 +22,17 @@ module NewsmastMastodon::Api::V1
 
     # manage WordPress webhook
     def handle_wordpress
-      wordpress_post = params.to_unsafe_h
-      if wordpress_post.present?
-        wordpress_post_data = {
-          "title" => wordpress_post[:post][:post_title],
-          "article_id" => wordpress_post[:post_id].to_s
-        }
-        NewsmastMastodon::ArticleNotificationWorker.perform_async(wordpress_post_data)
-        render json: { message: "Webhook received" }, status: :ok
-      else
-        render json: { error: "No article data" }, status: :unprocessable_entity
+      article = params[:post]
+      article_id = params[:post_id]
+      unless article.is_a?(ActionController::Parameters) && article[:post_title].is_a?(String) &&
+             (article_id.is_a?(String) || article_id.is_a?(Integer)) && article_id.present?
+        return render json: { error: "No article data" }, status: :unprocessable_entity
       end
+
+      NewsmastMastodon::ArticleNotificationWorker.perform_async(
+        { "title" => article[:post_title], "article_id" => article_id.to_s }
+      )
+      render json: { message: "Webhook received" }, status: :ok
     end
 
     private
@@ -73,22 +73,11 @@ module NewsmastMastodon::Api::V1
     end
 
     def authenticate_wordpress_request!
-      wp_webhook_token = ENV["WP_WEBHOOK_TOKEN"]
-      if wp_webhook_token.blank?
-        raise "WP_WEBHOOK_TOKEN environment variable is missing"
-      end
+      expected = ENV["WP_WEBHOOK_TOKEN"]
+      supplied = params[:auth_token]
+      return if expected.present? && supplied.is_a?(String) && Rack::Utils.secure_compare(supplied, expected)
 
-      authorized = Rack::Utils.secure_compare(
-        params[:auth_token].to_s,
-        wp_webhook_token.to_s
-      )
-
-      unless authorized
-        render json: { error: "Unauthorized" }, status: :unauthorized
-      end
-    rescue => e
-      Rails.logger.error "Error processing : #{e.message}\n#{e.backtrace.join("\n")}"
-      render json: { errors: e.message }, status: :internal_server_error
+      render json: { error: "Unauthorized" }, status: :unauthorized
     end
   end
 end

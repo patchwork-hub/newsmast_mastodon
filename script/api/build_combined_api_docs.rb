@@ -69,7 +69,7 @@ def request_body_for(path)
   when "/api/v1/ghost_webhooks"
     { post: { id: "1", title: "Example" } }
   when "/api/v1/wordpress_webhooks"
-    { id: "1", title: "Example" }
+    { auth_token: "{{wordpress_auth_token}}", post_id: "1", post: { post_title: "Example" } }
   end
 end
 
@@ -118,8 +118,6 @@ def query_for(path)
     ]
   when "/api/v1/utilities/link_preview"
     [ { "key" => "url", "value" => "{{link_preview_url}}" } ]
-  when "/api/v1/wordpress_webhooks"
-    [ { "key" => "auth_token", "value" => "{{wordpress_auth_token}}" } ]
   else
     []
   end

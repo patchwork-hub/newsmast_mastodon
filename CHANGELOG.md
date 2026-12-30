@@ -8,6 +8,9 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ## [Unreleased]
 
+- Keep grouped feeds available without the optional dashboard tables and reject unconfigured WordPress webhooks with 401.
+- Distinguish SECURITY.md-only commits in upgrade reports. Scope Chewy to each concurrent tag test worker and support running upstream ML-DSA examples with `NEWSMAST_TEST_ML_DSA=true` on capable hosts.
+
 ## [4.7.10.0] - Unreleased
 
 ### Changed

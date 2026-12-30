@@ -293,6 +293,23 @@ RSpec.describe ImpactMatrix do
     expect { build(decisions: { "decisions" => [ gone ] }) }.to raise_error(ImpactMatrix::Error, /don't exist: callback:Gone/)
   end
 
+  it "identifies policy documentation only when the entire commit changes just SECURITY.md" do
+    write(@upstream, "SECURITY.md", "Supported versions")
+    git(@upstream, "add", "-A")
+    git(@upstream, "commit", "-qm", "Update security policy")
+    docs = git(@upstream, "rev-parse", "HEAD").strip[0, 12]
+    write(@upstream, "SECURITY.md", "New versions")
+    write(@upstream, "app/models/account.rb", ACCOUNT_BEFORE)
+    git(@upstream, "add", "-A")
+    git(@upstream, "commit", "-qm", "Update security policy")
+    mixed = git(@upstream, "rev-parse", "HEAD").strip[0, 12]
+    git(@upstream, "tag", "v4.7.8")
+
+    matrix = build(to: "4.7.8")
+    expect(row(matrix, "security:commit:#{docs}")).to include("verdict" => "compatible", "evidence" => include("SECURITY.md"))
+    expect(matrix["blocking"]).to include("security:commit:#{mixed}")
+  end
+
   it "gives every security entry a row and blocks until evidence or a decision resolves it" do
     advisories = [
       { "id" => "GHSA-unmapped", "summary" => "An unmapped advisory", "fixed_in" => [ "4.7.7" ] },
