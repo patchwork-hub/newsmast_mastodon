@@ -25,7 +25,7 @@ Examples:
 - `4.7.6.0` is the first gem release for Mastodon `4.7.6`.
 - `4.7.7` is for Mastodon `4.7.7`.
 - `4.7.7.0` is the first gem release for Mastodon `4.7.7`.
-- `4.7.7.1` is a gem-only patch release, still for Mastodon `4.7.7`.
+- `4.7.7.2` is a gem-only patch release, still for Mastodon `4.7.7`.
 
 Check that the GitHub Release of a version exists before pinning it in a host.
 
