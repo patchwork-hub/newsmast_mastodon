@@ -15,8 +15,9 @@ RSpec.describe "Mastodon 4.7.10 host protections", type: :request, host_app: tru
   end
 
   it "returns 404 for the disabled profile directory" do
-    allow(Setting).to receive(:profile_directory).and_return(false)
-    get "/directory"
+    Setting.profile_directory = false
+    get "/directory", as: :json
+    expect(request.path_parameters[:controller]).to eq("directory")
     expect(response).to have_http_status(:not_found)
   end
 
