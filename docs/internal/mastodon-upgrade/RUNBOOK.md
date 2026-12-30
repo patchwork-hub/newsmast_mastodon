@@ -60,7 +60,10 @@ version** (`X.Y.Z.N` for Mastodon `X.Y.Z`), so any developer running Mastodon
 
 ## How to use this document
 
-1. At the start of a cycle, update the **Release intake** block below in this
+Read-only plans keep intake and impact notes temporary. The following edits
+start only after implementation is authorized at STOP 2.
+
+1. On the work branch, update the **Release intake** block below in this
    file for the new versions.
 2. Copy the intake block into a new file under [`reports/`](./reports/) named
    `report-<TO_VERSION>.md`.
@@ -84,13 +87,32 @@ Three tools do most of the local work. None of them pushes, tags or deploys.
 
   ```bash
   bin/upgrade plan --from <FROM_VERSION> --to <TO_VERSION> [--host PATH]
-  bin/upgrade prepare --to <TO_VERSION> --dry-run
-  bin/upgrade prepare --to <TO_VERSION>
-  bin/upgrade analyze --to <TO_VERSION>
-  bin/upgrade verify --to <TO_VERSION>
-  bin/upgrade status --to <TO_VERSION>
-  bin/upgrade report --to <TO_VERSION>
+  bin/upgrade prepare --to <TO_VERSION> --run <ID> --dry-run
+  bin/upgrade prepare --to <TO_VERSION> --run <ID>
+  bin/upgrade analyze --to <TO_VERSION> --run <ID>
+  bin/upgrade verify --to <TO_VERSION> --run <ID>
+  bin/upgrade status --to <TO_VERSION> --run <ID>
+  bin/upgrade report --to <TO_VERSION> --run <ID>
   ```
+
+  For a tenant supply `--host PATH` and `--from`. Confirm its remote, branch,
+  commit and deployed version independently. Planning reads the host version
+  and a literal top-level Gemfile pin without executing it. Gemfile.lock must
+  match the approved repository, version and local tag object or peeled commit.
+  A branch, path, dynamic declaration, stale lock or absent tag blocks the
+  tenant baseline. Verify official tag provenance separately. Without a host
+  the run covers the gem alone.
+
+  **Candidate verification.** After committing, start a new plan on the clean
+  candidate. Save its ID and full commit SHA together. Resume only an interrupted
+  run for the same inputs. Use
+  `bin/upgrade report --to <TO_VERSION> --run <ID> --require-publishable <SHA>`.
+  Normal report generation returns zero even for a failed verdict. Strict mode
+  writes the reports and exits 3 on insufficient evidence, including a different
+  candidate, dirty tenant or passed suite with missing or pending-only counts.
+  Inspect `candidate_check`, `host_pin`, gates and blockers in report.json.
+  Runs predating this feature need a new plan for strict verification. Neither
+  mode supplies CI evidence or human approval.
 
   Each run lives in `tmp/upgrade/<TO_VERSION>/<run-id>/`, which Git ignores.
   `state.json` is written atomically after every step, so an interrupted

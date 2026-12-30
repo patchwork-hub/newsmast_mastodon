@@ -7,6 +7,7 @@ require "optparse"
 require "time"
 require_relative "run_store"
 require_relative "inputs"
+require_relative "host_pin"
 require_relative "evidence"
 require_relative "search_service"
 
@@ -138,6 +139,9 @@ module NewsmastUpgrade
           o.on("--run ID", "The run to use, when there is more than one") { |v| options[:run] = v }
         end
         o.on("--dry-run", "Show what would happen, and change nothing") { options[:dry_run] = true } if command == "prepare"
+        if command == "report"
+          o.on("--require-publishable SHA", "Require a clean, passing run planned for this full gem commit") { |v| options[:candidate] = v }
+        end
         if command == "decide"
           o.on("--gate GATE", Evidence::GATES.select { |g| g["decision"] }.map { |g| g["id"] }, "Gate to decide") { |v| options[:gate] = v }
           o.on("--decision DECISION", Evidence::DECISIONS, "approved or rejected") { |v| options[:decision] = v }
@@ -149,6 +153,10 @@ module NewsmastUpgrade
       parser.parse!(args)
       raise OptionParser::NeedlessArgument, args.join(" ") unless args.empty?
       raise OptionParser::MissingArgument, "--to" unless options[:to]
+      if options[:candidate]
+        raise OptionParser::MissingArgument, "--run" unless options[:run]
+        raise Error, "expected a full gem commit SHA" unless options[:candidate].match?(/\A[a-f0-9]{40}\z/)
+      end
       if command == "decide"
         %i[gate decision by note].each { |key| raise OptionParser::MissingArgument, "--#{key}" if options[key].to_s.strip.empty? }
       end
@@ -176,7 +184,7 @@ module NewsmastUpgrade
     def cmd_plan(options)
       raise Error, "--host #{options[:host]} is not a directory" if options[:host] && !File.directory?(options[:host])
 
-      findings = plan_findings(options)
+      findings, pin = plan_findings(options)
       run = @run = store(options).create(now: @clock.call)
       run.locked do
         inputs = @inputs.call(gem_root: @gem_root, host_root: options[:host])
@@ -186,6 +194,8 @@ module NewsmastUpgrade
           "target" => options[:to],
           "from" => options[:from],
           "host_path" => options[:host],
+          "host_pin" => pin,
+          "planned_gem" => inputs["gem"],
           "created_at" => @clock.call.iso8601,
           "inputs" => inputs,
           "plan" => findings,
@@ -224,19 +234,25 @@ module NewsmastUpgrade
       end
 
       if options[:host]
-        pin = host_pin(options[:host])
-        add.call(pin ? "info" : "action", pin ? "The host pins #{pin}." : "The host Gemfile has no newsmast_mastodon entry.")
         host_version = host_mastodon_version(options[:host])
-        if options[:from] && host_version && host_version != options[:from]
-          add.call("blocker", "The host runs Mastodon #{host_version}, not --from #{options[:from]}.")
-        elsif host_version
-          add.call("info", "The host runs Mastodon #{host_version}.")
+        if !host_version
+          add.call("blocker", "Cannot determine the host Mastodon version.")
+        elsif host_version != options[:from]
+          add.call("blocker", "The host runs Mastodon #{host_version}, not --from #{options[:from] || '(missing)'}.")
         end
+        begin
+          pin = HostPin.read(options[:host], @gem_root, host_version)
+          add.call("info", "Host Mastodon #{host_version} locks #{pin['tag']} at #{pin['revision']} (#{pin['repository']}).")
+        rescue Blocked => e
+          add.call("blocker", e.message)
+        end
+      else
+        add.call("info", "Gem rehearsal only. No tenant baseline verified.")
       end
 
       previous = previous_runs(options[:to])
       add.call("info", "Earlier runs for #{options[:to]}: #{previous.join(', ')}. Use --run to resume one.") if previous.any?
-      findings
+      [ findings, pin ]
     end
 
     # The gem checkout should be on a short-lived branch, never the release
@@ -281,13 +297,6 @@ module NewsmastUpgrade
     def gemspec_target
       spec = Gem::Specification.load(File.join(@gem_root, "newsmast_mastodon.gemspec"))
       spec&.metadata&.fetch("mastodon_version_requirement", nil)
-    end
-
-    def host_pin(host)
-      gemfile = File.join(host, "Gemfile")
-      return nil unless File.file?(gemfile)
-
-      File.read(gemfile)[/^\s*gem\s+["']newsmast_mastodon["'][^\n]*/]&.strip
     end
 
     def host_mastodon_version(host)
@@ -474,15 +483,43 @@ module NewsmastUpgrade
     def cmd_report(options)
       run = @run = store(options).select(options[:run])
       run.locked do
-        report = build_report(run, load_state(run))
+        state = load_state(run)
+        report = build_report(run, state)
+        if options[:candidate]
+          problem = candidate_problem(options[:candidate], state, report)
+          report["candidate_check"] = { "sha" => options[:candidate], "passed" => problem.nil?, "problem" => problem }
+        end
         md_path = File.join(run.dir, "report.md")
         notes = Evidence.reviewer_notes(File.file?(md_path) ? File.read(md_path) : nil)
         run.write_atomic(File.join(run.dir, "report.json"), "#{JSON.pretty_generate(report)}\n")
         run.write_atomic(md_path, Evidence.markdown(report, notes: notes))
         @out.puts "Wrote #{md_path} and report.json (verdict #{report['verdict']})."
+        raise Blocked, problem if problem
+
+        @out.puts "Local evidence verified for #{options[:candidate]}. CI and human approvals remain separate." if options[:candidate]
         @out.puts "To keep it, copy it to docs/internal/mastodon-upgrade/reports/report-#{report['target']}.md in a pull request."
       end
       OK
+    end
+
+    def candidate_problem(sha, state, report)
+      unless state.dig("planned_gem", "commit") == sha && state.dig("planned_gem", "dirty") == false &&
+             report.dig("inputs", "gem", "commit") == sha && state["host_pin"] == report["host_pin"]
+        return "Start a fresh plan on the clean candidate with the intended host pin."
+      end
+      return "Report is not publishable. Inspect status and the recorded blockers." unless report["publishable"]
+      return "The supplied tenant checkout has local changes." if report.dig("inputs", "host", "dirty")
+
+      report["checks"].each do |check|
+        next unless %w[compat-specs gem-specs host-specs].include?(check["id"]) && check["status"] == "passed"
+
+        counts = check["counts"]
+        next if counts && counts["failures"] == 0 && counts["examples"].is_a?(Integer) &&
+                counts["pending"].is_a?(Integer) && counts["pending"].between?(0, counts["examples"] - 1)
+
+        return "#{check['id']} needs passing examples and recorded counts."
+      end
+      nil
     end
 
     def cmd_decide(options)
@@ -509,7 +546,7 @@ module NewsmastUpgrade
       not_applicable = Evidence.not_applicable(policy)
       # Planning blockers (a missing tool, an unknown previous release) are
       # checked again: one fixed since `plan` no longer vetoes the verdict.
-      plan = plan_findings({ to: state["target"], from: state["from"], host: state["host_path"] })
+      plan, pin = plan_findings({ to: state["target"], from: state["from"], host: state["host_path"] })
       # Planning expects the gemspec to lag behind, but a gem that still
       # targets another version refuses to boot on this one.
       unless (target = gemspec_target) == state["target"]
@@ -517,7 +554,7 @@ module NewsmastUpgrade
       end
       report = Evidence.build(run_id: run.id, state: state, inputs: inputs, not_applicable: not_applicable, policy: policy,
                               plan: plan, work_trees: @work_trees.call(work_dir(run)))
-      report.merge("next" => next_command(state, report["checks"], run, not_applicable))
+      report.merge("host_pin" => pin, "next" => next_command(state, report["checks"], run, not_applicable))
     end
 
     def next_command(state, checks, run, not_applicable = {})

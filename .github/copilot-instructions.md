@@ -13,6 +13,7 @@ When reviewing a pull request:
 - If there are no blocking issues, say so briefly.
 
 ## Always
+- Follow [AGENTS.md](../AGENTS.md) and [release flow](../docs/release-flow.md) for this gem. For upgrades follow the [shared procedure](../docs/internal/mastodon-upgrade/ai-upgrade-procedure.md).
 - Start with the files the developer attached. If you need more, search a specific folder or symbol and read only what you need. Never scan the whole repo.
 - Prefer existing patterns and libraries already in this repo.
 - Stop and report blockers instead of guessing.

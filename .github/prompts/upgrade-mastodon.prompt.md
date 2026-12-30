@@ -12,7 +12,7 @@ and logs a stage names.
 
 Rules on top of the procedure:
 - Run the procedure's commands in the terminal and wait for each to finish.
-  `script/upgrade/local_host_check.sh` takes several minutes; do not start a
+  `bin/upgrade verify` takes several minutes; do not start a
   second command meanwhile.
 - If a command fails because of the environment (missing Ruby or Node, no
   PostgreSQL, a blocked network), stop and report it with the exact command.

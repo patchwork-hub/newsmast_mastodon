@@ -13,7 +13,7 @@
 
 | Piece | What it is |
 | --- | --- |
-| [`script/upgrade/local_host_check.sh`](../../../script/upgrade/local_host_check.sh) | Runs the local gates in one command and writes `summary.md`. Works the same with or without AI. |
+| [`script/upgrade/local_host_check.sh`](../../../script/upgrade/local_host_check.sh) | Underlying runner and manual diagnostic option. Its default cache is separate from CLI runs. |
 | [`ai-upgrade-procedure.md`](./ai-upgrade-procedure.md) | The procedure every assistant follows: stages, evidence, and four stops. Tool-neutral. |
 | [`reports/report-template.md`](./reports/report-template.md) | The report the assistant fills in, `reports/report-<TO>.md`. |
 | `.claude/skills/upgrade-mastodon/` and `.github/prompts/upgrade-mastodon.prompt.md` | Thin entry points for Claude Code and Copilot that load the procedure. |
@@ -52,15 +52,10 @@ Ruby release: upgrade ruby-build first. Commits in this repository must be
 signed, and pull requests are opened with `gh`, so check `git config
 commit.gpgsign` and `gh auth status` too.
 
-Then check the machine without any AI involved. This runs everything up to
-the host specs and takes a few minutes the first time:
-
-```bash
-script/upgrade/local_host_check.sh --from 4.7.7 --to 4.7.10
-```
-
-If that passes, any later failure is about the upgrade, not your machine.
-See [Troubleshooting](#7-troubleshooting) if it doesn't.
+Start with `bin/upgrade plan --from 4.7.7 --to 4.7.10` using your own versions.
+For a tenant append `--host PATH`. Record the run ID and resolve blockers.
+During the [three-release trial](reports/trial/README.md) developers run the
+commands and review the assistant's analysis. Keep rehearsals separate.
 
 ## 2. Choose your tool
 
@@ -73,7 +68,7 @@ one production credentials or data.
 | --- | --- | --- |
 | Claude Code (CLI, desktop, IDE) | Yes | `/upgrade-mastodon 4.7.7 4.7.10` |
 | GitHub Copilot, agent mode (VS Code, JetBrains) | Yes | `/upgrade-mastodon` in Copilot Chat, then enter the versions |
-| OpenAI Codex CLI | Yes | Ask it to plan or verify the upgrade; it loads the `mastodon-upgrade` skill. Or paste the [kickoff prompt](#kickoff-prompt-for-any-agent) |
+| OpenAI Codex Desktop or CLI | Yes | Ask it to plan or verify the upgrade; it loads the `mastodon-upgrade` skill. Or paste the [kickoff prompt](#kickoff-prompt-for-any-agent) |
 | Cursor, Windsurf, Gemini CLI, Aider or another agent with a terminal | Yes | Paste the [kickoff prompt](#kickoff-prompt-for-any-agent) |
 | A chat-only assistant (ChatGPT, Gemini or Claude on the web) | No: it can't see the repo or run commands | Use it for Stage 1 analysis only: you run the commands and paste the outputs |
 
@@ -84,37 +79,29 @@ touches a gem override, authentication or federation.
 ### Kickoff prompt for any agent
 
 ```text
-Upgrade newsmast_mastodon from Mastodon 4.7.7 to 4.7.10.
-
-Read docs/internal/mastodon-upgrade/ai-upgrade-procedure.md and follow it
-stage by stage. It is the whole task: don't search the repo beyond the files
-and logs a stage names. Run its commands in the terminal and wait for each to
-finish; script/upgrade/local_host_check.sh takes several minutes. If a
-command fails because of the environment, stop and give me the exact command
-to run myself. At each STOP, end your reply with the procedure's question and
-wait for my answer. Never paste dev-credentials.env.
+Plan only. Follow docs/internal/mastodon-upgrade/ai-upgrade-procedure.md.
+Check <issue>, <tenant>, <host path>, actual FROM and target <TO>. Verify the
+lock and all intervening releases. Keep tracked files and services unchanged.
+Report blockers and evidence. Stop at STOP 1 and wait for intake approval.
 ```
+
+**After intake approval** ask for the impact table with upstream files,
+affected gem methods, regression tests and unresolved rows. Stop at STOP 2.
+Authorize implementation separately. For an independent review give the
+reviewer the release line, candidate SHA, upstream SHA, run ID and evidence
+paths. Ask for missing coverage and unexplained changes without edits.
 
 ### Chat-only assistants
 
-Run the commands yourself and paste their output; never paste
-`dev-credentials.env`, `.env` files or production data.
-
-1. Run `script/upgrade/local_host_check.sh --from 4.7.7 --to 4.7.10`.
-2. Paste the procedure's Stage 1 section, `~/.cache/newsmast-upgrade/4.7.10/intake.md`,
-   `summary.md`, the release notes, and the diff of each hooked file
-   (`git -C ~/.cache/newsmast-upgrade/4.7.10/pristine diff v4.7.7 v4.7.10 -- <file>`)
-   together with the gem module that hooks it.
-3. Ask for the impact table. Make the code changes and run the rest yourself,
-   as for an upgrade by hand.
+Run the CLI yourself. Share only redacted intake, relevant diffs, test
+counts and report excerpts. Never paste environment files or customer data.
+Treat proposed changes as unverified until tested.
 
 ### Sandboxed agents
 
-Some agents run commands in a sandbox that can't start PostgreSQL (shared
-memory is blocked), write to `~/.rbenv`, or sign commits. Run the script in
-your own terminal and tell the assistant the workdir
-(`~/.cache/newsmast-upgrade/<TO>`); it can read `summary.md` and the logs
-from there.
+If the environment cannot run a step, record the blocker. A developer can
+run the same command and ID in the authorized environment and provide redacted
+evidence from `tmp/upgrade/<TO>/<ID>/work/logs`.
 
 ## 3. Run it
 
@@ -128,16 +115,9 @@ Start the assistant with the versions. While it works:
   side by side.
 - **Stage 3** takes the longest. If it stops on an environment error, run the
   command it gives you in your terminal and paste the result.
-- **Stage 4** needs the local server. Start it in your own terminal and leave
-  it running:
-
-  ```bash
-  ~/.cache/newsmast-upgrade/4.7.10/start-dev.sh
-  ```
-
-  The admin login for `http://localhost:3000` is in
-  `~/.cache/newsmast-upgrade/4.7.10/dev-credentials.env`. If your assistant has
-  no browser tool, it gives you the checklist and you click through it.
+- **Stage 4** follows [local exploration](ai-exploration.md) in the candidate
+  workdir. Run the server in its own terminal. Use synthetic accounts and
+  record manual results when a browser tool is unavailable.
 - **STOP 3.** Do the checks in section 4 before you say yes.
 
 ## 4. Check the assistant's work
@@ -145,18 +125,13 @@ Start the assistant with the versions. While it works:
 Don't approve the pull request from the assistant's summary alone. Before
 STOP 3:
 
-1. **Re-run the gates yourself** on the branch the assistant made:
-
-   ```bash
-   script/upgrade/local_host_check.sh --from 4.7.7 --to 4.7.10 --fresh
-   ```
-
-   The verdict and counts must match the report. `--fresh` rebuilds the host
-   and databases, so nothing from the assistant's runs carries over.
+1. **Verify the clean candidate** using [GUIDE step 4](GUIDE.md#4-prove-that-it-works).
+   Start a new plan for an independent rerun. Compare the SHA, counts, strict
+   candidate check and pending reasons against the original evidence.
 2. **Read the report's evidence**, not its verdicts: every Needs fix and
    Unknown row, every pending host-mode example and its reason, every
    "not testable locally" item.
-3. **Read the diff** (`git diff mastodon-<FROM>...HEAD`). Every change needs a
+3. **Read the diff** (`git diff origin/mastodon-<TO>...HEAD`). Every change needs a
    reason in the report. Look hardest at changed baselines
    (`config/method_baselines.yml`, `config/override_baselines.yml`): a
    re-recorded baseline without a ported fix hides drift.
@@ -174,19 +149,21 @@ said so.
 
 Everything above works by hand: follow the [RUNBOOK](./RUNBOOK.md) and fill
 in the same report template. The CLI covers the mechanical parts. Each
-command says what it needs and what to run next:
+command says what it needs and what to run next. Use the ID from the
+clean candidate plan and the full expected commit SHA. Omit the bracketed
+argument for a gem rehearsal. Use plain report for intermediate diagnostics.
 
 ```bash
 bin/check-upstream-releases                                  # target and intermediate releases (read-only)
 bin/upgrade plan --from 4.7.7 --to 4.7.10 [--host PATH]       # prerequisites and blockers; starts a run
 bin/check-upgrade-impact /path/to/mastodon --from 4.7.7 --to 4.7.10 \
   --decisions docs/internal/mastodon-upgrade/reports/impact-4.7.10.yml  # impact and security coverage matrix
-bin/upgrade prepare --to 4.7.10 --dry-run                     # what prepare would do
-bin/upgrade prepare --to 4.7.10
-bin/upgrade analyze --to 4.7.10
-bin/upgrade verify --to 4.7.10
-bin/upgrade status --to 4.7.10                                # stale or failed checks, and the next command
-bin/upgrade report --to 4.7.10                                # report.json and report.md for the run
+bin/upgrade prepare --to 4.7.10 --run ID --dry-run                     # what prepare would do
+bin/upgrade prepare --to 4.7.10 --run ID
+bin/upgrade analyze --to 4.7.10 --run ID
+bin/upgrade verify --to 4.7.10 --run ID
+bin/upgrade status --to 4.7.10 --run ID                                # stale or failed checks, and the next command
+bin/upgrade report --to 4.7.10 --run ID --require-publishable SHA                                # report.json and report.md for the run
 ```
 
 None of these push, tag, open pull requests, file issues or deploy. Exit
@@ -198,11 +175,11 @@ gate.
 ## 6. Clean up
 
 ```bash
-script/upgrade/local_host_check.sh --to 4.7.10 --stop-services
+script/upgrade/local_host_check.sh --to 4.7.10 --workdir tmp/upgrade/4.7.10/ID/work --stop-services
 ```
 
-The workdir `~/.cache/newsmast-upgrade/<TO>` is kept so the next run is
-faster. Delete it when the version is released.
+Verify stops its own services. After browser work stop the local server and
+clean up only that run's services. The manual runner's default cache is separate.
 
 ## 7. Troubleshooting
 

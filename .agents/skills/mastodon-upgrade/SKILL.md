@@ -6,7 +6,7 @@ description: Plan, implement or verify a Mastodon upgrade of newsmast_mastodon w
 # Mastodon upgrade (newsmast_mastodon)
 
 This skill is optional. Everything it does, a maintainer can do with the same
-commands and no AI: see "Without AI" in
+commands and no AI: see "Without an assistant" in
 [`docs/internal/mastodon-upgrade/ai-upgrade-guide.md`](../../../docs/internal/mastodon-upgrade/ai-upgrade-guide.md).
 The [RUNBOOK](../../../docs/internal/mastodon-upgrade/RUNBOOK.md) is the
 source of truth, and
@@ -24,18 +24,17 @@ Writes nothing in either repository. The only writes allowed are the run
 state `bin/upgrade plan` keeps under `tmp/upgrade/` (Git ignores it) and
 files under `/tmp`.
 
-1. `bin/check-upstream-releases`: the upgrade target, intermediate releases
-   and anything flagged for review. If it says `incomplete`, say so; it is
-   not an all-clear.
-2. `bin/upgrade plan --from <FROM> --to <TO> [--host <path>]`: prerequisites
-   and blockers. Exit 3 means blocked: report the blockers, don't work
-   around them.
-3. With a Mastodon checkout that has both tags:
-   `bin/check-upgrade-impact <checkout> --from <FROM> --to <TO>`. Explain
-   each `needs-fix` and `unknown` row: what changed upstream, which gem file
-   it reaches, and the smallest fix or the test that would settle it.
-4. Stop with the plan (RUNBOOK STOP 1 and STOP 2). Check that
-   `git status` is unchanged in both repositories.
+1. Follow Stage 0 of the shared procedure. Verify the issue, tenant, host
+   branch, commit, locked version and revision. Run `bin/check-upstream-releases`
+   and `bin/upgrade plan --from FROM --to TO [--host PATH]`. Report incomplete
+   intake or exit 3 as blocked. No tenant claim without a verified host.
+2. **STOP 1** and wait. Only after intake approval run Stage 1. In plan mode
+   use `bin/check-upgrade-impact CHECKOUT --from FROM --to TO` on an existing
+   checkout with both tags. No services, fetch or tracked edits. Exit 1 means
+   unresolved rows. Explain each fix or unknown with file and test evidence.
+3. **STOP 2** and wait. Compare both repositories' status with the initial
+   snapshots. Plan mode ends here. Approval of a plan alone never grants
+   implementation or remote access.
 
 ### Local implementation
 
@@ -54,15 +53,13 @@ generates.
 
 ### Verify
 
-1. `bin/upgrade prepare`, `analyze` and `verify` with `--to <TO>`. Follow
-   `bin/upgrade status` for the next command; resume rather than start
-   over.
-2. A missing service or tool blocks the run (exit 3). Report the blocker
-   and the evidence in `tmp/upgrade/<TO>/<run>/`; don't fake the service or
-   skip the step.
-3. `bin/upgrade report --to <TO>`, then summarize the verdict, the stale
-   and failed checks, and the security rows from the impact matrix. A
-   report that isn't `publishable` doesn't back a release.
+Follow Stages 3 and 4. Start a fresh plan on the clean committed candidate.
+Use `--run ID` throughout. Resume only an interrupted run of the same candidate.
+Run `bin/upgrade report --to TO --run ID --require-publishable SHA` and read
+report.json. Require a passed verdict, publishable evidence and a matching
+candidate_check. Report blockers, pending reasons, security rows and local
+browser findings. Exit 3 is blocked. Stop before PR creation (STOP 3) and
+leave review and release to maintainers (STOP 4).
 
 ## Rules
 
