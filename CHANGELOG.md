@@ -10,6 +10,10 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ## [4.7.10.0] - 2026-12-31
 
+### Added
+
+- List custom features, tests and known gaps in FEATURES.md. CI requires a current list and a new feature impact entry on every pull request.
+
 ### Changed
 
 - Target Mastodon 4.7.10. Use its native hashtag validation and search scope.

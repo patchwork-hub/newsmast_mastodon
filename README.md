@@ -2,6 +2,9 @@
 
 The Newsmast Mastodon gem extends a Mastodon server to provide functionality for content filters, posts management, account management, content channels and more. The gem interacts with the Newsmast Apps for Change mobile apps - customised mobile apps for Newsmast Communities, and the Newsmast Dashboard, which allows extended customisation of Mastodon server features and settings.
 
+See the [custom feature inventory](FEATURES.md) for expected behavior, tests,
+known gaps and the required impact entry for every pull request.
+
 ## Versioning
 
 This project uses compatibility-first versioning: `X.Y.Z.N`.

@@ -608,6 +608,7 @@ jobs:
           git fetch --force --tags origin
           failed=0
           ruby script/ci/changelog_policy.rb || failed=1
+          ruby script/ci/feature_catalog.rb --base "$BASE_SHA" || failed=1
           PR_LABELS="$LABELS" ruby script/ci/check_release_flow.rb "$BASE_REF" "$HEAD_REF" "$BASE_SHA" "$HEAD_SHA" || failed=1
           ruby script/ci/preflight.rb || failed=1
           exit "$failed"
