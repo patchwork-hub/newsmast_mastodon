@@ -8,6 +8,10 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ## [Unreleased]
 
+### Added
+
+- List custom features, tests and known gaps in FEATURES.md. CI requires a current list and a new feature impact entry on every pull request.
+
 ## [4.7.7.2] - 2026-12-30
 
 ### Fixed
