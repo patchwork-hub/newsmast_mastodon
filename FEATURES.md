@@ -4,6 +4,9 @@ Use this list to check what a gem revision must preserve. It includes upstream
 behavior that our customizations depend on. A listed feature may be disabled on
 a tenant. The list records expectations, not a passing result.
 
+[Feature index](#feature-index) · [History checklist](#history-and-regression-checklist) ·
+[Review decisions](#changes-to-review-before-restoring-old-behavior) · [PR history](#pr-impact-history)
+
 ## Check a revision
 
 1. Record the gem SHA, host version and relevant settings. Find the area in
@@ -32,6 +35,107 @@ a tenant. The list records expectations, not a passing result.
   `- [none] Fix spelling in the installation guide.` Include a ticket or PR
   reference when available. Keep previous entries. Reviewers check the explanation
   against the diff, especially for changes outside registered controllers, services and workers.
+
+## History and regression checklist
+
+This section covers details that the scenario summaries below do not spell out.
+Keep it when regenerating the index. Each row names a source commit and something
+to verify on a matching host. Use `git show <commit>` for the change and
+`git log -S '<setting or method>' -- app lib config` to trace later edits.
+A reference to a scenario identifies related coverage. It does not certify every
+detail in this checklist.
+
+The initial audit covered 260 commits through `cbb845b` (4.7.7.2) and compared
+older release branches from 4.5.11 onward. It included the original
+merged components, changed routes, removed files and methods, configuration
+keys, the 18 application files changed by #124, and subsequent fixes.
+For each upgrade compare both enabled and disabled behavior, including the
+response clients receive. Record any replacement or intentional retirement here.
+
+### Onboarding and account management
+
+| Check | Behavior to preserve | History |
+| --- | --- | --- |
+| Channel invitations | Choose UserAdmin or HubAdmin from the channel or hub invitation, check waitlist eligibility and mark a used invitation at signup confirmation. Validate channel and non-channel signup separately. | `88cc0a0`, `7cd5f1f` |
+| App signup | Preserve the supplied signup reason or supply the app default. Record sign-in timestamps so follows populate the home feed. Create the channel admin record where applicable. | `ccc4204`, `b376742` |
+| New user defaults | Check dashboard search opt-out, indexing, discoverability and automatic Bluesky bridging. On approval check auto-follow, timeline bootstrap, activity recording, welcome mail policy and the approval webhook. | `12f959f`, `54ac39a` |
+| Auto-follow | An instance-specific dashboard configuration takes precedence, including when disabled. Fall back to the environment list when no entry exists. | `54ac39a` |
+| CiviCRM | Check the membership allowlist, group and Fellows relationship mapping, role assignment worker, retries, existing roles and the role assignment API. Separate the removable Pending status field from CSID group badges. | `cf1e9b9`, `4e5c33d`, `f456bbe`, `09aa0f7`, `e2bd16a` |
+| Profiles | Return credential source settings, sync channel names on profile updates and distribute updates. Preserve dashboard privacy for group channels. Check brand name and owner creation, updates and rollback together. | `80df40d`, `94446eb`, `5c218f9`, `749a1b2` |
+| Account lifecycle | Test both deletion flows. Password-confirmed deletion queues work and reserves the username. The separate self-deletion API releases the username and email. Check authorized suspension and unsuspension separately. | `bbd717e`, `e2bd16a`, `7cd5f1f` |
+| CAMFED | Check Cognito web sign-in, app exchange, provisioning, username rules, Pending role transitions, logout and placeholder mail suppression. Validate the configured CAMA signup exception. | `c04b532`, `b89fe70`, `76bade8` |
+
+### Posts, discovery and federation
+
+| Check | Behavior to preserve | History |
+| --- | --- | --- |
+| Composer | The server limit reaches both instance serializers, validation and the live composer. Verify the default fallback, scheduling, attached draft media, duplicate submissions and recovery from rejected edits and publishes. | `67ba427`, `71d184e`, `9d679c0` |
+| Reactions | Check the configurable emoji set and limit. Verify single posts, thread ancestors and descendants, account posts, search, bookmarks, lists, trends, hashtags and timelines return reaction data. | `375bb2d`, `6c30a78`, `e387cfb` |
+| Link previews and descriptions | Check cached preview cards, refresh, oEmbed and Open Graph fallback. Check supported image types, author descriptions and the optional user preference for generated alt text. | `7117311`, `600a6fd`, `22cfe53` |
+| Account feeds | Test boosts only, excluding originals or direct posts, replies, media, tags and pins. Check no-boost channels against the custom feed and grouped channel posts and boosts against dashboard membership. | `0220c5a`, `12f959f` |
+| Starter packs | Check list and detail, source selection for TWT, The Bristol Cable, Find Out and Leicester Gazette, default source and file cache refresh. | `bbd717e`, `6b73270` |
+| Channels | Check hashtag, author, keyword and post-type matching, exclusions, signed boost service requests, custom bot insert/remove, remote reblog requests and web-domain-aware post links. | `58b9bfd`, `749a1b2`, `7cd5f1f` |
+| Feed lifecycle | Check follows, unfollows, removal and custom feed fan-out. Verify For You channel selection, multi-domain feeds, video URL prefixes, image-only selection, page shuffling, cursors and feed rebuilds. | `a0fea0c`, `7bf7487`, `12d63b5`, `48ff24f` |
+| Filtering | Check content and spam independently and together, banned accounts and tags, keyword boundaries, edits received locally and remotely, and public-feed exclusions for Threads and Bluesky. | `c3a28c3`, `8735a13`, `76bade8` |
+| Search | Verify local-only account search without remote resolution, following-only results, banned and deleted account exclusion, index imports, usable hashtag rules and long multilingual tags. | `2fc486f`, `d9450a1`, `6fec7f2`, `05f697c` |
+| Local-only posts | Verify composer choice, API and admin indicators, replies, quotes, redrafts, media, polls, pins and collection visibility. Check that deleted legacy copies are handled without new remote distribution. | `a3b966f`, `8bcbb17`, `7cd5f1f` |
+| Relays | Check configured author domains and delivery via an enabled relay independently, per-domain feeds, unknown domain handling, sync and backfill. | `a0fea0c`, `c3a28c3`, `b376742` |
+
+### Messaging and host integration
+
+| Check | Behavior to preserve | History |
+| --- | --- | --- |
+| Push | Check Firebase device registration, mute, revoke, platform reset, invalid device handling, optional iOS unread badge, signup suppression and signed cross-instance delivery. | `87d54e5`, `670a795`, `d0b6fd2`, `37c056b` |
+| Conversations | Check direct-mention filtering, participant lookup, pagination and marking all read. Check conversation requests, localized attachment messages, sender display name with username fallback, previews and app title. | `11da02f`, `8c76fbf`, `a6b7830` |
+| Newsrooms | Verify per-app Leicester and article preferences, Ghost subscription and publication events, WordPress article delivery and sender branding. | `025ad41`, `7cd5f1f`, `a6b7830` |
+| Mail and language | Check locale changes, Swahili registration and fallback, translations after eager loading, email defaults including moderator mail, header and footer logos, color, privacy and terms links. | `120502f`, `19c5c09`, `a4bf6de`, `a6b7830` |
+| Mobile links | Verify Apple association paths and Android asset links with the host's app identifiers and store settings. | `2fc486f` |
+| Host setup | Verify installed indexes and frontend files, startup guard, schema-load migrations, materialized view ownership and preservation of account and user references during URI deduplication. | `aab76d5`, `be15cad`, `0f0e217`, `e77bf25` |
+
+## Changes to review before restoring old behavior
+
+### Security changes and client compatibility
+
+The comparison from `749a1b2` through `cbb845b` found no deleted API route.
+The image timeline was added. Retaining a route does not guarantee the same
+permissions, side effects or client experience.
+
+| Outcome | Change | Review or regression check |
+| --- | --- | --- |
+| Restored with restrictions | #124 (`7cd5f1f`) stopped automatic approval at app signup OTP. #134 (`136e6a0`) restored immediate approval for eligible API signups using the registering app. | Check LOGIN-012, including web signup, individual moderation rules and previously pending users. Keep those exceptions. |
+| Client check | #124 moved mailed codes into separate purpose-specific storage. Two-factor accounts and exhausted attempts receive a web reset link. Completing a reset retires other sessions and device registrations. | Check the app handles the link, keeps the new session and registers for push again on reopen. Preserve the second factor. |
+| Client check | #124 sends confirmation to the new email and changes the channel admin email only after verification. A reset cancels a pending address change. | Compare the old address, new address and dashboard after confirmation and cancellation. |
+| Permission change | #124 requires appropriate write or push scopes for mutations, restricts Ghost subscriptions and deletion to the current user, and requires a curator-owned app for boost bot edits. | Verify client grants and bot ownership. Use the authorized admin workflow for moderation. |
+| Login restriction | Bristol Cable provisioning checks membership on its own server. Inactive channel accounts are refused in app and web flows (`dce5f5d`, `7cd5f1f`, `ec70fa2`). | Check eligible member login and active channel roles with the configured integration. |
+| Privacy change | #98 and #124 restrict remote access and distribution of local-only content. | Keep local access and verify federation behavior using the local-only scenarios. |
+
+### Older removals and open product decisions
+
+- **CSID profile badges.** `fb1b809` removed automatic CiviCRM group fields from
+  signup as unused. The [maintenance tasks](lib/tasks/newsmast_mastodon/csid_membership_fields.rake)
+  still backfill or remove them. Decide whether new accounts should ever show
+  group membership automatically. This predates #124.
+- **Alt text for remote replies.** `22cfe53` removed an explicit reply check
+  as redundant. The commit describes this as a refactor.
+  For media with a remote URL, the [eligibility check](app/models/newsmast_mastodon/concerns/media_attachment_concern.rb)
+  requires a local status. Test a remote reply before treating this as a loss.
+- **Signup discoverability.** The [dashboard default](app/models/newsmast_mastodon/concerns/user_concern.rb)
+  can enable discoverability, but [app confirmation](app/controllers/newsmast_mastodon/api/v1/custom_passwords_controller.rb)
+  sets it to false. This dates back to `bbd717e` and the current request spec
+  expects it. Decide which policy should take precedence after OTP.
+
+### Replacements that preserve a feature
+
+- `7117311` replaced the LinkThumbnailer initializer with native preview fetching.
+  `600a6fd` added database caching.
+- `d9450a1` removed the obsolete tag-search override that prevented partial
+  matches. Check moderation and search results using the search suite.
+- `e387cfb` moved thread reactions to the contexts controller.
+  `48ff24f` moved shared video paging and access checks into the local media
+  controller. Verify both video and image endpoints after future moves.
+- `87d54e5` retained the Firebase class method when introducing authorization
+  caching. The locale parameter helper still reads the scalar language code,
+  and `c04b532` moved Pending badge matching into a shared class method.
 
 ## Operational features to check separately
 
@@ -378,3 +482,4 @@ Review their implementation and test on isolated fixtures before use.
 ## PR impact history
 
 - [none] Introduce the feature catalog and require a review of feature impact on every PR.
+- [none] Document historical feature behavior, replacements and client compatibility checks for PR #136.
