@@ -8,8 +8,6 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ## [Unreleased]
 
-- Restore immediate access after signup OTP verification for API registrations on approval-required servers. This applies to all API clients using the registering application’s token. Web registrations and individual IP, email domain and username moderation rules still require approval. Previously confirmed accounts awaiting review stay pending.
-
 - Configure the long-post limit before browser login and allow for slower local-only post delivery in the composer test.
 - Cover both account deletion outcomes and password updates through PUT in host request tests.
 - Keep grouped feeds available without the optional dashboard tables and reject unconfigured WordPress webhooks with 401.
@@ -22,7 +20,11 @@ tracks the target Mastodon version and `N` is the gem patch level).
 - Target Mastodon 4.7.10. Use its native hashtag validation and search scope.
   Skip invalid hashtags while preserving valid tags and existing moderation filters.
 
+## [4.7.7.2] - 2026-12-30
+
 ### Fixed
+
+- Restore immediate access after signup OTP verification for API registrations on approval-required servers. This applies to all API clients using the registering application’s token. Web registrations and individual IP, email domain and username moderation rules still require approval. Previously confirmed accounts awaiting review stay pending.
 
 - Push notifications use the sender's display name when available, and direct-message previews include that name. The app title uses `NOTIFICATION_SENDER_NAME` when set and defaults to `CAMFED` for standard Mastodon notifications.
 - New accounts interpret `DEFAULT_EMAIL_NOTIFICATIONS_ENABLED` as a boolean, so values such as `1` enable email notifications and an unset, empty or false value disables email notifications for new accounts, including moderator emails. Operators can use `rake newsmast_mastodon:backfill_email_notification_settings` to apply the default to existing users without saved preferences. The task skips Admin and Owner roles and runs in dry-run mode by default.

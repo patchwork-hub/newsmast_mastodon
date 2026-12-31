@@ -1,6 +1,4 @@
-# NM-2158. Approved port decisions. Host test evidence remains outstanding.
-# The previous host lacks the new tag scope and proof semantics. No previous
-# failure signatures are claimed before running the paired host suites.
+# NM-2132. Previous failure messages observed on v4.7.7 with the target specs.
 advisories:
   - id: GHSA-38fc-4fgh-83hr
     summary: Open redirect on legacy deck paths
@@ -9,6 +7,11 @@ advisories:
     commits: [4990c02b2]
     tests:
       - spec/requests/mastodon_4_7_10_spec.rb
+      - suite: engine
+        file: spec/requests/mastodon_4_7_10_spec.rb
+        description: Mastodon 4.7.10 host protections keeps legacy deck redirects on the local host
+        previous:
+          fails_with: "got: \"//example.org/path.json\""
       - { suite: upstream, file: spec/lib/permalink_redirector_spec.rb }
       - { suite: upstream, file: spec/controllers/concerns/web_app_controller_concern_spec.rb }
   - id: GHSA-g9cx-w6x4-9hmq
@@ -18,6 +21,36 @@ advisories:
     commits: [838f73381]
     tests:
       - { suite: upstream, file: spec/lib/activitypub/object_integrity_proof_spec.rb }
+      - suite: upstream
+        file: spec/lib/activitypub/object_integrity_proof_spec.rb
+        description: ActivityPub::ObjectIntegrityProof verify_eddsa_jcs_2022 with an incorrect signature does not verify document
+        previous:
+          fails_with: "expected: nil\n     got: false"
+      - suite: upstream
+        file: spec/lib/activitypub/object_integrity_proof_spec.rb
+        description: ActivityPub::ObjectIntegrityProof verify_mldsa44_jcs_2024 with an incorrect signature does not verify document
+        previous:
+          fails_with: "expected: nil\n     got: false"
+      - suite: upstream
+        file: spec/lib/activitypub/object_integrity_proof_spec.rb
+        description: ActivityPub::ObjectIntegrityProof#verify! when the signature is correct and has an expiration date set in the future returns the actor
+        previous:
+          fails_with: "undefined method 'verify!'"
+      - suite: upstream
+        file: spec/lib/activitypub/object_integrity_proof_spec.rb
+        description: ActivityPub::ObjectIntegrityProof#verify! when the signature is correct and has an expiration date set in the past returns nil
+        previous:
+          fails_with: "undefined method 'verify!'"
+      - suite: upstream
+        file: spec/lib/activitypub/object_integrity_proof_spec.rb
+        description: ActivityPub::ObjectIntegrityProof#verify! when the signature is correct returns the actor
+        previous:
+          fails_with: "undefined method 'verify!'"
+      - suite: upstream
+        file: spec/lib/activitypub/object_integrity_proof_spec.rb
+        description: ActivityPub::ObjectIntegrityProof#verify! when the signature is incorrect returns nil
+        previous:
+          fails_with: "undefined method 'verify!'"
       - { suite: upstream, file: spec/services/activitypub/process_activity_service_spec.rb }
       - { suite: upstream, file: spec/lib/activitypub/forwarder_spec.rb }
       - { suite: upstream, file: spec/lib/activitypub/activity/update_spec.rb }
@@ -27,7 +60,17 @@ advisories:
     url: https://github.com/mastodon/mastodon/security/advisories/GHSA-32f6-v6fv-7vfh
     fixed_in: [4.7.10]
     commits: [d7196bd5b, b23fce342]
-    tests: [spec/requests/mastodon_4_7_10_spec.rb]
+    tests:
+      - suite: engine
+        file: spec/requests/mastodon_4_7_10_spec.rb
+        description: Mastodon 4.7.10 host protections requires the second factor for a WebAuthn-only ldap account
+        previous:
+          fails_with: "expected: < Devise::Strategies::Authenticatable"
+      - suite: engine
+        file: spec/requests/mastodon_4_7_10_spec.rb
+        description: Mastodon 4.7.10 host protections requires the second factor for a WebAuthn-only pam account
+        previous:
+          fails_with: "expected: < Devise::Strategies::Authenticatable"
   - id: GHSA-w3cq-4mh9-vh4c
     summary: Normalize domains for canonical email blocks
     url: https://github.com/mastodon/mastodon/security/advisories/GHSA-w3cq-4mh9-vh4c
@@ -35,6 +78,11 @@ advisories:
     commits: [71e5e8e1c]
     tests:
       - spec/requests/mastodon_4_7_10_spec.rb
+      - suite: engine
+        file: spec/requests/mastodon_4_7_10_spec.rb
+        description: Mastodon 4.7.10 host protections matches email blocks across Unicode and ASCII domain forms
+        previous:
+          fails_with: "expected true\n     got false"
       - { suite: upstream, file: spec/models/canonical_email_block_spec.rb }
 
 releases_without_advisories: [4.7.9]
@@ -63,7 +111,12 @@ fixes:
   - id: "42374"
     summary: Disabled profile directory returns 404
     url: https://github.com/mastodon/mastodon/pull/42374
-    tests: [spec/requests/mastodon_4_7_10_spec.rb]
+    tests:
+      - suite: engine
+        file: spec/requests/mastodon_4_7_10_spec.rb
+        description: Mastodon 4.7.10 host protections returns 404 for the disabled profile directory
+        previous:
+          fails_with: "got: \"home\""
 
 decisions:
   - row: method:Tag.find_or_create_by_names
