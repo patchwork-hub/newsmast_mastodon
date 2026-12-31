@@ -28,6 +28,26 @@ This page lists runtime environment variables supported by newsmast_mastodon.
 | --- | --- | --- |
 | ACCOUNT_SIGNUP_PENDING_STATUS_FIELD_ENABLED | No | Add the account profile metadata field `Status: Pending` for newly created accounts (`true`/`false`; default: false). |
 
+### Phase 1 signup and recovery controls
+
+These rules run in the gem before membership lookup, email delivery, or external Bristol authentication. They accept form and JSON requests. Counts use Redis keys derived from SHA-256 digests; logs contain only the rule, mode, client ID and email domain. Existing third-party Mastodon clients may sign up. Bristol membership sign-in remains available only on `thebristolcable.social` and still requires successful external authentication.
+
+| Variable | Default | Window / purpose |
+| --- | --- | --- |
+| `SIGNUP_EMAIL_LIMIT` | `3` | Canonical email, 24 hours. |
+| `SIGNUP_IP_LIMIT` | `5` | IP, 30 minutes. |
+| `SIGNUP_DOMAIN_LIMIT` | unset | Email domain, 1 hour. Set only after reviewing traffic. |
+| `SIGNUP_SERVER_LIMIT` | unset | All signups, 1 hour. Set only after reviewing traffic. |
+| `SIGNUP_BLOCKED_USERNAME_PATTERNS` | `\Abp[0-9a-f]{16}\z` | Comma-separated Ruby regular expressions. A match is explicitly rejected in enforce mode. |
+| `RESET_EMAIL_LIMIT`, `RESET_IP_LIMIT` | `3`, `20` | Reset requests, 10 minutes. |
+| `OTP_RESEND_TARGET_LIMIT`, `OTP_RESEND_IP_LIMIT` | `3`, `20` | OTP resends, 10 minutes. |
+| `OTP_VERIFY_TARGET_LIMIT`, `OTP_VERIFY_IP_LIMIT` | `10`, `100` | OTP verification requests, 10 minutes. The per-code and daily OTP budgets also apply. |
+| `BRISTOL_SIGNIN_EMAIL_LIMIT`, `BRISTOL_SIGNIN_IP_LIMIT` | `5`, `20` | External membership sign-in attempts, 10 minutes. |
+
+Each rule has an optional `*_MODE` setting, for example `SIGNUP_DOMAIN_MODE=report`, `SIGNUP_BOT_PATTERN_MODE=report` or `RESET_EMAIL_MODE=off`. Values are `off`, `report` and `enforce`. Domain and server rules default to `report`; other rules default to `enforce`. Report-mode domain and server rules log each count for measurement. Without a positive limit, they cannot block. Review aggregate counts and false positives before setting those limits and switching their mode to `enforce`. To roll back one rule, set its mode to `report` or `off`.
+
+Password reset returns the same `reset_password_token` response shape for known and unknown emails. Its value is an opaque handle valid for 30 minutes, not the stored Devise token. A resend rotates the handle. The four-digit signup OTP lasts 10 minutes and allows five attempts per code; the ten-attempt daily user limit still applies. Published apps currently require four digits, so keep `OTP_CODE_LENGTH=4` until they support longer codes.
+
 ## Mailed codes
 
 | Variable | Required | Description |

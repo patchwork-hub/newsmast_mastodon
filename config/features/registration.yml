@@ -11,6 +11,7 @@ covers:
     - civicrm_role_check_service
     - auto_follow_default_accounts_service
     - remove_pending_badge_service
+    - signup_protection
   workers:
     - civicrm_role_assignment_worker
   flags:
@@ -230,3 +231,20 @@ scenarios:
         suite: host_request
         file: spec/requests/feature_flags_spec.rb
         name: "Feature flags registration signs up with an owner and the pending status"
+
+  - id: REG-009
+    expected: Signup limits count canonical addresses, report domain spikes and reject configured bot usernames before creating an account.
+    required_suites: [ host_request, host_spec ]
+    cases:
+      - id: REG-009.1
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp rejects a bot-pattern signup in a JSON body before creating an account"
+      - id: REG-009.2
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/signup_protection_spec.rb
+        name: "NewsmastMastodon::SignupProtection counts canonical email variants together without storing the address in Redis keys"
+      - id: REG-009.3
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/signup_protection_spec.rb
+        name: "NewsmastMastodon::SignupProtection reports a domain limit without rejecting signup"

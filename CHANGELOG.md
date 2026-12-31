@@ -31,6 +31,7 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ### Security
 
+- Limit signup, OTP resend, reset and Bristol membership requests before their side effects; reject configured bot usernames, add report-mode domain and server counters, cap OTP attempts per code, and expire signup codes after 10 minutes. Password reset now uses short-lived opaque handles and returns the same response shape for known and unknown email addresses. The web app's POST OTP-resend route is supported.
 - Channel servers refuse a web sign-in (`is_web_login`) of a suspended or deleted channel account, as they already did for the app sign-in. Before, such an account still got a token while its channel existed. An account without a channel can still sign in on the web to create one.
 
 ## [4.7.7.1] - 2026-12-28

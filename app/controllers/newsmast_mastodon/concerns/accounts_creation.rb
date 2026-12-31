@@ -7,6 +7,12 @@ module NewsmastMastodon::Concerns::AccountsCreation
   include MoMeHelper
 
   def create
+    restriction = NewsmastMastodon::SignupProtection.new(ip: request.remote_ip, client_id: doorkeeper_token.application.uid).signup(email: account_params[:email], username: account_params[:username])
+    if restriction
+      return render json: { error: restriction == :bot_pattern ? "Username is not allowed" : "Too many signup attempts" },
+                    status: restriction == :bot_pattern ? :unprocessable_entity : :too_many_requests
+    end
+
     membership_result = NewsmastMastodon::CivicrmMembershipCheckService.new(account_params[:email]).call
     return render_membership_error(membership_result.error_message) unless membership_result.valid?
 

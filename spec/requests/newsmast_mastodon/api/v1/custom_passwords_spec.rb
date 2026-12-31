@@ -35,7 +35,7 @@ RSpec.describe "NewsmastMastodon Api V1 CustomPasswords", type: :request do
     # Set up OTP on user
     user.update!(reset_password_token: "reset-#{SecureRandom.hex(8)}", reset_password_sent_at: Time.now.utc)
     Object.new.extend(Redisable).with_redis { |redis| redis.set("patchwork:otp:code:reset:#{user.id}", "VALIDOTP", ex: 60) }
-    token_id = user.reset_password_token
+    token_id = NewsmastMastodon::ResetHandle.new.issue(user)
 
     post "/api/v1/custom_passwords/verify_otp",
       params: { id: token_id, otp_secret: "VALIDOTP" }

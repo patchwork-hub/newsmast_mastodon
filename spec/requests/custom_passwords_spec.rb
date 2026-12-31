@@ -38,14 +38,17 @@ RSpec.describe "CustomPasswords", type: :request do
   end
 
   def set_code(user, purpose, code)
-    redis { |redis| redis.set("patchwork:otp:code:#{purpose}:#{user.id}", code) }
+    redis do |redis|
+      redis.set("patchwork:otp:code:#{purpose}:#{user.id}", code)
+      redis.del("patchwork:otp:attempts:code:patchwork:otp:code:#{purpose}:#{user.id}")
+    end
   end
 
   # A user who asked for a reset and got the code by mail.
   def request_reset(user = self.user)
     user.update!(reset_password_token: "reset-#{SecureRandom.hex(8)}", reset_password_sent_at: Time.now.utc)
     set_code(user, "reset", "4321")
-    user.reset_password_token
+    NewsmastMastodon::ResetHandle.new.issue(user)
   end
 
   def verify(id, code = "4321", **params)
@@ -56,7 +59,11 @@ RSpec.describe "CustomPasswords", type: :request do
 
   # Redis outlives the database of a test run, and with it the user IDs.
   def forget_attempts
-    redis { |redis| redis.keys("patchwork:otp:*").each { |key| redis.del(key) } }
+    redis do |redis|
+      [ "patchwork:otp:*", "patchwork:signup:*", "patchwork:reset:handle:*" ].each do |pattern|
+        redis.keys(pattern).each { |key| redis.del(key) }
+      end
+    end
   end
 
   # What counts for a day has run out, and what counts for longer hasn't.
@@ -73,7 +80,8 @@ RSpec.describe "CustomPasswords", type: :request do
       post "/api/v1/custom_passwords", params: { email: user.email }
 
       expect(response).to have_http_status(:ok)
-      expect(response.parsed_body["reset_password_token"]).to eq(user.reload.reset_password_token).and be_present
+      expect(response.parsed_body["reset_password_token"]).to be_present
+      expect(response.parsed_body["reset_password_token"]).not_to eq(user.reload.reset_password_token)
       expect(mailed_code(user, "reset")).to match(/\A\d{4}\z/)
       expect(CustomPasswordsMailer).to have_received(:with).with(user: user, purpose: :reset)
       expect(mail).to have_received(:deliver_later).once
@@ -89,7 +97,8 @@ RSpec.describe "CustomPasswords", type: :request do
         expect { post "/api/v1/custom_passwords", params: { email: user.email } }.to have_enqueued_mail(UserMailer, :reset_password_instructions).once
         # The same answer as for everyone, so it doesn't tell who has two-factor sign-in.
         expect(response).to have_http_status(:ok)
-        expect(response.parsed_body).to eq("reset_password_token" => user.reload.reset_password_token)
+        expect(response.parsed_body["reset_password_token"]).to be_present
+        expect(response.parsed_body["reset_password_token"]).not_to eq(user.reload.reset_password_token)
         expect(user.reset_password_token).to be_present
         expect(user.otp_secret).to eq(secret)
         expect(mailed_code(user, "reset")).to be_nil
@@ -124,7 +133,45 @@ RSpec.describe "CustomPasswords", type: :request do
     it "sends nothing for an unknown address" do
       post "/api/v1/custom_passwords", params: { email: "nobody@example.com" }
 
-      expect(response).to have_http_status(:not_found)
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["reset_password_token"]).to be_present
+      expect(mail).not_to have_received(:deliver_later)
+    end
+
+    it "uses the same response shape for known and unknown addresses" do
+      post "/api/v1/custom_passwords", params: { email: user.email }
+      known = response.parsed_body
+      post "/api/v1/custom_passwords", params: { email: "nobody@example.com" }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.keys).to eq(known.keys)
+      expect(response.parsed_body["reset_password_token"].length).to eq(known["reset_password_token"].length)
+      expect(NewsmastMastodon::ResetHandle.new.user(response.parsed_body["reset_password_token"])).to be_nil
+    end
+
+    it "does not accept the stored Devise reset token as a public handle" do
+      post "/api/v1/custom_passwords", params: { email: user.email }
+      verify(user.reload.reset_password_token, mailed_code(user, "reset"))
+
+      expect(response).to have_http_status(:unprocessable_entity)
+    end
+
+    it "limits reset requests before sending another email" do
+      3.times { post "/api/v1/custom_passwords", params: { email: user.email } }
+      post "/api/v1/custom_passwords", params: { email: user.email }
+
+      expect(response).to have_http_status(:too_many_requests)
+      expect(mail).to have_received(:deliver_later).exactly(3).times
+    end
+
+    it "counts canonical email variants in JSON reset requests" do
+      [ "a.b+one@example.com", "ab+two@example.com", "AB@example.com" ].each do |email|
+        post "/api/v1/custom_passwords", params: { email: email }, as: :json
+        expect(response).to have_http_status(:ok)
+      end
+
+      post "/api/v1/custom_passwords", params: { email: "ab@example.com" }, as: :json
+      expect(response).to have_http_status(:too_many_requests)
       expect(mail).not_to have_received(:deliver_later)
     end
   end
@@ -177,14 +224,15 @@ RSpec.describe "CustomPasswords", type: :request do
       expect(issued).not_to eq(token.token)
     end
 
-    it "refuses even the right OTP after ten attempts, also for a new reset" do
+    it "refuses the right OTP after five attempts per code and ten per day" do
       id = request_reset
-      10.times { verify(id, "0000", is_reset_password: true) }
-      expect(response).to have_http_status(:unprocessable_entity)
+      5.times { verify(id, "0000", is_reset_password: true) }
 
       verify(id, is_reset_password: true)
       expect(response).to have_http_status(:too_many_requests)
 
+      id = request_reset
+      5.times { verify(id, "0000", is_reset_password: true) }
       verify(request_reset, is_reset_password: true)
       expect(response).to have_http_status(:too_many_requests)
     end
@@ -195,15 +243,21 @@ RSpec.describe "CustomPasswords", type: :request do
       redis do |redis|
         # of the user, of the address, and of the user for 30 days
         expect(redis.keys("patchwork:otp:attempts:*").map { |key| redis.ttl(key) })
-          .to contain_exactly(be_between(1, 24 * 60 * 60), be_between(1, 24 * 60 * 60), be > 24 * 60 * 60)
+          .to contain_exactly(be_between(1, 30 * 60), be_between(1, 24 * 60 * 60),
+                              be_between(1, 24 * 60 * 60), be > 24 * 60 * 60)
       end
     end
 
     it "gives only 20 attempts in 30 days for the resets of a user" do
       id = request_reset
-      10.times { verify(id, "0000") }
+      5.times { verify(id, "0000") }
+      id = request_reset
+      5.times { verify(id, "0000") }
       next_day
-      10.times { verify(id, "0000") }
+      id = request_reset
+      5.times { verify(id, "0000") }
+      id = request_reset
+      5.times { verify(id, "0000") }
       expect(response).to have_http_status(:unprocessable_entity)
       next_day
 
@@ -378,7 +432,21 @@ RSpec.describe "CustomPasswords", type: :request do
       expect(own_account(response.parsed_body.dig("message", "access_token"))).to have_http_status(:ok)
     end
 
-    it "approves an API sign-up after OTP when web registrations require approval" do
+    it "rejects a bot-pattern signup in a JSON body before creating an account" do
+      Setting.registrations_mode = "open"
+      app_token = Fabricate(:accessible_access_token, resource_owner_id: nil, application: client_app, scopes: "read write")
+      expect(NewsmastMastodon::CivicrmMembershipCheckService).not_to receive(:new)
+      expect do
+        post "/api/v1/accounts", headers: { "Authorization" => "Bearer #{app_token.token}" }, as: :json,
+          params: { username: "bp0123456789abcdef", email: "bot@example.com", password: "a long password", agreement: true }
+      end.not_to change(User, :count)
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.parsed_body["error"]).to eq("Username is not allowed")
+      expect(mail).not_to have_received(:deliver_later)
+    end
+
+    it "leaves a sign-up to the moderators when the server requires their approval" do
       Setting.registrations_mode = "approved"
       moderator = Fabricate(:moderator_user)
       moderator.update_columns(approved: true)
@@ -430,6 +498,16 @@ RSpec.describe "CustomPasswords", type: :request do
       post "/api/v1/custom_passwords/verify_otp", params: { id: "bad_token", otp_secret: "4321" }
 
       expect(response).to have_http_status(:unprocessable_entity)
+    end
+
+    it "limits verification requests for an unknown handle" do
+      allow(ENV).to receive(:fetch).and_call_original
+      allow(ENV).to receive(:fetch).with("OTP_VERIFY_TARGET_LIMIT", 10).and_return("1")
+
+      verify("bad_token")
+      expect(response).to have_http_status(:unprocessable_entity)
+      verify("bad_token")
+      expect(response).to have_http_status(:too_many_requests)
     end
   end
 
@@ -607,6 +685,16 @@ RSpec.describe "CustomPasswords", type: :request do
       expect(mail).to have_received(:deliver_later).once
     end
 
+    it "accepts the web app's POST resend route" do
+      id = request_reset
+      post "/api/v1/custom_passwords/request_otp", params: { id: id }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["access_token"]).to be_present
+      expect(response.parsed_body["access_token"]).not_to eq(id)
+      expect(NewsmastMastodon::ResetHandle.new.user(id)).to be_nil
+    end
+
     it "gives the new OTP of a reset its own 30 minutes" do
       id = request_reset
       redis { |redis| redis.expire("patchwork:otp:code:reset:#{user.id}", 60) }
@@ -621,7 +709,8 @@ RSpec.describe "CustomPasswords", type: :request do
       redis { |redis| redis.del("patchwork:otp:code:reset:#{user.id}") }
 
       expect { get "/api/v1/custom_passwords/request_otp", params: { id: id } }.to have_enqueued_mail(UserMailer, :reset_password_instructions).once
-      expect(response.parsed_body).to eq("access_token" => user.reload.reset_password_token)
+      expect(response.parsed_body["access_token"]).to be_present
+      expect(response.parsed_body["access_token"]).not_to eq(user.reload.reset_password_token)
       expect(mailed_code(user, "reset")).to be_nil
     end
 
@@ -633,7 +722,7 @@ RSpec.describe "CustomPasswords", type: :request do
       expect(mailed_code(user, "reset")).to eq("4321")
       expect(mailed_code(user, "token")).to match(/\A\d{4}\z/)
       expect(CustomPasswordsMailer).to have_received(:with).with(user: user, purpose: :token)
-      expect(redis { |redis| redis.ttl("patchwork:otp:code:token:#{user.id}") }).to be_between(1, 24 * 60 * 60)
+      expect(redis { |redis| redis.ttl("patchwork:otp:code:token:#{user.id}") }).to be_between(1, 10 * 60)
     end
 
     it "sends nothing for an unknown token" do
@@ -869,6 +958,15 @@ RSpec.describe "CustomPasswords", type: :request do
     it "creates nothing when the Bristol Cable can't be asked" do
       allow(HTTParty).to receive(:post).and_raise(Errno::ECONNREFUSED)
       expect_no_account(:unauthorized) { post "/api/v1/custom_passwords/bristol_cable_sign_in", params: params }
+    end
+
+    it "limits repeated membership attempts before contacting the external service" do
+      allow(HTTParty).to receive(:post).and_return(double("response", code: 401))
+      3.times { post "/api/v1/custom_passwords/bristol_cable_sign_in", params: params }
+      post "/api/v1/custom_passwords/bristol_cable_sign_in", params: params
+
+      expect(response).to have_http_status(:too_many_requests)
+      expect(HTTParty).to have_received(:post).exactly(3).times
     end
 
     context "on another server" do

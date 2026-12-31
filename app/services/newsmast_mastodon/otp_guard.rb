@@ -14,6 +14,7 @@ module NewsmastMastodon
     include Redisable
 
     ATTEMPTS = 10
+    ATTEMPTS_PER_CODE = 5
     ATTEMPTS_PER_ADDRESS = 50
     PERIOD = 24.hours
     # Ten a day would be enough to guess one in three codes within a year.
@@ -23,7 +24,7 @@ module NewsmastMastodon
     RESET_WITHIN = 30.minutes
     DELETE_IF_EQUAL = "return redis.call('get', KEYS[1]) == ARGV[1] and redis.call('del', KEYS[1]) or 0"
     DECREASE_IF_ANY = "return redis.call('exists', KEYS[1]) == 1 and redis.call('decr', KEYS[1]) or 0"
-    CODE_VALID = { reset: RESET_WITHIN, token: 24.hours, email: 24.hours }.freeze
+    CODE_VALID = { reset: RESET_WITHIN, token: 10.minutes, email: 24.hours }.freeze
 
     def self.code_length
       length = Integer(ENV.fetch("OTP_CODE_LENGTH", nil).to_s, 10, exception: false)
@@ -37,7 +38,12 @@ module NewsmastMastodon
     def new_code!(purpose)
       length = self.class.code_length
       code = SecureRandom.random_number(10**length).to_s.rjust(length, "0")
-      with_redis { |redis| redis.set(code_key(purpose), code, ex: CODE_VALID.fetch(purpose).to_i) }
+      with_redis do |redis|
+        redis.multi do |transaction|
+          transaction.set(code_key(purpose), code, ex: CODE_VALID.fetch(purpose).to_i)
+          transaction.del(code_attempts_key(purpose))
+        end
+      end
       code
     end
 
@@ -57,13 +63,13 @@ module NewsmastMastodon
     end
 
     def forget_code!(purpose)
-      with_redis { |redis| redis.del(code_key(purpose)) }
+      with_redis { |redis| redis.del(code_key(purpose), code_attempts_key(purpose)) }
     end
 
     # Counts a try, right or wrong, before the code is compared, and says whether
     # it may go ahead. A new code doesn't give new tries.
-    def attempt?
-      count("token:#{@user.id}") <= ATTEMPTS
+    def attempt?(purpose = :token)
+      count("token:#{@user.id}") <= ATTEMPTS && count_code(purpose) <= ATTEMPTS_PER_CODE
     end
 
     # For a password reset, which anyone can start: counted apart, so that it
@@ -71,7 +77,7 @@ module NewsmastMastodon
     # trying a few codes on many users.
     def reset_attempt?(ip)
       count(address_key(ip)) <= ATTEMPTS_PER_ADDRESS && count("reset:#{@user.id}") <= ATTEMPTS &&
-        count("reset:long:#{@user.id}", RESET_PERIOD) <= RESET_ATTEMPTS
+        count("reset:long:#{@user.id}", RESET_PERIOD) <= RESET_ATTEMPTS && count_code(:reset) <= ATTEMPTS_PER_CODE
     end
 
     # Whether a code for a password reset would be of no use now.
@@ -105,6 +111,18 @@ module NewsmastMastodon
     private
 
     def attempts_key(name) = "patchwork:otp:attempts:#{name}"
+
+    def code_attempts_key(purpose) = "patchwork:otp:attempts:code:#{code_key(purpose)}"
+
+    def count_code(purpose)
+      key = code_attempts_key(purpose)
+      with_redis do |redis|
+        redis.multi do |transaction|
+          transaction.set(key, 0, ex: CODE_VALID.fetch(purpose).to_i, nx: true)
+          transaction.incr(key)
+        end.last
+      end
+    end
 
     def count(name, period = PERIOD)
       key = attempts_key(name)

@@ -47,7 +47,7 @@ Gem::Specification.new do |spec|
   spec.add_development_dependency "webmock",                   "~> 3.26.0"
   spec.add_development_dependency "vcr",                       "~> 6.3"
   spec.add_development_dependency "faker",                     "~> 3.5.0"
-  spec.add_development_dependency "simplecov",                 "~> 1.3.3"
+  spec.add_development_dependency "simplecov",                 "~> 0.22.0"
   spec.add_development_dependency "pg",                        "~> 1.6.0"
   spec.add_development_dependency "debug",                     "~> 1.11.0"
   spec.add_development_dependency "puma",                      "~> 7.2", ">= 7.2.3"

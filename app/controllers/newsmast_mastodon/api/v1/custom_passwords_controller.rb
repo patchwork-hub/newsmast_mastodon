@@ -17,6 +17,8 @@ module NewsmastMastodon::Api::V1
     layout "email"
 
     def create
+      return render_result({}, "errors.429", :too_many_requests) if signup_protection.reset(email: verify_otp_params[:email])
+
       user = User.find_by(email: verify_otp_params[:email])
       if user
         raw, enc = Devise.token_generator.generate(User, :reset_password_token)
@@ -24,10 +26,8 @@ module NewsmastMastodon::Api::V1
         user.reset_password_sent_at = Time.now.utc
         user.save!
         mail_reset(user)
-        render_response(key: :reset_password_token, data: user.reload.reset_password_token, status: :ok)
-      else
-        render_not_found
       end
+      render_response(key: :reset_password_token, data: reset_handle.issue(user&.reload), status: :ok)
     end
 
     def update
@@ -50,26 +50,37 @@ module NewsmastMastodon::Api::V1
       @user.confirmation_token = nil
       @user.skip_password_change_notification = true
       ActiveRecord::Base.transaction do
-        @user.save(validate: false)
+        @user.save!(validate: false)
         sign_out_others(access_token_id)
       end
+      reset_handle.revoke(verify_otp_params[:id])
       render_updated({}, "api.account.messages.password_updated")
     rescue ActiveSupport::MessageVerifier::InvalidSignature
       render_result({}, "api.account.errors.password_update_fail", :unprocessable_entity)
     end
 
     def request_otp
+      resend_target = @user ? "#{@user.id}:#{code_purpose}" : verify_otp_params[:id]
+      return render_result({}, "errors.429", :too_many_requests) if signup_protection.resend(target: resend_target)
+
       if @user
         @reset ? mail_reset(@user) : mail_code(@user, code_purpose)
         # A link instead of a code comes with a new ID.
-        render_response(key: :access_token, data: @reset ? @user.reload.reset_password_token : verify_otp_params[:id], status: :ok)
+        if @reset
+          reset_handle.revoke(verify_otp_params[:id])
+          render_response(key: :access_token, data: reset_handle.issue(@user.reload), status: :ok)
+        else
+          render_response(key: :access_token, data: verify_otp_params[:id], status: :ok)
+        end
       else
         render_not_found("api.account.errors.email_not_found")
       end
     end
 
     def verify_otp
-      if @user && !(@reset ? otp_guard.reset_attempt?(request.remote_ip) : otp_guard.attempt?)
+      return render_result({}, "errors.429", :too_many_requests) if signup_protection.verify(target: verify_otp_params[:id])
+
+      if @user && !(@reset ? otp_guard.reset_attempt?(request.remote_ip) : otp_guard.attempt?(code_purpose))
         return render_result({}, "errors.429", :too_many_requests)
       end
 
@@ -163,6 +174,12 @@ module NewsmastMastodon::Api::V1
     # answered that a registration is required.
     def bristol_cable_sign_in
       return render_not_found unless NewsmastMastodon::BristolcableLoginService.available?
+      restriction = signup_protection.signup(email: params[:email], username: params[:username])
+      if restriction
+        return render_result({}, restriction == :bot_pattern ? "api.account.errors.username_taken" : "errors.429",
+                             restriction == :bot_pattern ? :unprocessable_entity : :too_many_requests)
+      end
+      return render_result({}, "errors.429", :too_many_requests) if signup_protection.bristol(email: params[:email])
 
       credentials = { username: params[:email].to_s, password: params[:password].to_s }
       unless NewsmastMastodon::BristolcableLoginService.new(credentials).member?
@@ -205,8 +222,16 @@ module NewsmastMastodon::Api::V1
     def set_user_of_reset
       return if verify_otp_params[:id].blank?
 
-      @user = User.find_by(reset_password_token: verify_otp_params[:id])
+      @user = reset_handle.user(verify_otp_params[:id])
       @reset = @user.present?
+    end
+
+    def reset_handle
+      @reset_handle ||= NewsmastMastodon::ResetHandle.new
+    end
+
+    def signup_protection
+      @signup_protection ||= NewsmastMastodon::SignupProtection.new(ip: request.remote_ip)
     end
 
     def otp_guard

@@ -29,4 +29,19 @@ RSpec.describe NewsmastMastodon::OtpGuard do
     expect(described_class.new(user).code?(:reset, "000042")).to be(true)
     expect(described_class.new(user).code?(:reset, "0042")).to be(false)
   end
+
+  it "expires signup codes after ten minutes and gives each code five attempts" do
+    require_host!
+    user = Fabricate(:user)
+    guard = described_class.new(user)
+    guard.new_code!(:token)
+    key = "patchwork:otp:code:token:#{user.id}"
+    ttl = Object.new.extend(Redisable).with_redis { |redis| redis.ttl(key) }
+
+    expect(ttl).to be_between(1, 10.minutes.to_i)
+    5.times { expect(guard.attempt?(:token)).to be(true) }
+    expect(guard.attempt?(:token)).to be(false)
+    guard.new_code!(:token)
+    expect(guard.attempt?(:token)).to be(true)
+  end
 end

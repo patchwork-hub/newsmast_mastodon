@@ -218,6 +218,18 @@ RSpec.configure do |config|
 
   config.include FactoryBot::Syntax::Methods if defined?(FactoryBot)
 
+  # Redis counters outlive transactional database examples. Keep each request
+  # example independent while preserving limits across requests in one example.
+  config.before(:each, type: :request) do
+    next unless HOST_ENVIRONMENT_LOADED
+
+    Object.new.extend(Redisable).with_redis do |redis|
+      [ "patchwork:signup:*", "patchwork:reset:handle:*" ].each do |pattern|
+        redis.keys(pattern).each { |key| redis.del(key) }
+      end
+    end
+  end
+
   config.before(:suite) do
     # Like Mastodon's own suite: these specs use the database search, whether or
     # not the host was started with a search server (bin/upgrade does that).

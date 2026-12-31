@@ -11,6 +11,7 @@ covers:
     - authenticate_user_service
     - fetch_admin_access_token_service
     - otp_guard
+    - reset_handle
   modules:
     - "Auth::SessionsController < NonChannelHelper"
     - "OAuth::TokensController < NonChannelHelper"
@@ -107,7 +108,7 @@ scenarios:
       - id: LOGIN-004.11
         suite: host_request
         file: spec/requests/custom_passwords_spec.rb
-        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp refuses even the right OTP after ten attempts, also for a new reset"
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp refuses the right OTP after five attempts per code and ten per day"
       - id: LOGIN-004.12
         suite: host_request
         file: spec/requests/custom_passwords_spec.rb
@@ -520,3 +521,36 @@ scenarios:
         suite: host_request
         file: spec/requests/custom_passwords_spec.rb
         name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp keeps a sign-up pending when the token belongs to another application"
+
+  - id: LOGIN-013
+    expected: Password recovery does not reveal a stored reset token or whether an address exists, and both reset and resend requests are limited.
+    required_suites: [ host_request, host_spec ]
+    cases:
+      - id: LOGIN-013.1
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords uses the same response shape for known and unknown addresses"
+      - id: LOGIN-013.2
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords limits reset requests before sending another email"
+      - id: LOGIN-013.3
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords GET /api/v1/custom_passwords/request_otp accepts the web app's POST resend route"
+      - id: LOGIN-013.4
+        suite: host_spec
+        file: spec/services/newsmast_mastodon/reset_handle_spec.rb
+        name: "NewsmastMastodon::ResetHandle maps only a fresh public handle to the matching reset and revokes it"
+      - id: LOGIN-013.5
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords counts canonical email variants in JSON reset requests"
+      - id: LOGIN-013.6
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/bristol_cable_sign_in limits repeated membership attempts before contacting the external service"
+      - id: LOGIN-013.7
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp limits verification requests for an unknown handle"
