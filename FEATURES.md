@@ -5,7 +5,7 @@ behavior that our customizations depend on. A listed feature may be disabled on
 a tenant. The list records expectations, not a passing result.
 
 [Feature index](#feature-index) · [History checklist](#history-and-regression-checklist) ·
-[Review decisions](#changes-to-review-before-restoring-old-behavior) · [PR history](#pr-impact-history)
+[Reviewed decisions](#reviewed-decisions-for-pr-136) · [PR history](#pr-impact-history)
 
 ## Check a revision
 
@@ -92,7 +92,7 @@ response clients receive. Record any replacement or intentional retirement here.
 | Mobile links | Verify Apple association paths and Android asset links with the host's app identifiers and store settings. | `2fc486f` |
 | Host setup | Verify installed indexes and frontend files, startup guard, schema-load migrations, materialized view ownership and preservation of account and user references during URI deduplication. | `aab76d5`, `be15cad`, `0f0e217`, `e77bf25` |
 
-## Changes to review before restoring old behavior
+## Feature history and compatibility decisions
 
 ### Security changes and client compatibility
 
@@ -109,20 +109,21 @@ permissions, side effects or client experience.
 | Login restriction | Bristol Cable provisioning checks membership on its own server. Inactive channel accounts are refused in app and web flows (`dce5f5d`, `7cd5f1f`, `ec70fa2`). | Check eligible member login and active channel roles with the configured integration. |
 | Privacy change | #98 and #124 restrict remote access and distribution of local-only content. | Keep local access and verify federation behavior using the local-only scenarios. |
 
-### Older removals and open product decisions
+### Reviewed decisions for PR #136
 
-- **CSID profile badges.** `fb1b809` removed automatic CiviCRM group fields from
-  signup as unused. The [maintenance tasks](lib/tasks/newsmast_mastodon/csid_membership_fields.rake)
-  still backfill or remove them. Decide whether new accounts should ever show
-  group membership automatically. This predates #124.
-- **Alt text for remote replies.** `22cfe53` removed an explicit reply check
-  as redundant. The commit describes this as a refactor.
-  For media with a remote URL, the [eligibility check](app/models/newsmast_mastodon/concerns/media_attachment_concern.rb)
-  requires a local status. Test a remote reply before treating this as a loss.
-- **Signup discoverability.** The [dashboard default](app/models/newsmast_mastodon/concerns/user_concern.rb)
-  can enable discoverability, but [app confirmation](app/controllers/newsmast_mastodon/api/v1/custom_passwords_controller.rb)
-  sets it to false. This dates back to `bbd717e` and the current request spec
-  expects it. Decide which policy should take precedence after OTP.
+All three decisions are closed. Preserve the following behavior during upgrades.
+
+- **CSID profile badges — reviewed.** Keep automatic CiviCRM group badges off
+  at signup (`fb1b809`). The [maintenance tasks](lib/tasks/newsmast_mastodon/csid_membership_fields.rake)
+  remain available to backfill or remove badges.
+- **Alt text for remote replies — reviewed.** Keep remote replies excluded
+  from automatic alt text generation for media with a remote URL. The
+  [eligibility check](app/models/newsmast_mastodon/concerns/media_attachment_concern.rb)
+  requires a local parent status (`22cfe53`).
+- **Signup discoverability — reviewed.** Keep discoverability off after
+  [app signup OTP confirmation](app/controllers/newsmast_mastodon/api/v1/custom_passwords_controller.rb)
+  even when the [dashboard default](app/models/newsmast_mastodon/concerns/user_concern.rb)
+  enables it (`bbd717e`).
 
 ### Replacements that preserve a feature
 
@@ -494,6 +495,7 @@ Review their implementation and test on isolated fixtures before use.
 
 ## PR impact history
 
+- [registration, posting, accounts] Record the decision to retain current badge, alt text and signup discoverability behavior in PR #136.
 - [none] Introduce the feature catalog and require a review of feature impact on every PR.
 - [none] Document historical feature behavior, replacements and client compatibility checks for PR #136.
 - [accounts, login, notifications, feeds, search, local-only-posts] NM-2132 updates account deletion and password tests, rejects unconfigured WordPress webhooks, keeps grouped feeds available without dashboard tables, adopts Mastodon 4.7.10 hashtag handling and adjusts composer checks.
