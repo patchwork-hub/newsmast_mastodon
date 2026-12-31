@@ -730,6 +730,10 @@ jobs:
       - name: Run the focused tests on the target Mastodon
         env:
           DB_NAME: candidate
+          # OmniAuth callback examples are only defined for enabled providers.
+          SAML_ENABLED: "true"
+          SAML_IDP_SSO_TARGET_URL: https://idp.example.test/sso
+          SAML_ISSUER: https://localhost.test
         run: gem/script/ci/run_focused_specs.sh "$EVIDENCE/candidate" candidate "$TO_MASTODON"
 
       # Tests that never ran show up here as blocked.

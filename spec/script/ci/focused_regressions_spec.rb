@@ -10,4 +10,9 @@ RSpec.describe "Focused upgrade regressions" do
     expect(job.fetch("env")).to include("NEWSMAST_TEST_ML_DSA" => "true")
     expect(job.fetch("runs-on")).to eq("ubuntu-26.04")
   end
+
+  it "loads the conditional OmniAuth callback examples on the candidate" do
+    step = job.fetch("steps").find { |s| s["run"]&.include?('run_focused_specs.sh "$EVIDENCE/candidate"') }
+    expect(step.fetch("env")).to include("SAML_ENABLED" => "true")
+  end
 end
