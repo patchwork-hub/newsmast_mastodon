@@ -497,3 +497,4 @@ Review their implementation and test on isolated fixtures before use.
 - [none] Introduce the feature catalog and require a review of feature impact on every PR.
 - [none] Document historical feature behavior, replacements and client compatibility checks for PR #136.
 - [accounts, login, notifications, feeds, search, local-only-posts] NM-2132 updates account deletion and password tests, rejects unconfigured WordPress webhooks, keeps grouped feeds available without dashboard tables, adopts Mastodon 4.7.10 hashtag handling and adjusts composer checks.
+- [posting, local-only-posts] NM-2132 scopes composer checks to the signed-in author and verifies that editing and deleting a post leaves another author’s post intact.

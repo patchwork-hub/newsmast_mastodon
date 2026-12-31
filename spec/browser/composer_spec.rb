@@ -9,28 +9,36 @@ RSpec.describe "The composer" do
     as_a_logged_in_user
   end
 
+  def authored_posts
+    Status.where(account_id: bob.account.id)
+  end
+
   def choose_local_only
     within(".compose-form") { click_on "Federated" }
     find(".privacy-dropdown__option", text: "Restrict this post only to my instance").click
   end
 
   it "posts, edits and deletes" do
+    unrelated = Fabricate(:status, text: "An unrelated post")
     open_page root_path
     compose "The first text"
     publish
     expect(page).to have_post("The first text")
 
-    open_status Status.sole
+    posted = authored_posts.sole
+    expect(posted.text).to eq("The first text")
+    open_status posted
     open_menu_and_click "Edit"
     compose "The second text"
     within(".compose-form") { click_on "Update" }
     expect(page).to have_post("The second text").and have_no_post("The first text")
-    expect(Status.sole.text).to eq("The second text")
+    expect(authored_posts.sole).to have_attributes(id: posted.id, text: "The second text")
 
     open_menu_and_click "Delete"
     within(".modal-root__container") { click_on "Delete" }
     expect(page).to have_no_post("The second text")
-    expect(Status.count).to eq(0)
+    expect(authored_posts).to be_empty
+    expect(unrelated.reload.text).to eq("An unrelated post")
   end
 
   it "sends a post to other servers unless the author keeps it local" do
@@ -40,7 +48,7 @@ RSpec.describe "The composer" do
     compose "For everybody"
     publish
     expect(page).to have_post("For everybody")
-    shared = Status.find_by!(text: "For everybody")
+    shared = authored_posts.find_by!(text: "For everybody")
     expect(shared).to_not be_local_only
     expect(ActivityPub::DistributionWorker).to have_received(:perform_async).with(shared.id)
 
@@ -50,7 +58,7 @@ RSpec.describe "The composer" do
     publish
     # The publish request can outlast Capybara's local default. Match Mastodon's CI wait.
     expect(page).to have_css(".status__content__text", text: "Only for us", wait: 8)
-    kept = Status.find_by!(text: "Only for us")
+    kept = authored_posts.find_by!(text: "Only for us")
     expect(kept).to be_local_only
     expect(ActivityPub::DistributionWorker).to_not have_received(:perform_async).with(kept.id)
   end
@@ -80,7 +88,7 @@ RSpec.describe "The composer" do
     compose "My answer"
     within(".compose-form") { click_on "Reply" }
     expect(page).to have_post("My answer")
-    expect(Status.find_by!(text: "My answer")).to be_local_only
+    expect(authored_posts.find_by!(text: "My answer")).to be_local_only
 
     within(".compose-form") { expect(page).to have_button("Federated") }
   end
@@ -94,7 +102,7 @@ RSpec.describe "The composer" do
     compose "Again only for us"
     publish
     expect(page).to have_post("Again only for us")
-    expect(Status.sole).to have_attributes(text: "Again only for us", local_only: true)
+    expect(authored_posts.sole).to have_attributes(text: "Again only for us", local_only: true)
   end
 
   it "offers no choice when local only posts are off" do
@@ -114,7 +122,7 @@ RSpec.describe "The composer" do
     within(".compose-form") { expect(page).to have_css(".character-counter", text: /\A201\z/) }
     publish
     expect(page).to have_css(".status__content__text", text: "long long")
-    expect(Status.sole.text).to eq(text.strip)
+    expect(authored_posts.sole.text).to eq(text.strip)
 
     compose "x" * 1201
     within(".compose-form") do
@@ -131,7 +139,7 @@ RSpec.describe "The composer" do
     compose "This has #unwanted in it"
     publish
     expect(page).to have_content("contained a disallowed hashtag: unwanted")
-    expect(Status.count).to eq(0)
+    expect(authored_posts).to be_empty
   end
 
   it "posts a picture", :attachment_processing do
@@ -145,7 +153,7 @@ RSpec.describe "The composer" do
     # Mastodon's reminder about a missing description.
     click_on "Post anyway"
     expect(page).to have_post("With a picture").and have_css(".status .media-gallery__item img")
-    expect(Status.sole.media_attachments.count).to eq(1)
+    expect(authored_posts.sole.media_attachments.count).to eq(1)
   end
 
   def open_status(status)
