@@ -6,6 +6,13 @@ its scenarios, and each scenario names the tests that show it works. The
 ran, and says what passed, failed or never ran. `ci-ok` and the release check
 need it.
 
+The [central feature list](../../FEATURES.md) is generated from the registry.
+Run `ruby script/ci/feature_catalog.rb --write` after edits and add a new impact
+entry on every PR. The required `verification-scope` job checks both on the proposed
+merge, even for documentation, release PRs and PRs with `no-changelog`.
+It matches changed feature files and registered controllers, services and workers to area IDs.
+Reviewers must verify the description and coverage of other paths.
+
 ## What blocks
 
 The job fails, and lists each reason, when:
