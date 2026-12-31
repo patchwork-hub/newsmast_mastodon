@@ -79,3 +79,9 @@ changes:
   - id: LOGIN-012.4
     change: evidence
     reason: Check the default moderator email setting on a web confirmation because that account still waits for approval.
+  - id: FED-004
+    change: expected
+    reason: NM-2132 reviewed and accepted the existing behavior. The gem leaves scheduling to the host and keeps relay records when domains leave CUSTOM_RELAY_DOMAINS.
+  - id: Tag < NewsmastMastodon::Concerns::TagConcern
+    change: tests
+    reason: Mastodon 4.7.10 validates hashtags during creation. The replacement test verifies that the gem skips an invalid tag and keeps the valid tags on the same post instead of raising and interrupting processing.

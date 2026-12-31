@@ -70,7 +70,7 @@ scenarios:
         name: api-relays
 
   - id: FED-004
-    expected: The relays in the server's settings are added and removed on their own.
+    expected: The gem leaves relay sync unscheduled. When invoked, the worker adds missing configured relays and leaves previously configured relays in place.
     required_suites: [ host_spec ]
     gaps:
       - suite: host_spec

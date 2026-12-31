@@ -140,6 +140,13 @@ All three decisions are closed. Preserve the following behavior during upgrades.
 
 ### Mastodon 4.7.10 forward port
 
+**FED-004 — reviewed and accepted (NM-2132).** Keep the 4.7.7 relay behavior.
+The gem does not schedule [relay sync](app/workers/newsmast_mastodon/relay_env_sync_worker.rb).
+A host can schedule the worker or run it manually. The
+[sync service](app/services/newsmast_mastodon/sync_custom_relays_service.rb)
+adds missing configured relays. Removing a domain from `CUSTOM_RELAY_DOMAINS`
+leaves its relay in place. The host test gap remains open.
+
 The comparison through `7d81e61` includes the eligible signup approval fix
 from #134. Check these changes against the host when upgrading from 4.7.7.2.
 
@@ -324,7 +331,7 @@ Review their implementation and test on isolated fixtures before use.
 | FED-001 | A signed request with an ambiguous JSON-LD document is rejected. | `host_spec` |
 | FED-002 | Posts from a custom relay appear in the feeds of the relay. | `host_spec`, `host_request` |
 | FED-003 | Only an administrator can add and remove relays through the API. | `host_request`, `live_api` |
-| FED-004 | The relays in the server's settings are added and removed on their own. | `host_spec` |
+| FED-004 | The gem leaves relay sync unscheduled. When invoked, the worker adds missing configured relays and leaves previously configured relays in place. | `host_spec` |
 | FED-005 | A push notification from another server is delivered only with a valid, recent signature. | `host_request`, `host_spec` |
 | FED-006 | Followers on another server get public posts with their pictures, replies, edits and deletions, and their server can fetch posts it wasn't sent. | `federation` |
 
@@ -500,3 +507,4 @@ Review their implementation and test on isolated fixtures before use.
 - [none] Document historical feature behavior, replacements and client compatibility checks for PR #136.
 - [accounts, login, notifications, feeds, search, local-only-posts] NM-2132 updates account deletion and password tests, rejects unconfigured WordPress webhooks, keeps grouped feeds available without dashboard tables, adopts Mastodon 4.7.10 hashtag handling and adjusts composer checks.
 - [posting, local-only-posts] NM-2132 scopes composer checks to the signed-in author and verifies that editing and deleting a post leaves another author’s post intact.
+- [federation, search] NM-2132 records the FED-004 review and explains why the hashtag test now checks that valid tags survive alongside invalid ones.
