@@ -13,8 +13,8 @@ require_relative "../../lib/newsmast_mastodon/install_manifest"
 # with its source, the gem file or hook it affects, the evidence, a verdict
 # (compatible, needs-fix, unknown), the test that must cover it and an owner.
 #
-# Read-only. Reads both tags from a Mastodon Git checkout with `git show` and
-# never writes baselines: re-recording them stays a reviewed, manual step
+# Reads both tags with `git ls-tree` and `git cat-file`. This check
+# never writes baselines. Refreshing them remains a reviewed, manual step
 # (bin/check-method-drift --update, bin/check-override-drift --update).
 module ImpactMatrix
   VERDICTS = %w[compatible needs-fix unknown].freeze
@@ -51,11 +51,15 @@ module ImpactMatrix
     def changed(from, to) = git("diff", "--name-only", from, to).lines.map(&:strip).reject(&:empty?)
 
     def read(tag, path)
-      # Also remembers a file that doesn't exist: most candidate paths don't.
-      @cache.fetch([ tag, path ]) do |key|
-        # A blob only: `git show` also succeeds for a directory.
-        out, _err, status = Open3.capture3("git", "-C", @root, "cat-file", "blob", "#{tag}:#{path}")
-        @cache[key] = status.success? ? out.force_encoding(Encoding::UTF_8).scrub : nil
+      # Tree entries exist even when a partial clone cannot fetch their contents.
+      oid = blobs(tag)[path]
+      return unless oid
+
+      @cache[[ tag, path ]] ||= begin
+        out, _err, status = Open3.capture3("git", "-C", @root, "cat-file", "blob", oid)
+        raise Error, "Cannot read #{tag}:#{path} (#{oid}). Fetch the missing Git object and retry." unless status.success?
+
+        out.force_encoding(Encoding::UTF_8).scrub
       end
     end
 
@@ -82,6 +86,14 @@ module ImpactMatrix
     def log(from, to) = git("log", "--format=%H %s", "#{from}..#{to}").lines.map(&:strip)
 
     private
+
+    def blobs(tag)
+      @cache[[ tag, :blobs ]] ||= git("ls-tree", "-r", "-z", "--full-tree", tag).split("\0").each_with_object({}) do |entry, files|
+        metadata, path = entry.split("\t", 2)
+        _mode, type, oid = metadata.split
+        files[path] = oid if type == "blob"
+      end
+    end
 
     def git(*args)
       out, err, status = Open3.capture3("git", "-C", @root, *args)

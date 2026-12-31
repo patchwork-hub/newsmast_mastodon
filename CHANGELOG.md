@@ -8,17 +8,20 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ## [Unreleased]
 
-- Configure the long-post limit before browser login and allow for slower local-only post delivery in the composer test.
-- Cover both account deletion outcomes and password updates through PUT in host request tests.
-- Keep grouped feeds available without the optional dashboard tables and reject unconfigured WordPress webhooks with 401.
-- Distinguish SECURITY.md-only commits in upgrade reports. Scope Chewy to each concurrent tag test worker and support running upstream ML-DSA examples with `NEWSMAST_TEST_ML_DSA=true` on capable hosts.
-
-## [4.7.10.0] - Unreleased
+## [4.7.10.0] - 2026-12-31
 
 ### Changed
 
 - Target Mastodon 4.7.10. Use its native hashtag validation and search scope.
   Skip invalid hashtags while preserving valid tags and existing moderation filters.
+
+### Fixed
+
+- Configure the long-post limit before browser login and allow for slower local-only post delivery in the composer test.
+- Cover both account deletion outcomes and password updates through PUT in host request tests.
+- Keep grouped feeds available without the optional dashboard tables and reject unconfigured WordPress webhooks with 401.
+- Distinguish SECURITY.md-only commits in upgrade reports. Scope Chewy to each concurrent tag test worker and support running upstream ML-DSA examples with `NEWSMAST_TEST_ML_DSA=true` on capable hosts.
+- Stop the upgrade comparison when Git cannot read a tracked file. Missing paths and directories still count as absent.
 
 ## [4.7.7.2] - 2026-12-30
 

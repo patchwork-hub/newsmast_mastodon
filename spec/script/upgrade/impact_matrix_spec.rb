@@ -155,6 +155,21 @@ RSpec.describe ImpactMatrix do
 
   def row(matrix, id) = matrix["rows"].find { |r| r["id"] == id }
 
+  it "distinguishes missing paths and directories from an unavailable tracked blob" do
+    upstream = described_class::Upstream.new(@upstream)
+    tag = "v4.7.6"
+    path = "app/models/account.rb"
+    expect(upstream.read(tag, "app/models/missing.rb")).to be_nil
+    expect(upstream.read(tag, "app/models")).to be_nil
+
+    oid = git(@upstream, "rev-parse", "#{tag}:#{path}").strip
+    blob = File.join(@upstream, ".git/objects", oid[0, 2], oid[2..])
+    File.rename(blob, "#{blob}.offline")
+    expect { upstream.read(tag, path) }.to raise_error(ImpactMatrix::Error, /v4\.7\.6:app\/models\/account\.rb/)
+    File.rename("#{blob}.offline", blob)
+    expect(upstream.read(tag, path)).to eq(ACCOUNT_BEFORE)
+  end
+
   it "reports a replaced class method, also one that upstream defines in a concern" do
     write(@gem, "config/initializers/prepend_concerns.rb", "Account.include(SearchExtension)\n")
     write(@gem, "lib/newsmast_mastodon/search_extension.rb", <<~RUBY)
