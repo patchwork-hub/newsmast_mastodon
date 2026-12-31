@@ -8,6 +8,8 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ## [Unreleased]
 
+- Restore immediate access after signup OTP verification for API registrations on approval-required servers. This applies to all API clients using the registering application’s token. Web registrations and individual IP, email domain and username moderation rules still require approval. Previously confirmed accounts awaiting review stay pending.
+
 - Configure the long-post limit before browser login and allow for slower local-only post delivery in the composer test.
 - Cover both account deletion outcomes and password updates through PUT in host request tests.
 - Keep grouped feeds available without the optional dashboard tables and reject unconfigured WordPress webhooks with 401.
