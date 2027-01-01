@@ -16,6 +16,7 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ### Changed
 
+- Declare the engine HTML controller’s existing CSRF exception policy explicitly.
 - Target Mastodon 4.7.10. Use its native hashtag validation and search scope.
   Skip invalid hashtags while preserving valid tags and existing moderation filters.
 

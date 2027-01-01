@@ -509,3 +509,4 @@ Review their implementation and test on isolated fixtures before use.
 - [posting, local-only-posts] NM-2132 scopes composer checks to the signed-in author and verifies that editing and deleting a post leaves another author’s post intact.
 - [federation, search] NM-2132 records the FED-004 review and explains why the hashtag test now checks that valid tags survive alongside invalid ones.
 - [none] NM-2154 makes the dummy app CSRF policy explicit and checks session writes with and without a form token.
+- [login] NM-2155 enforces CSRF protection on the engine HTML controller. Cognito logout stays GET-only and bearer API controllers keep their host policy.
