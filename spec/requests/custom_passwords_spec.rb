@@ -352,6 +352,8 @@ RSpec.describe "CustomPasswords", type: :request do
 
     # Signs up as the apps do, and returns the new user and the access token.
     def sign_up
+      # Rack::Attack can retain a temporary cache after Rails.cache is restored.
+      Rack::Attack.reset!
       app_token = Fabricate(:accessible_access_token, resource_owner_id: nil, application: client_app, scopes: "read write")
       post "/api/v1/accounts", headers: { "Authorization" => "Bearer #{app_token.token}" },
         params: { username: "new_#{SecureRandom.hex(4)}", email: "new@example.com", password: "a long password", agreement: "true" }
