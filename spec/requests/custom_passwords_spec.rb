@@ -518,6 +518,51 @@ RSpec.describe "CustomPasswords", type: :request do
       expect(own_account(access_token)).to have_http_status(:forbidden)
     end
 
+    it "keeps a confirmed web signup pending even with a later trusted client" do
+      Setting.registrations_mode = "approved"
+      mobile_policy
+      user.update_columns(confirmed_at: nil, approved: false, created_by_application_id: nil)
+      user.confirm
+
+      expect(user.reload).to be_confirmed
+      expect(user).not_to be_approved
+      expect(own_account(token.token)).to have_http_status(:forbidden)
+      expect(user.reload).not_to be_approved
+    end
+
+    describe "signup decision logging" do
+      before { Setting.registrations_mode = "approved" }
+
+      { trusted: "approved", disabled: "pending", oversized_id: "pending", rollback: nil }.each do |policy, decision|
+        it "logs only the committed outcome for #{policy}" do
+          case policy
+          when :disabled then mobile_policy(enabled: "false")
+          when :oversized_id then mobile_policy(ids: "#{client_app.id},9223372036854775808")
+          else mobile_policy
+          end
+
+          created, access_token = sign_up
+          lines = []
+          allow(Rails.logger).to receive(:info).and_wrap_original do |original, *args, &block|
+            lines << args.first if args.first.to_s.start_with?("mobile_signup_auto_approval")
+            original.call(*args, &block)
+          end
+
+          # Use a joinable transaction inside DatabaseCleaner's non-joinable wrapper.
+          ActiveRecord::Base.transaction do
+            verify(access_token, mailed_code(created, "token"))
+            expect(response).to have_http_status(:ok)
+            expect(lines).to be_empty
+            raise ActiveRecord::Rollback if policy == :rollback
+          end
+
+          expect(lines).to eq(decision ? [ "mobile_signup_auto_approval decision=#{decision}" ] : [])
+          expect(created.reload.confirmed?).to eq(policy != :rollback)
+          expect(created.approved?).to eq(decision == "approved")
+        end
+      end
+    end
+
     it "returns an error for an unknown token" do
       post "/api/v1/custom_passwords/verify_otp", params: { id: "bad_token", otp_secret: "4321" }
 
