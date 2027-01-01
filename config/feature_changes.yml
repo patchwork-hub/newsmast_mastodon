@@ -85,3 +85,6 @@ changes:
   - id: Tag < NewsmastMastodon::Concerns::TagConcern
     change: tests
     reason: Mastodon 4.7.10 validates hashtags during creation. The replacement test verifies that the gem skips an invalid tag and keeps the valid tags on the same post instead of raising and interrupting processing.
+  - id: LOGIN-012
+    change: expected
+    reason: NM-2159 requires tenant opt-in and matching trusted OAuth application IDs before signup OTP can skip the general approval queue.

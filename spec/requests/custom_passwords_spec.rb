@@ -378,8 +378,96 @@ RSpec.describe "CustomPasswords", type: :request do
       expect(own_account(response.parsed_body.dig("message", "access_token"))).to have_http_status(:ok)
     end
 
+    def mobile_policy(enabled: "true", ids: client_app.id.to_s, attestation: nil)
+      stub_const("ENV", ENV.to_hash.merge(
+        "MOBILE_SIGNUP_AUTO_APPROVAL_ENABLED" => enabled,
+        "MOBILE_SIGNUP_TRUSTED_APPLICATION_IDS" => ids,
+        "MOBILE_SIGNUP_REQUIRE_ATTESTATION" => attestation
+      ).compact)
+    end
+
+    %i[unset disabled malformed_flag unlisted empty malformed trailing invalid_id attestation].each do |reason|
+      it "keeps signup pending with #{reason} mobile policy" do
+        Setting.registrations_mode = "approved"
+        id = client_app.id
+        mobile_policy(**{
+          unset: { enabled: nil, ids: nil }, disabled: { enabled: "false" }, malformed_flag: { enabled: "yes" },
+          unlisted: { ids: (id + 1).to_s }, empty: { ids: "" }, malformed: { ids: "#{id},bad" },
+          trailing: { ids: "#{id}," }, invalid_id: { ids: "0,#{id}" }, attestation: { attestation: "true" }
+        }.fetch(reason))
+        created, access_token = sign_up
+        code = mailed_code(created, "token")
+        verify(access_token, code)
+        expect(response).to have_http_status(:ok)
+        expect(created.reload).to be_confirmed
+        expect(created).not_to be_approved
+        expect(own_account(access_token)).to have_http_status(:forbidden)
+
+        mobile_policy
+        verify(access_token, code)
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(created.reload).not_to be_approved
+      end
+    end
+
+    it "never approves a trusted signup with a wrong or expired code" do
+      Setting.registrations_mode = "approved"
+      mobile_policy
+      created, access_token = sign_up
+      code = mailed_code(created, "token")
+      verify(access_token, "invalid")
+      expect(response).to have_http_status(:unprocessable_entity)
+      redis { |store| store.del("patchwork:otp:code:token:#{created.id}") }
+      verify(access_token, code)
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(created.reload).not_to be_approved
+      expect(own_account(access_token)).to have_http_status(:forbidden)
+    end
+
+    it "leaves a disabled user pending even on a trusted application" do
+      Setting.registrations_mode = "approved"
+      mobile_policy
+      created, access_token = sign_up
+      created.update_column(:disabled, true)
+      verify(access_token, mailed_code(created, "token"))
+      expect(created.reload).not_to be_approved
+      expect(own_account(access_token)).to have_http_status(:forbidden)
+    end
+
+    %i[ip username].each do |rule|
+      it "respects the #{rule} moderation hold for trusted signup" do
+        Setting.registrations_mode = "approved"
+        mobile_policy
+        created, access_token = sign_up
+        if rule == :ip
+          created.update_column(:sign_up_ip, "192.0.2.12")
+          IpBlock.create!(ip: "192.0.2.12", severity: :sign_up_requires_approval)
+        else
+          UsernameBlock.create!(username: created.account.username, exact: true, allow_with_approval: true)
+        end
+
+        verify(access_token, mailed_code(created, "token"))
+        expect(response).to have_http_status(:ok)
+        expect(created.reload).to be_confirmed
+        expect(created).not_to be_approved
+        expect(own_account(access_token)).to have_http_status(:forbidden)
+      end
+    end
+
+    it "requires an accessible token from the trusted registering application" do
+      Setting.registrations_mode = "approved"
+      mobile_policy
+      created, access_token = sign_up
+      Doorkeeper::AccessToken.find_by!(token: access_token).revoke
+      verify(access_token, mailed_code(created, "token"))
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(created.reload).not_to be_confirmed
+      expect(created).not_to be_approved
+    end
+
     it "approves an API sign-up after OTP when web registrations require approval" do
       Setting.registrations_mode = "approved"
+      mobile_policy(ids: "999999, #{client_app.id}")
       moderator = Fabricate(:moderator_user)
       moderator.update_columns(approved: true)
       moderator.update!(settings_attributes: { "notification_emails.pending_account" => true })
@@ -397,12 +485,14 @@ RSpec.describe "CustomPasswords", type: :request do
     it "keeps a sign-up pending when the token belongs to another application" do
       Setting.registrations_mode = "approved"
       created, = sign_up
-      other = Fabricate(:accessible_access_token, resource_owner_id: created.id, application: Fabricate(:application))
+      other = Fabricate(:accessible_access_token, resource_owner_id: created.id, application: Fabricate(:application), scopes: "read write")
+      mobile_policy(ids: "#{client_app.id},#{other.application_id}")
 
       verify(other.token, mailed_code(created, "token"), is_reset_password: false)
       expect(response).to have_http_status(:ok)
       expect(created.reload).to be_confirmed
       expect(created).not_to be_approved
+      expect(own_account(other.token)).to have_http_status(:forbidden)
     end
 
     it "keeps a web registration pending after email confirmation" do
@@ -417,6 +507,7 @@ RSpec.describe "CustomPasswords", type: :request do
 
     it "leaves a sign-up to the moderators when a rule for its email domain requires their approval" do
       Setting.registrations_mode = "approved"
+      mobile_policy
       EmailDomainBlock.create!(domain: "example.com", allow_with_approval: true)
       created, access_token = sign_up
 
@@ -424,6 +515,7 @@ RSpec.describe "CustomPasswords", type: :request do
       expect(response).to have_http_status(:ok)
       expect(created.reload).to be_confirmed
       expect(created).not_to be_approved
+      expect(own_account(access_token)).to have_http_status(:forbidden)
     end
 
     it "returns an error for an unknown token" do

@@ -16,6 +16,7 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ### Changed
 
+- Require tenant opt-in and trusted local application IDs for immediate API signup approval after OTP on moderated servers. Configure intended tenants before upgrading or new registrations will wait for review.
 - Declare the engine HTML controller’s existing CSRF exception policy explicitly.
 - Target Mastodon 4.7.10. Use its native hashtag validation and search scope.
   Skip invalid hashtags while preserving valid tags and existing moderation filters.

@@ -309,7 +309,13 @@ module NewsmastMastodon::Api::V1
         @user.account.update!(discoverable: false)
         @user.assign_attributes(confirmation_sent_at: nil, confirmation_token: nil)
         # Set approval before confirmation so Mastodon runs welcome tasks exactly once.
-        @user.approved = true if code_purpose == :token && @user.auto_approve_api_signup?(@token_application_id)
+        if code_purpose == :token && !@user.approved? && Setting.registrations_mode == "approved"
+          approved = @user.auto_approve_api_signup?(@token_application_id)
+          @user.approved = true if approved
+          ActiveRecord.after_all_transactions_commit do
+            Rails.logger.info("mobile_signup_auto_approval decision=#{approved ? 'approved' : 'pending'}")
+          end
+        end
         @user.mark_email_as_confirmed!
         # A password reset proves the address too, but isn't a sign-up.
         create_useage_wait_list(waitlist_entry) if @can_register && !@reset
