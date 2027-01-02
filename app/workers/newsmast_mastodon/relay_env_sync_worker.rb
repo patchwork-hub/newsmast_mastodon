@@ -1,17 +1,9 @@
 # frozen_string_literal: true
 
 module NewsmastMastodon
-  # Sidekiq worker invoked by the scheduler to keep Relay records in sync
-  # with the CUSTOM_RELAY_DOMAINS environment variable.
+  # The gem does not schedule this worker. Hosts can schedule it or enqueue
+  # it manually to subscribe to missing CUSTOM_RELAY_DOMAINS entries.
   #
-  # Scheduled in config/sidekiq.yml:
-  #
-  #   newsmast_custom_relay_sync_scheduler:
-  #     every: '5m'
-  #     class: NewsmastMastodon::RelayEnvSyncWorker
-  #     queue: scheduler
-  #
-  # Can also be triggered manually:
   #   NewsmastMastodon::RelayEnvSyncWorker.perform_async
   class RelayEnvSyncWorker
     include Sidekiq::Worker

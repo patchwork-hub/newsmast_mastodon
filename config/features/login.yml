@@ -3,6 +3,8 @@ title: Sign-in and passwords
 owner: "@TheNewsmastFoundation/newsmast"
 criticality: critical
 covers:
+  flags:
+    - MOBILE_SIGNUP_AUTO_APPROVAL_ENABLED
   routes:
     custom_passwords: [ create, update, verify_otp, request_otp, change_password, change_email, bristol_cable_sign_in ]
   services:
@@ -248,6 +250,10 @@ scenarios:
         suite: host_spec
         file: spec/services/newsmast_mastodon/otp_guard_spec.rb
         name: "NewsmastMastodon::OtpGuard mails and stores a code of that length, zeros included"
+      - id: LOGIN-004.47
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords PUT /api/v1/custom_passwords/:id updates the password after verification"
 
   - id: LOGIN-005
     expected: Asking for a code doesn't mail anyone for an unknown address or token.
@@ -497,7 +503,7 @@ scenarios:
         name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp confirms an approved user who resets the password before entering the code of the sign-up"
 
   - id: LOGIN-012
-    expected: The code of a sign-up in an app confirms the address. Where the server requires an approval, the account waits for a moderator.
+    expected: On approval-required servers only an opted-in, trusted registering application may skip the queue after signup OTP. Web signups and individual moderation holds stay pending.
     required_suites: [ host_request ]
     cases:
       - id: LOGIN-012.1
@@ -507,7 +513,7 @@ scenarios:
       - id: LOGIN-012.2
         suite: host_request
         file: spec/requests/custom_passwords_spec.rb
-        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp leaves a sign-up to the moderators when the server requires their approval"
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp approves an API sign-up after OTP when web registrations require approval"
       - id: LOGIN-012.3
         suite: host_request
         file: spec/requests/custom_passwords_spec.rb
@@ -515,4 +521,24 @@ scenarios:
       - id: LOGIN-012.4
         suite: host_request
         file: spec/requests/custom_passwords_spec.rb
-        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp leaves sign-ups pending without emailing moderators by default"
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp keeps a web registration pending after email confirmation"
+      - id: LOGIN-012.5
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp keeps a sign-up pending when the token belongs to another application"
+      - id: LOGIN-012.6
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp keeps signup pending with unset mobile policy"
+      - id: LOGIN-012.7
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp keeps signup pending with malformed mobile policy"
+      - id: LOGIN-012.8
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp never approves a trusted signup with a wrong or expired code"
+      - id: LOGIN-012.9
+        suite: host_request
+        file: spec/requests/custom_passwords_spec.rb
+        name: "CustomPasswords POST /api/v1/custom_passwords/verify_otp leaves a disabled user pending even on a trusted application"

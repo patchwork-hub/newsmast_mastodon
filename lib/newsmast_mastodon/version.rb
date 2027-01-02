@@ -1,3 +1,3 @@
 module NewsmastMastodon
-  VERSION = "4.7.7.1"
+  VERSION = "4.7.10.0"
 end

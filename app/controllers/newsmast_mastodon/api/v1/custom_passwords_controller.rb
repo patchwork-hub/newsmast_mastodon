@@ -196,7 +196,10 @@ module NewsmastMastodon::Api::V1
       token = Doorkeeper::AccessToken.find_by(token: verify_otp_params[:id])
       return set_user_of_reset unless token
 
-      @user = User.find_by(id: token.resource_owner_id) if token.accessible?
+      return unless token.accessible?
+
+      @token_application_id = token.application_id
+      @user = User.find_by(id: token.resource_owner_id)
     end
 
     def set_user_of_reset
@@ -305,8 +308,14 @@ module NewsmastMastodon::Api::V1
       if @user.confirmation_sent_at.present?
         @user.account.update!(discoverable: false)
         @user.assign_attributes(confirmation_sent_at: nil, confirmation_token: nil)
-        # The code proves the address only. Mastodon decides whether the account
-        # needs an approval, and tells the moderators.
+        # Set approval before confirmation so Mastodon runs welcome tasks exactly once.
+        if code_purpose == :token && !@user.approved? && Setting.registrations_mode == "approved"
+          approved = @user.auto_approve_api_signup?(@token_application_id)
+          @user.approved = true if approved
+          ActiveRecord.after_all_transactions_commit do
+            Rails.logger.info("mobile_signup_auto_approval decision=#{approved ? 'approved' : 'pending'}")
+          end
+        end
         @user.mark_email_as_confirmed!
         # A password reset proves the address too, but isn't a sign-up.
         create_useage_wait_list(waitlist_entry) if @can_register && !@reset

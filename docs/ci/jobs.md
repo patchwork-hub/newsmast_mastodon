@@ -33,7 +33,8 @@ This repository uses multiple CI jobs for quality, compatibility, and security.
 
 `host-integration`, `upgrade-verification`, `staging-smoke` and `frontend-reuse` start only once
 `verification-scope` has passed. On a pull request that job also checks the
-changelog entry (`script/ci/changelog_policy.rb`), the release flow
+changelog entry (`script/ci/changelog_policy.rb`), the [feature list](../../FEATURES.md)
+and PR impact entry (`script/ci/feature_catalog.rb`), the release flow
 (`script/ci/check_release_flow.rb`), and that no spec is focused and the test
 manifests can be read (`script/ci/preflight.rb`). A pull request that fails one
 of them starts none of the long jobs, and `ci-ok` names the check that failed.

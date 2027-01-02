@@ -586,7 +586,7 @@ jobs:
   # Then every row of the impact matrix must resolve to tests that ran here.
   regressions:
     needs: versions
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
 
     services:
@@ -625,6 +625,7 @@ jobs:
       BUNDLE_DEPLOYMENT: "false"
       BUNDLE_WITHOUT: development:production
       EVIDENCE: ${{ github.workspace }}/evidence
+      NEWSMAST_TEST_ML_DSA: "true"
       FROM_MASTODON: ${{ needs.versions.outputs.previous_mastodon }}
       TO_MASTODON: ${{ needs.versions.outputs.mastodon_version }}
 
@@ -658,9 +659,9 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: bundle
-          key: regression-gems-${{ runner.os }}-${{ hashFiles('previous/Gemfile.lock', 'candidate/Gemfile.lock', 'gem/newsmast_mastodon.gemspec') }}
+          key: regression-gems-${{ runner.os }}-26.04-${{ hashFiles('previous/Gemfile.lock', 'candidate/Gemfile.lock', 'gem/newsmast_mastodon.gemspec') }}
           restore-keys: |
-            regression-gems-${{ runner.os }}-
+            regression-gems-${{ runner.os }}-26.04-
 
       # --- The previous Mastodon ---
 
@@ -729,6 +730,10 @@ jobs:
       - name: Run the focused tests on the target Mastodon
         env:
           DB_NAME: candidate
+          # OmniAuth callback examples are only defined for enabled providers.
+          SAML_ENABLED: "true"
+          SAML_IDP_SSO_TARGET_URL: https://idp.example.test/sso
+          SAML_ISSUER: https://localhost.test
         run: gem/script/ci/run_focused_specs.sh "$EVIDENCE/candidate" candidate "$TO_MASTODON"
 
       # Tests that never ran show up here as blocked.

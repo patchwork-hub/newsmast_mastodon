@@ -16,7 +16,27 @@ email_opt_in_specs = %r{
           system/disputes/appeals|system/settings/preferences/notifications)_spec\.rb\z
 }x
 
+# Mastodon's threading helper starts fresh threads without the strategy
+# established in spec_helper. Give each worker its own scoped strategy.
+module TagSpecSearchStrategy
+  def multi_threaded_execution(thread_count)
+    super(thread_count) do |index|
+      Chewy.strategy(:urgent) { yield(index) }
+    end
+  end
+end
+
 RSpec.configure do |config|
+  config.prepend TagSpecSearchStrategy, file_path: %r{spec/models/tag_spec\.rb\z} if ENV["ES_ENABLED"] == "true"
+
+  # Opt in on hosts with ML-DSA support. Keep all upstream assertions and
+  # every other skip intact. Unsupported providers will fail this run.
+  if ENV["NEWSMAST_TEST_ML_DSA"] == "true"
+    config.define_derived_metadata(file_path: %r{spec/lib/activitypub/object_integrity_proof_spec\.rb\z}) do |metadata|
+      metadata.delete(:skip) if metadata[:skip] == "waiting for ubuntu-26.04 runners"
+    end
+  end
+
   config.around(:each, file_path: email_opt_in_specs) do |example|
     flag = "DEFAULT_EMAIL_NOTIFICATIONS_ENABLED"
     original = ENV[flag]
