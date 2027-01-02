@@ -1,0 +1,5 @@
+# actionlint 1.7.12 predates this GitHub-hosted image. Remove the extra
+# label once actionlint recognizes the runner used for ML-DSA regressions.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04
