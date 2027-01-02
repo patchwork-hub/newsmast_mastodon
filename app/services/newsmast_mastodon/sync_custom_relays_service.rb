@@ -1,16 +1,9 @@
 # frozen_string_literal: true
 
 module NewsmastMastodon
-  # Synchronises the Relay records in the database against the domains listed
-  # in the CUSTOM_RELAY_DOMAINS environment variable.
-  #
-  # - Domains present in ENV but absent from DB  → create Relay + enable!
-  # - Domains present in DB but absent from ENV  → disable! + destroy Relay
-  #                                                + delete Redis timeline
-  # - Domains in both with state == accepted     → no-op (idempotent)
-  #
-  # All enable!/disable! calls are guarded against their current state to
-  # avoid sending duplicate Follow/Undo ActivityPub activities.
+  # Adds a subscription for each configured inbox missing from the database.
+  # Existing records are left alone, including relays whose domains are no
+  # longer in CUSTOM_RELAY_DOMAINS. Their Redis timelines are retained too.
   class SyncCustomRelaysService
     include Redisable
 

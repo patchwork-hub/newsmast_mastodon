@@ -72,10 +72,15 @@ scenarios:
   - id: FED-004
     expected: The gem leaves relay sync unscheduled. When invoked, the worker adds missing configured relays and leaves previously configured relays in place.
     required_suites: [ host_spec ]
-    gaps:
-      - suite: host_spec
-        reason: No test calls this yet.
-        expires: 2027-03-31
+    cases:
+      - id: FED-004.1
+        suite: host_spec
+        file: spec/workers/newsmast_mastodon/relay_env_sync_worker_spec.rb
+        name: NewsmastMastodon::RelayEnvSyncWorker leaves scheduling to the host
+      - id: FED-004.2
+        suite: host_spec
+        file: spec/workers/newsmast_mastodon/relay_env_sync_worker_spec.rb
+        name: NewsmastMastodon::RelayEnvSyncWorker adds each missing relay once and keeps previous subscriptions and timelines
 
   - id: FED-005
     expected: A push notification from another server is delivered only with a valid, recent signature.

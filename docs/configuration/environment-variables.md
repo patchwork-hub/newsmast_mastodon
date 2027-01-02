@@ -149,8 +149,14 @@ The automatic alt text feature currently supports [alttext.ai](https://alttext.a
 
 ## Custom relay and instances timeline
 
-The custom relay timeline feature subscribes the host Mastodon instance to FediBuzz relay URLs,
-stores delivered statuses in per-domain Redis feeds, and exposes a merged home + instance timeline endpoint.
+The gem stores delivered statuses in per-domain Redis feeds and exposes a merged home and instance timeline.
+The host decides when to subscribe. To add missing FediBuzz subscriptions, schedule
+`NewsmastMastodon::RelayEnvSyncWorker` on the host or enqueue it from the Rails console
+with `NewsmastMastodon::RelayEnvSyncWorker.perform_async`. The gem supplies no recurring schedule.
+
+Running the worker again leaves existing relay records unchanged. Removing a domain from
+`CUSTOM_RELAY_DOMAINS` or clearing the list keeps existing subscriptions and Redis timelines.
+To unsubscribe, remove the domain from the configuration and explicitly disable its relay.
 
 Configured domains are converted to relay inbox URLs in this format:
 
