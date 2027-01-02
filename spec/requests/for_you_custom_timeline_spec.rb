@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-#
-# Every example is `skip`ped until the Mastodon host harness is available.
-# Remove the `skip` and implement the expectation once the host is loaded.
 require "rails_helper"
 
 RSpec.describe "ForYouCustomTimeline", type: :request do
@@ -28,5 +25,29 @@ RSpec.describe "ForYouCustomTimeline", type: :request do
     get "/api/v1/timelines/for_you_custom_timeline"
 
     expect(response).to have_http_status(:unauthorized)
+  end
+
+  def grouped_timeline(*statuses)
+    feed = instance_double("Redis", zrange: statuses.map(&:id))
+    allow_any_instance_of(NewsmastMastodon::ForYouFeed).to receive(:redis).and_return(feed)
+    get "/api/v1/timelines/for_you_custom_timeline", params: { grouped_admin_statuses: true }, headers: headers
+    expect(response).to have_http_status(:ok)
+    response.parsed_body.pluck("id")
+  end
+
+  it "keeps ordinary feed posts when the dashboard is absent" do
+    require_host!
+    status = Fabricate(:status, account: user.account)
+    expect(grouped_timeline(status)).to eq([ status.id.to_s ])
+  end
+
+  context "with dashboard grouping" do
+    include_context "with the channel tables"
+
+    it "excludes active channel boost bots while keeping ordinary posts" do
+      _, bot = create_channel(channel_type: :channel_feed)
+      status = Fabricate(:status, account: user.account)
+      expect(grouped_timeline(status, Fabricate(:status, account: bot))).to eq([ status.id.to_s ])
+    end
   end
 end

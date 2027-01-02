@@ -155,6 +155,21 @@ RSpec.describe ImpactMatrix do
 
   def row(matrix, id) = matrix["rows"].find { |r| r["id"] == id }
 
+  it "distinguishes missing paths and directories from an unavailable tracked blob" do
+    upstream = described_class::Upstream.new(@upstream)
+    tag = "v4.7.6"
+    path = "app/models/account.rb"
+    expect(upstream.read(tag, "app/models/missing.rb")).to be_nil
+    expect(upstream.read(tag, "app/models")).to be_nil
+
+    oid = git(@upstream, "rev-parse", "#{tag}:#{path}").strip
+    blob = File.join(@upstream, ".git/objects", oid[0, 2], oid[2..])
+    File.rename(blob, "#{blob}.offline")
+    expect { upstream.read(tag, path) }.to raise_error(ImpactMatrix::Error, /v4\.7\.6:app\/models\/account\.rb/)
+    File.rename("#{blob}.offline", blob)
+    expect(upstream.read(tag, path)).to eq(ACCOUNT_BEFORE)
+  end
+
   it "reports a replaced class method, also one that upstream defines in a concern" do
     write(@gem, "config/initializers/prepend_concerns.rb", "Account.include(SearchExtension)\n")
     write(@gem, "lib/newsmast_mastodon/search_extension.rb", <<~RUBY)
@@ -291,6 +306,23 @@ RSpec.describe ImpactMatrix do
     expect(row(build(decisions: { "fixes" => [ fix ] }, evidence: { "examples" => [ example("spec/a_spec.rb") ] }), "fix:1")).to include("verdict" => "compatible")
     gone = { "row" => "callback:Gone", "verdict" => "compatible", "by" => "@reviewer", "reason" => "x" }
     expect { build(decisions: { "decisions" => [ gone ] }) }.to raise_error(ImpactMatrix::Error, /don't exist: callback:Gone/)
+  end
+
+  it "identifies policy documentation only when the entire commit changes just SECURITY.md" do
+    write(@upstream, "SECURITY.md", "Supported versions")
+    git(@upstream, "add", "-A")
+    git(@upstream, "commit", "-qm", "Update security policy")
+    docs = git(@upstream, "rev-parse", "HEAD").strip[0, 12]
+    write(@upstream, "SECURITY.md", "New versions")
+    write(@upstream, "app/models/account.rb", ACCOUNT_BEFORE)
+    git(@upstream, "add", "-A")
+    git(@upstream, "commit", "-qm", "Update security policy")
+    mixed = git(@upstream, "rev-parse", "HEAD").strip[0, 12]
+    git(@upstream, "tag", "v4.7.8")
+
+    matrix = build(to: "4.7.8")
+    expect(row(matrix, "security:commit:#{docs}")).to include("verdict" => "compatible", "evidence" => include("SECURITY.md"))
+    expect(matrix["blocking"]).to include("security:commit:#{mixed}")
   end
 
   it "gives every security entry a row and blocks until evidence or a decision resolves it" do

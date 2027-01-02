@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-#
-# Every example is `skip`ped until the Mastodon host harness is available.
-# Remove the `skip` and implement the expectation once the host is loaded.
 require "rails_helper"
 
 RSpec.describe "GhostWebhooks", type: :request do
@@ -85,5 +82,28 @@ RSpec.describe "WordPressWebhooks", type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(NewsmastMastodon::ArticleNotificationWorker).to have_received(:perform_async).with({ "title" => "Title", "article_id" => "1" })
+  end
+
+  it "rejects an unconfigured webhook without revealing configuration or queuing work" do
+    require_host!
+    stub_const("ENV", ENV.to_hash.except("WP_WEBHOOK_TOKEN"))
+    allow(NewsmastMastodon::ArticleNotificationWorker).to receive(:perform_async)
+
+    post "/api/v1/wordpress_webhooks", params: { auth_token: "", post_id: "1", post: { post_title: "Hello" } }
+
+    expect(response).to have_http_status(:unauthorized)
+    expect(response.parsed_body).to eq("error" => "Unauthorized")
+    expect(NewsmastMastodon::ArticleNotificationWorker).not_to have_received(:perform_async)
+  end
+
+  it "rejects malformed authenticated articles" do
+    require_host!
+    stub_const("ENV", ENV.to_hash.merge("WP_WEBHOOK_TOKEN" => "wp_secret"))
+    allow(NewsmastMastodon::ArticleNotificationWorker).to receive(:perform_async)
+
+    post "/api/v1/wordpress_webhooks", params: { auth_token: "wp_secret", post: "invalid" }
+
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(NewsmastMastodon::ArticleNotificationWorker).not_to have_received(:perform_async)
   end
 end

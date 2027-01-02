@@ -8,9 +8,27 @@ tracks the target Mastodon version and `N` is the gem patch level).
 
 ## [Unreleased]
 
+## [4.7.10.0] - 2026-12-31
+
 ### Added
 
 - List custom features, tests and known gaps in FEATURES.md. CI requires a current list and a new feature impact entry on every pull request.
+
+### Changed
+
+- Require tenant opt-in and trusted local application IDs for immediate API signup approval after OTP on moderated servers. Configure intended tenants before upgrading or new registrations will wait for review.
+- Declare the engine HTML controller’s existing CSRF exception policy explicitly.
+- Target Mastodon 4.7.10. Use its native hashtag validation and search scope.
+  Skip invalid hashtags while preserving valid tags and existing moderation filters.
+
+### Fixed
+
+- Isolate composer browser checks from unrelated posts and verify that edits and deletions affect only the intended post.
+- Configure the long-post limit before browser login and allow for slower local-only post delivery in the composer test.
+- Cover both account deletion outcomes and password updates through PUT in host request tests.
+- Keep grouped feeds available without the optional dashboard tables and reject unconfigured WordPress webhooks with 401.
+- Distinguish SECURITY.md-only commits in upgrade reports. Scope Chewy to each concurrent tag test worker and support running upstream ML-DSA examples with `NEWSMAST_TEST_ML_DSA=true` on capable hosts.
+- Stop the upgrade comparison when Git cannot read a tracked file. Missing paths and directories still count as absent.
 
 ## [4.7.7.2] - 2026-12-30
 

@@ -321,6 +321,7 @@ are no `mastodon-X.Y.Z.N` branches. See
 ## Release intake (update at the start of each cycle — copy into your report)
 
 ```text
+BACKLOG_ISSUE:   NM-2158
 FROM_VERSION:    4.7.7
 TO_VERSION:      4.7.10
 TARGET_TAG:      https://github.com/mastodon/mastodon/releases/tag/v4.7.10
@@ -331,7 +332,7 @@ GEM_REPO:        https://github.com/patchwork-hub/newsmast_mastodon
 GEM_BASE_BRANCH: mastodon-4.7.7    # release line for FROM_VERSION
 GEM_DEV_BRANCH:  mastodon-4.7.10    # release line for TO_VERSION; changes land by PR only
 GEM_WORK_BRANCH: feat/mastodon-4.7.10 # where the upgrade is made; never mastodon-…
-GEM_VERSION:     4.7.10.0           # released gem version pinned by the host
+GEM_VERSION:     4.7.10.0           # planned gem version, not yet released
 HOST_MODIFICATION_POLICY: upstream snapshot + generated gem artifacts only;
                           all customization ships via newsmast_mastodon
 ```

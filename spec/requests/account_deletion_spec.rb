@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-#
-# Every example is `skip`ped until the Mastodon host harness is available.
-# Remove the `skip` and implement the expectation once the host is loaded.
 require "rails_helper"
 
 RSpec.describe "AccountDeletion", type: :request do
@@ -11,6 +8,26 @@ RSpec.describe "AccountDeletion", type: :request do
   let(:token_scopes) { "read write follow push profile admin:read admin:write read:statuses write:statuses write:conversations" }
   let(:token) { Fabricate(:accessible_access_token, resource_owner_id: user.id, application: client_app, scopes: token_scopes) }
   let(:headers) { { "Authorization" => "Bearer #{token.token}" } }
+
+  describe "POST /api/v1/delete_account" do
+    before { require_host! }
+
+    it "suspends the caller and queues deletion with the correct password" do
+      post "/api/v1/delete_account", headers: headers, params: { password: "123456789" }
+
+      expect(response).to have_http_status(:ok)
+      expect(user.account.reload).to be_suspended
+      expect(AccountDeletionWorker).to have_enqueued_sidekiq_job(user.account_id, { "reserve_username" => true })
+    end
+
+    it "leaves the account active with an incorrect password" do
+      post "/api/v1/delete_account", headers: headers, params: { password: "incorrect" }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(user.account.reload).not_to be_suspended
+      expect(AccountDeletionWorker).not_to have_enqueued_sidekiq_job(user.account_id, { "reserve_username" => true })
+    end
+  end
 
   it "DELETE /api/v1/patchwork/account_deletion/:id deletes account and returns accepted" do
     require_host!

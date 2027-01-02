@@ -20,8 +20,11 @@ module NewsmastMastodon
       # Only the general registration queue is skipped. Keep Mastodon's
       # individual IP, email domain and username moderation rules.
       def auto_approve_api_signup?(application_id)
-        application_id.present? && application_id == created_by_application_id &&
-          Setting.registrations_mode == "approved" && !requires_approval?
+        return false unless application_id.present? && application_id == created_by_application_id
+        return false unless Setting.registrations_mode == "approved" && trusted_signup_application?(application_id)
+        return false if confirmed? || disabled? || account.unavailable? || account.memorial? || account.silenced? || account.moved_to_account_id.present? || missing_2fa?
+
+        !requires_approval?
       end
 
       def get_server_setting_exclude_domains
@@ -38,6 +41,15 @@ module NewsmastMastodon
       end
 
       private
+
+      def trusted_signup_application?(application_id)
+        return false unless ENV["MOBILE_SIGNUP_AUTO_APPROVAL_ENABLED"] == "true"
+        # No attestation verifier yet. Never treat an OAuth client ID as proof.
+        return false unless ENV.fetch("MOBILE_SIGNUP_REQUIRE_ATTESTATION", "false") == "false"
+
+        ids = ENV.fetch("MOBILE_SIGNUP_TRUSTED_APPLICATION_IDS", "").split(",", -1).map(&:strip)
+        ids.include?(application_id.to_s) && ids.all? { |id| id.match?(/\A[1-9][0-9]{0,18}\z/) && id.to_i <= 9_223_372_036_854_775_807 }
+      end
 
       def validate_email_domain
         return if camfed_signup?

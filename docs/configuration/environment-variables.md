@@ -32,6 +32,9 @@ This page lists runtime environment variables supported by newsmast_mastodon.
 
 | Variable | Required | Description |
 | --- | --- | --- |
+| MOBILE_SIGNUP_AUTO_APPROVAL_ENABLED | No | Defaults to false. Only the exact value true enables the signup OTP exception on approval-required servers. |
+| MOBILE_SIGNUP_TRUSTED_APPLICATION_IDS | No | Comma-separated positive database IDs of this instance’s Doorkeeper applications. An empty or malformed list disables the exception. Use local row IDs, never names, OAuth UIDs or secrets. |
+| MOBILE_SIGNUP_REQUIRE_ATTESTATION | No | Reserved for NM-2110. Until verification is available, setting this to anything other than false keeps moderated signups pending. |
 | OTP_CODE_LENGTH | No | Digits of the codes that are mailed for a password reset, a sign-up and an email change in the apps (4 to 8; default: 4). Set it to 6 only when every app that people still use accepts 6 digits: the published ones send the code as soon as 4 are entered. |
 
 ## CAMA Cognito SSO and token exchange
@@ -146,8 +149,14 @@ The automatic alt text feature currently supports [alttext.ai](https://alttext.a
 
 ## Custom relay and instances timeline
 
-The custom relay timeline feature subscribes the host Mastodon instance to FediBuzz relay URLs,
-stores delivered statuses in per-domain Redis feeds, and exposes a merged home + instance timeline endpoint.
+The gem stores delivered statuses in per-domain Redis feeds and exposes a merged home and instance timeline.
+The host decides when to subscribe. To add missing FediBuzz subscriptions, schedule
+`NewsmastMastodon::RelayEnvSyncWorker` on the host or enqueue it from the Rails console
+with `NewsmastMastodon::RelayEnvSyncWorker.perform_async`. The gem supplies no recurring schedule.
+
+Running the worker again leaves existing relay records unchanged. Removing a domain from
+`CUSTOM_RELAY_DOMAINS` or clearing the list keeps existing subscriptions and Redis timelines.
+To unsubscribe, remove the domain from the configuration and explicitly disable its relay.
 
 Configured domains are converted to relay inbox URLs in this format:
 
@@ -248,4 +257,7 @@ DRY_RUN=false bundle exec rake newsmast_mastodon:video_local_timeline:backfill
 
 | Variable | Required | Description |
 | --- | --- | --- |
+| WP_WEBHOOK_TOKEN | For WordPress notifications | Shared secret for POST /api/v1/wordpress_webhooks. Missing configuration or invalid auth_token returns 401. Authenticated requests require post_id and a string post.post_title or return 422. |
 | WORDPRESS_URL | No | WordPress instance URL (auto-added to config.hosts if set). |
+
+See [mobile signup rollout and rollback](../mobile-signup-approval.md) before enabling the exception.

@@ -77,17 +77,7 @@ module NewsmastMastodon
       end
 
       def fetch_grouped_admin_account_ids
-        Rails.cache.fetch("grouped_admin_account_ids", expires_in: 1.hour) do
-          NewsmastMastodon::CommunityAdmin
-            .includes(:community)
-            .where(
-              is_boost_bot: true,
-              account_status: NewsmastMastodon::CommunityAdmin.account_statuses[:active],
-              community: { channel_type: NewsmastMastodon::Community.channel_types[:channel_feed] }
-            )
-            .pluck(:account_id)
-            .uniq
-        end
+        NewsmastMastodon::CommunityAdmin.grouped_account_ids
       end
     end
   end
